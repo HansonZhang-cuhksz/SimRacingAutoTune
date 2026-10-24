@@ -1,0 +1,53 @@
+id: oversteer-kerb-snap
+symptom:
+  class: oversteer
+  phase: exit
+  speed_regime: any
+  persists: true
+mechanism: >
+  The car snaps when it runs over a kerb: the suspension has no travel left
+  to absorb the bump, so the inner rear wheel lifts, the rear axle unloads
+  and the car over-rotates in one hit. This is an over-rotation with a
+  mechanical trigger, not a balance problem.
+candidates:
+  - parameter: ROD_LENGTH_RL
+    change: more
+    amount: 1
+    expected: >
+      More suspension travel at the rear, so the kerb is absorbed instead of
+      bottoming out, and the snap over the kerb disappears.
+    counter_effect: >
+      The car sits higher, so it loses grip over the crest and the centre of
+      gravity rises.
+  - parameter: SPRING_RATE_RR
+    change: softer
+    amount: 5
+    expected: >
+      A softer rear spring lets the suspension absorb the kerb, so the inner
+      rear wheel stays on the ground and the snap disappears.
+    counter_effect: >
+      The rear rolls more in the corners, which costs rear grip and can
+      bring back understeer at the fast corners.
+  - parameter: DAMP_LR
+    change: softer
+    amount: 1
+    expected: >
+      The rear axle is controlled as it drops back onto the track after the
+      kerb, so the car does not snap sideways on the rebound.
+    counter_effect: >
+      The rear takes longer to settle after the bump, and the car can feel
+      vague for a corner.
+falsifier: >
+  If the snap survives the ride-height change, the kerb is not bottoming the
+  suspension out -- look at where the driver picks up the throttle and at the
+  differential, not at the ride height.
+prerequisites:
+  - pressures in the window for this car
+  - the snap is repeatable on the same kerb, not random
+  - the kerb can be taken slower to test the hypothesis
+order: 2
+keywords:
+  - kerb
+  - curb
+  - snap
+  - jumps

@@ -1,0 +1,52 @@
+id: understeer-midcorner-highspeed
+symptom:
+  class: understeer
+  phase: mid_corner
+  speed_regime: high
+  persists: true
+mechanism: >
+  At speed the rear axle runs out of grip before the front because the rear
+  wing is not carrying enough load and the rear tyres are working past their
+  peak. The car is balanced at low speed and pushes at the fast corners.
+candidates:
+  - parameter: WING_REAR
+    change: more
+    amount: 1
+    expected: >
+      The rear wing carries more load, the rear axle regains grip, and the
+      understeer at the fast corners falls without the car losing speed on
+      the straights.
+    counter_effect: >
+      More drag on the straights and a larger minimum speed change under
+      braking; on a power-limited car this costs straight-line speed.
+  - parameter: ARB_REAR
+    change: softer
+    amount: 1
+    expected: >
+      Less rear roll stiffness means the rear axle carries a larger share of
+      the lateral load, and the fast-corner understeer falls.
+    counter_effect: >
+      The rear end becomes more nervous on turn-in, and the car may rotate
+      earlier than intended out of the slow corners.
+  - parameter: SPRING_RATE_LR
+    change: softer
+    amount: 5
+    expected: >
+      A softer rear spring keeps the rear tyres loaded at speed and reduces
+      the understeer at the fast corners.
+    counter_effect: >
+      The rear drops further onto the outside tyre in slow corners, which
+      costs the car some rotation on turn-in.
+falsifier: >
+  If the fast-corner understeer does not respond to the rear wing, the
+  balance is not aerodynamic -- re-check the alignment and the rear
+  pressures before adding more wing.
+prerequisites:
+  - pressures in the window for this car
+  - the understeer is at the fast corners, not the slow ones
+  - the car has a rear wing parameter this car declares
+order: 5
+keywords:
+  - fast corner
+  - high speed
+  - pushes at speed

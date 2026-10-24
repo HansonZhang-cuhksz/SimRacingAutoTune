@@ -1,0 +1,54 @@
+id: oversteer-exit-on-throttle
+symptom:
+  class: oversteer
+  phase: exit
+  speed_regime: any
+  persists: true
+mechanism: >
+  The rear axle loses grip the moment the throttle is applied on exit, so the
+  car snaps wide as the driver tries to drive out of the corner. The rear is
+  either rolling too much under lateral load or is not being held down by the
+  damping while the torque arrives.
+candidates:
+  - parameter: DAMP_LR
+    change: stiffer
+    amount: 1
+    expected: >
+      The rear axle is held down as the torque arrives, the rear slip angle
+      at corner exit falls, and the oversteer on power disappears.
+    counter_effect: >
+      The rear takes the kerbs harder and the car can feel harsh over the
+      exit kerbs.
+  - parameter: ARB_REAR
+    change: stiffer
+    amount: 1
+    expected: >
+      Less rear roll stiffness means less lateral load transfer to the
+      outside rear tyre, so the rear keeps more grip when the throttle comes
+      in and the oversteer falls.
+    counter_effect: >
+      The rear becomes less compliant over the kerbs and the car is harsher
+      in slow transitions.
+  - parameter: TRACTION_CONTROL
+    change: more
+    amount: 1
+    expected: >
+      Less rear wheel slip on exit: the oversteer on power disappears and the
+      car leaves the corner cleanly.
+    counter_effect: >
+      This masks the cause rather than removing it, and it costs exit
+      traction. It is the last thing to try, not the first.
+falsifier: >
+  If the oversteer on power survives a stiffer rear damper, the rear is not
+  rolling -- the cause is elsewhere. Check the differential preload and the
+  rear brake bias before changing anything else.
+prerequisites:
+  - pressures in the window for this car
+  - the oversteer appears with throttle applied, not on the lift
+  - the rear tyres are not past their temperature limit
+order: 4
+keywords:
+  - on power
+  - power oversteer
+  - spins up
+  - throttle

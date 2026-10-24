@@ -1,0 +1,52 @@
+id: understeer-overall
+symptom:
+  class: understeer
+  phase: any
+  speed_regime: any
+  persists: true
+mechanism: >
+  The car understeers at every speed, which points at a balance that is
+  simply wrong rather than at one corner's geometry: the front axle is
+  carrying more than its share of the grip, and the rear is carrying less.
+  This is the general rule; a rule that names a speed and a phase will
+  answer more precisely.
+candidates:
+  - parameter: ARB_FRONT
+    change: softer
+    amount: 1
+    expected: >
+      The front takes a smaller share of the roll, so the front tyres keep
+      more grip and the understeer at every corner falls.
+    counter_effect: >
+      The car becomes more nervous on turn-in and the front takes longer to
+      settle after a direction change.
+  - parameter: SPRING_RATE_LF
+    change: softer
+    amount: 5
+    expected: >
+      More front mechanical grip across the whole speed range, so the
+      understeer falls at every corner.
+    counter_effect: >
+      The car sits higher, the centre of gravity rises, and the car is less
+      stable in fast transitions.
+  - parameter: WING_REAR
+    change: more
+    amount: 1
+    expected: >
+      More rear load transfers grip to the rear axle, so the balance moves
+      rearward and the understeer falls.
+    counter_effect: >
+      More drag and more braking distance; on a power-limited car the
+      straight-line speed cost is real.
+falsifier: >
+  If the understeer does not fall after the front anti-roll bar change, the
+  balance is not set by roll stiffness -- go back to tyre pressures and
+  alignment, which are cheaper to change and easier to get wrong.
+prerequisites:
+  - pressures in the window for this car
+  - the understeer is present at more than one speed, not one corner
+order: 6
+keywords:
+  - always pushes
+  - every corner
+  - understeers everywhere

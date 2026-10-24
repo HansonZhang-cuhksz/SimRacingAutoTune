@@ -1,0 +1,53 @@
+id: over-rotation-power-on-straights
+symptom:
+  class: over_rotation
+  phase: exit
+  speed_regime: any
+  persists: true
+mechanism: >
+  The rear axle rotates under power in a straight line -- the differential
+  is not holding the two rear wheels together and one wheel spins up, which
+  rotates the car on exit. This is an over-rotation with no lateral load to
+  explain it, which separates it from a balance problem.
+candidates:
+  - parameter: DIFF_PRELOAD
+    change: more
+    amount: 1
+    expected: >
+      The rear wheels are held together under power, the wheel speeds match
+      on exit, and the over-rotation disappears.
+    counter_effect: >
+      More preload makes the car resist rotation on the throttle and can
+      bring back push on the straights.
+  - parameter: ARB_REAR
+    change: stiffer
+    amount: 1
+    expected: >
+      Less rear lateral load transfer means the rear tyres work closer
+      together, and the car stops rotating on the power.
+    counter_effect: >
+      The rear is harsher over the kerbs and the car feels less compliant in
+      the slow corners.
+  - parameter: DAMP_LR
+    change: stiffer
+    amount: 1
+    expected: >
+      The rear axle is held down as the torque arrives and the rear tyres
+      keep their load, so the car does not rotate on exit.
+    counter_effect: >
+      The car is harsh over the exit kerbs and less willing to absorb a
+      bump.
+falsifier: >
+  If the over-rotation survives the differential preload change, the
+  differential is not the cause -- check the wheel speeds in the log for a
+  tyre that is not the same as its partner, because a puncture looks like
+  this.
+prerequisites:
+  - pressures in the window for this car
+  - wheel speed data available in the log
+  - the rotation happens on the straights, not in the corners
+order: 6
+keywords:
+  - straight line
+  - spins up
+  - one wheel

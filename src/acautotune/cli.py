@@ -287,6 +287,42 @@ def cmd_sessions(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_telemetry(args: argparse.Namespace) -> int:
+    """Summarise the logs the in-game bridge wrote."""
+    from .telemetry.ingest import list_logs, read_log
+
+    folder = (
+        Path(args.dir) if args.dir else Path(__file__).resolve().parents[2] / "var" / "telemetry"
+    )
+    if args.file:
+        logs = [Path(args.file)]
+    else:
+        logs = list_logs(folder)
+        if not logs:
+            console.print(f"[yellow]no telemetry logs in {folder}[/]")
+            console.print("[dim]install the bridge and drive a session; see bridge/README.md[/]")
+            return 1
+
+    table = Table("log", "rows", "duration", "rate", "channels", "min height")
+    for path in logs:
+        try:
+            log = read_log(path)
+        except Exception as error:
+            console.print(f"[red]{path.name}: {error}[/]")
+            continue
+        height = log.min_height_m
+        table.add_row(
+            path.name,
+            str(len(log.rows)),
+            f"{log.duration_s:.1f}s",
+            f"{log.sample_hz:.0f} Hz",
+            str(len(log.columns)),
+            "-" if height is None else f"{height * 1000:.0f} mm",
+        )
+    console.print(table)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="acautotune",
@@ -333,6 +369,11 @@ def build_parser() -> argparse.ArgumentParser:
     sessions.add_argument("--driver", help="show one driver's laps and pace variation")
     sessions.add_argument("--limit", type=int, default=20, help="how many records to show")
     sessions.set_defaults(func=cmd_sessions)
+
+    telemetry = sub.add_parser("telemetry", help="summarise the logs the in-game bridge wrote")
+    telemetry.add_argument("--file", help="one log to read instead of the folder")
+    telemetry.add_argument("--dir", help="where the logs are")
+    telemetry.set_defaults(func=cmd_telemetry)
 
     return parser
 

@@ -1,0 +1,52 @@
+id: oversteer-entry
+symptom:
+  class: oversteer
+  phase: entry
+  speed_regime: any
+  persists: true
+mechanism: >
+  The rear steps out as the driver turns in: the rear axle is rolling too far
+  onto the outside tyre, so the rear tyres lose the grip the entry needs.
+  Either the rear is too softly sprung for the roll it is carrying, or the
+  rear anti-roll bar is too soft for the springs it works against.
+candidates:
+  - parameter: SPRING_RATE_LR
+    change: stiffer
+    amount: 5
+    expected: >
+      The rear axle holds its height on turn-in, the rear tyres keep their
+      load, and the entry oversteer disappears.
+    counter_effect: >
+      The rear takes the kerbs harder and the car loses grip over the exit
+      kerbs on low-grip surfaces.
+  - parameter: ARB_REAR
+    change: stiffer
+    amount: 1
+    expected: >
+      Less rear lateral load transfer on turn-in, so the rear tyres keep their
+      grip and the entry oversteer falls.
+    counter_effect: >
+      The rear becomes less compliant over the kerbs, and the car can feel
+      harsh in the slow corners.
+  - parameter: DAMP_LR
+    change: stiffer
+    amount: 1
+    expected: >
+      The rear axle settles faster on turn-in and the rear grip that is lost
+      to roll is recovered.
+    counter_effect: >
+      The car is harsher over the kerbs and less willing to absorb a bump
+      mid-corner.
+falsifier: >
+  If the entry oversteer does not fall after the rear spring change, the
+  rear is not rolling -- check whether the driver is lifting and trailing
+  the brake into the corner, because that looks the same on the trace.
+prerequisites:
+  - pressures in the window for this car
+  - the oversteer is at turn-in, not at corner exit
+  - the rear tyres are not past their temperature limit
+order: 2
+keywords:
+  - steps out
+  - on turn in
+  - snap on entry

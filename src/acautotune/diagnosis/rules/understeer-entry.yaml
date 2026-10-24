@@ -1,0 +1,53 @@
+id: understeer-entry
+symptom:
+  class: understeer
+  phase: entry
+  speed_regime: any
+  persists: true
+mechanism: >
+  The car does not turn in because the front tyres are already at their limit
+  on turn-in: the front is rolled onto the outside tyre and the front toe-out
+  makes the front tyres scrub rather than bite, so the first part of the
+  corner is taken with the front already sliding.
+candidates:
+  - parameter: TOE_OUT_LF
+    change: less
+    amount: 0.5
+    expected: >
+      Less front toe-out: the front tyres point into the corner instead of
+      scrubbing, the front slip angle at turn-in falls, and the car takes the
+      first part of the corner more sharply.
+    counter_effect: >
+      Less toe-out costs a little straight-line stability, and the car may
+      feel less settled at very high speed.
+  - parameter: DAMP_LF
+    change: softer
+    amount: 1
+    expected: >
+      A softer front bump damping lets the front tyre follow the track
+      instead of skipping over it, so more of the front grip is available on
+      turn-in.
+    counter_effect: >
+      The front takes longer to settle over the kerbs, and the car can feel
+      vague for the first part of a fast corner.
+  - parameter: ARB_FRONT
+    change: softer
+    amount: 1
+    expected: >
+      Less front roll stiffness on entry means the front tyres stay closer to
+      flat, so the front keeps more grip at turn-in.
+    counter_effect: >
+      The car loses turn-in sharpness and the front can feel slow to load
+      up through a fast direction change.
+falsifier: >
+  If the turn-in understeer does not fall after the toe change, the front is
+  not scrubbing -- the symptom is the driver entering the corner too late,
+  which is a technique fault and not a setup fault.
+prerequisites:
+  - pressures in the window for this car
+  - the understeer is at turn-in, not in the middle of the corner
+order: 3
+keywords:
+  - turn in
+  - turn-in
+  - does not turn in

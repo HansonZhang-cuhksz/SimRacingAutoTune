@@ -1,0 +1,148 @@
+"""Ingest the telemetry log the in-game bridge writes.
+
+The bridge writes one CSV per session and a small `.meta` file beside it. The
+CSV has one header row and one row per sample; the meta file has the
+settings the session ran under, including the ride height at which the car
+bottomed out.
+
+This module only reads. It does not know what the channels mean -- that is
+the response-feature layer's job -- so it stays a plain, fast table with
+column access, and nothing more.
+"""
+
+from __future__ import annotations
+
+import csv
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+class TelemetryError(RuntimeError):
+    """Raised when a telemetry log cannot be read."""
+
+
+@dataclass
+class TelemetryLog:
+    """One session's telemetry."""
+
+    path: Path
+    columns: list[str]
+    rows: list[list[float | None]]
+    meta: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def duration_s(self) -> float:
+        """How long the session ran, from the first and last sample."""
+        times = self.column("time_s")
+        if len(times) < 2:
+            return 0.0
+        first, last = times[0], times[-1]
+        if first is None or last is None:
+            return 0.0
+        return last - first
+
+    @property
+    def sample_hz(self) -> float:
+        """The rate the session was logged at, from the samples themselves."""
+        duration = self.duration_s
+        if duration <= 0:
+            return 0.0
+        return (len(self.rows) - 1) / duration
+
+    @property
+    def min_height_m(self) -> float | None:
+        """The ride height at which the car bottoms out, if the session recorded it."""
+        raw = self.meta.get("min_height_m")
+        if raw is None:
+            return None
+        try:
+            return float(raw)
+        except ValueError:
+            return None
+
+    def column(self, name: str) -> list[float | None]:
+        """Every value of one channel, in order."""
+        try:
+            index = self.columns.index(name)
+        except ValueError:
+            raise TelemetryError(
+                f"{self.path.name} has no channel {name!r}; it has "
+                + ", ".join(self.columns[:12])
+                + ("..." if len(self.columns) > 12 else "")
+            ) from None
+        return [row[index] if index < len(row) else None for row in self.rows]
+
+    def has(self, name: str) -> bool:
+        return name in self.columns
+
+
+def _read_meta(path: Path) -> dict[str, str]:
+    """Read the sidecar settings file, if there is one."""
+    meta_path = path.with_suffix(".meta")
+    if not meta_path.is_file():
+        return {}
+    values: dict[str, str] = {}
+    try:
+        text = meta_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        values[key.strip()] = value.strip()
+    return values
+
+
+def read_log(path: Path) -> TelemetryLog:
+    """Read one telemetry CSV."""
+    path = Path(path)
+    if not path.is_file():
+        raise TelemetryError(f"no telemetry log at {path}")
+
+    try:
+        handle = path.open("r", encoding="utf-8", errors="replace", newline="")
+    except OSError as error:
+        raise TelemetryError(f"cannot read telemetry log {path}: {error}") from error
+
+    with handle:
+        reader = csv.reader(handle)
+        try:
+            header = next(reader)
+        except StopIteration:
+            raise TelemetryError(f"{path.name} is empty") from None
+
+        columns = [name.strip() for name in header]
+        rows: list[list[float | None]] = []
+        for record in reader:
+            if not record:
+                continue
+            values: list[float | None] = []
+            for cell in record:
+                cell = cell.strip()
+                if not cell:
+                    values.append(None)
+                    continue
+                try:
+                    values.append(float(cell))
+                except ValueError:
+                    values.append(None)
+            rows.append(values)
+
+    return TelemetryLog(
+        path=path,
+        columns=columns,
+        rows=rows,
+        meta=_read_meta(path),
+    )
+
+
+def list_logs(directory: Path) -> list[Path]:
+    """Every telemetry log in a folder, oldest first."""
+    if not directory.is_dir():
+        return []
+    return sorted(
+        (path for path in directory.glob("*.csv") if path.is_file()),
+        key=lambda path: path.name,
+    )

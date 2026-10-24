@@ -1,0 +1,33 @@
+id: oversteer-lift-trail-braking
+symptom:
+  class: oversteer
+  phase: exit
+  speed_regime: any
+  persists: false
+mechanism: >
+  This is a driving fault, not a setup fault. The driver is holding the brake
+  on well past the point of turn-in, so the rear is being loaded and
+  unloaded at once -- the rear brakes are fighting the rear tyres for grip
+  while the rear is also trying to rotate. The result looks exactly like
+  lift-off oversteer on the trace.
+
+  The correction is in the hands: release the brake as the car reaches the
+  apex, keep the trail-braking light, and let the rear rotate on the throttle
+  rather than on the lift. No setup change should be made on the strength of
+  this complaint alone.
+candidates: []
+falsifier: >
+  The symptom must be shown to persist across at least four laps with varying
+  pace before any setup change is prescribed. If the snap comes and goes with
+  how far the driver trails the brake -- clean on the committed laps and
+  present on the ones where the brake is held on -- then it is the driving,
+  and the setup is not at fault. If it survives four laps of varying pace,
+  come back with the log and the setup will be examined again.
+prerequisites:
+  - at least four laps with varying pace
+  - a driver-view log showing brake and steering together at turn-in
+order: 6
+keywords:
+  - trail braking
+  - trailing the brake
+  - brake held

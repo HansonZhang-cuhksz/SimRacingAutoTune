@@ -1,0 +1,33 @@
+id: understeer-entry-late-turn-in
+symptom:
+  class: understeer
+  phase: entry
+  speed_regime: any
+  persists: false
+mechanism: >
+  This is a driving fault, not a setup fault. The driver opens the steering
+  later than the car's path needs it and unwinds it while the car is still
+  straightening, so the front tyres are asked to change direction at the same
+  time as they are being loaded. The trace looks exactly like understeer at
+  turn-in, because a front tyre that is already at the limit cannot do
+  anything else.
+
+  The correction is in the hands: pick the entry earlier, commit to a single
+  steering input, and let the car rotate. No setup change should be made on
+  the strength of this complaint alone.
+candidates: []
+falsifier: >
+  The symptom must be shown to persist across at least four laps with varying
+  pace before any setup change is prescribed. If the turn-in understeer
+  comes and goes with the driver's commitment -- clean on the quick laps and
+  present on the scrappy ones -- then it is the driving, and the setup is
+  not at fault. If it survives four laps of varying pace, come back with the
+  log and the setup will be examined again.
+prerequisites:
+  - at least four laps with varying pace
+  - a driver-view log showing the steering input at turn-in
+order: 6
+keywords:
+  - late turn in
+  - slow hands
+  - hands

@@ -1,0 +1,42 @@
+id: understeer-midcorner-lowspeed
+symptom:
+  class: understeer
+  phase: mid_corner
+  speed_regime: low
+  persists: true
+mechanism: >
+  The front axle saturates at low speed because the roll couple is carried
+  too far forward, so the front tyres give up before the rear and the car
+  runs wide out of the slow corners.
+candidates:
+  - parameter: SPRING_RATE_LF
+    change: softer
+    amount: 5
+    expected: >
+      More front mechanical grip at low speed: the understeer episodes per lap
+      fall and the car rotates earlier into the corner.
+    counter_effect: >
+      The car sits higher over the kerbs and may bottom out on the exit kerbs
+      at Monza and Spa.
+  - parameter: ARB_FRONT
+    change: softer
+    amount: 1
+    expected: >
+      Front slip angle at the reference corner falls, the understeer episodes
+      per lap fall, and the car rotates earlier into the corner.
+    counter_effect: >
+      A softer front anti-roll bar costs turn-in sharpness on entry, so the
+      car can feel less responsive for a lap or two.
+falsifier: >
+  If the understeer episodes do not fall after the front spring change, the
+  front spring rate was not the limiter -- go back to tyre pressures and
+  alignment before touching anything else.
+prerequisites:
+  - pressures in the window for this car
+  - front anti-roll bar not already at its softest setting
+  - the understeer shows on the same corner on three consecutive laps
+order: 2
+keywords:
+  - pushes wide
+  - slow corner
+  - hairpin
