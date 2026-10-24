@@ -139,7 +139,7 @@ class AcdArchive:
         self._entries: list[AcdEntry] | None = None
 
     @classmethod
-    def from_file(cls, path: Path, folder_name: str) -> "AcdArchive":
+    def from_file(cls, path: Path, folder_name: str) -> AcdArchive:
         """Open an archive using the key derived from the car's folder name."""
         try:
             data = path.read_bytes()

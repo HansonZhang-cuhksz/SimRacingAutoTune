@@ -128,9 +128,10 @@ def _known_folder(guid: str) -> Path | None:
         if ole32.CLSIDFromString(ctypes.c_wchar_p(guid), ctypes.byref(folder_id)) != 0:
             return None
         pointer = ctypes.c_wchar_p()
-        if shell32.SHGetKnownFolderPath(
-            ctypes.byref(folder_id), 0, None, ctypes.byref(pointer)
-        ) != 0:
+        if (
+            shell32.SHGetKnownFolderPath(ctypes.byref(folder_id), 0, None, ctypes.byref(pointer))
+            != 0
+        ):
             return None
         try:
             value = pointer.value
@@ -288,7 +289,9 @@ def find_content_manager(explicit: Path | None = None) -> Path | None:
     home = Path.home()
     desktop = _known_folder(_FOLDERID_DESKTOP)
     desktop_roots = [desktop] if desktop else []
-    desktop_roots.extend([home / "Desktop", home / "OneDrive" / "Desktop", home / "OneDrive" / "ドキュメント"])
+    desktop_roots.extend(
+        [home / "Desktop", home / "OneDrive" / "Desktop", home / "OneDrive" / "ドキュメント"]
+    )
 
     for root in desktop_roots:
         if not root or not root.is_dir():

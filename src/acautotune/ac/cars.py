@@ -30,11 +30,12 @@ for one car is wrong for the next.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
 from .acd import AcdArchive
-from .ini import IniSection, find_section, read_ini
+from .ini import find_section, read_ini
 
 
 class CarDataError(RuntimeError):
@@ -77,13 +78,22 @@ class SetupParameter:
 
         Click-index parameters round to the nearest click, because the game
         has no way to store a value between two clicks.
+
+        The result is *not* clamped into range. A physical value outside the
+        declared range has to be refused by the caller, not quietly pulled
+        back to the nearest legal value -- a clamp would turn a mistake into
+        a setting the driver never asked for.
         """
         if not self.stores_click_index:
             return physical
         if self.step <= 0:
             return 0
-        index = round((physical - self.minimum) / self.step)
-        return float(max(0, min(index, self.click_count - 1)))
+        index = math.floor((physical - self.minimum) / self.step + 0.5)
+        return float(index)
+
+    def physical_is_legal(self, physical: float) -> bool:
+        """Whether a physical value lies inside the declared range."""
+        return self.minimum - 1e-9 <= physical <= self.maximum + 1e-9
 
     def is_legal(self, stored: float) -> bool:
         """Whether a stored value is one the game can accept.
@@ -96,7 +106,7 @@ class SetupParameter:
             if stored < 0 or stored > self.click_count - 1:
                 return False
             return float(stored).is_integer()
-        return self.minimum - 1e-9 <= stored <= self.maximum + 1e-9
+        return self.physical_is_legal(stored)
 
 
 @dataclass(frozen=True)
@@ -173,9 +183,7 @@ def classify_cars(install_root: Path) -> dict[str, str]:
 
 def list_cars_with_physics(install_root: Path) -> list[str]:
     """The cars that can actually be tuned."""
-    return sorted(
-        car_id for car_id, kind in classify_cars(install_root).items() if kind != "stub"
-    )
+    return sorted(car_id for car_id, kind in classify_cars(install_root).items() if kind != "stub")
 
 
 def _read_data_file(install_root: Path, car_id: str, filename: str) -> tuple[str | None, str]:

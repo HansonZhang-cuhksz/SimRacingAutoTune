@@ -112,7 +112,6 @@ def test_every_car_with_physics_can_be_read() -> None:
     """
     from acautotune.ac.cars import classify_cars, list_cars_with_physics, read_car
 
-    kinds = classify_cars(AC_ROOT)
     playable = list_cars_with_physics(AC_ROOT)
     assert len(playable) > 50
 

@@ -79,7 +79,9 @@ def test_a_wrong_key_does_not_silently_return_plausible_text() -> None:
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(not (AC_ROOT / "content" / "cars").is_dir(), reason="Assetto Corsa is not installed")
+@pytest.mark.skipif(
+    not (AC_ROOT / "content" / "cars").is_dir(), reason="Assetto Corsa is not installed"
+)
 def test_reads_a_real_car_from_the_installed_game() -> None:
     from acautotune.ac.acd import AcdArchive
 

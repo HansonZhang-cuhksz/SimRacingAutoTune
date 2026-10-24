@@ -1,0 +1,225 @@
+"""Reading and writing the setup files the game saves.
+
+A saved setup is a flat INI of one-section-per-adjustment files. Two kinds of
+section appear, and they must be told apart:
+
+* an **adjustment**, which has a single `VALUE` key -- `[PRESSURE_LF] VALUE=23`
+* **metadata**, which has other keys -- `[CAR] MODEL=bmw_z4_gt3`,
+  `[__EXT_PATCH] VERSION=0.2.11`
+
+The rule is structural rather than a list of known names, because the set of
+sections varies from car to car and the game adds its own. A section with a
+`VALUE` is an adjustment; anything else is metadata and is carried through
+untouched.
+
+Values are stored in whatever representation the parameter declares, so this
+module never assumes. A parameter the car's own data does not describe is
+carried as an opaque number and cannot be changed -- changing a value whose
+range is unknown is how setups get broken.
+
+Writing preserves the section order the game uses, which is alphabetical, and
+writes metadata exactly as it was read.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .cars import CarSpec, SetupParameter
+from .ini import read_ini
+
+
+class SetupError(RuntimeError):
+    """Raised when a setup cannot be read or a change cannot be made."""
+
+
+@dataclass(frozen=True)
+class SetupValues:
+    """One saved setup: its adjustment values and its metadata.
+
+    `values` holds the *stored* form of each adjustment, which is what the
+    game reads. `metadata` holds the sections that are not adjustments, as
+    raw lines so they can be written back exactly as they came.
+    """
+
+    values: dict[str, float] = field(default_factory=dict)
+    metadata: dict[str, list[str]] = field(default_factory=dict)
+    model: str | None = None
+
+    def get(self, key: str) -> float | None:
+        return self.values.get(key.upper())
+
+    def with_value(self, key: str, stored: float) -> SetupValues:
+        values = dict(self.values)
+        values[key.upper()] = stored
+        return SetupValues(values=values, metadata=dict(self.metadata), model=self.model)
+
+
+def read_setup(path: Path) -> SetupValues:
+    """Read a setup file."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError as error:
+        raise SetupError(f"cannot read setup {path}: {error}") from error
+
+    values: dict[str, float] = {}
+    metadata: dict[str, list[str]] = {}
+    model: str | None = None
+
+    for section in read_ini(text):
+        if "VALUE" in section.values:
+            raw = section.values["VALUE"]
+            try:
+                values[section.name.upper()] = float(raw)
+            except ValueError:
+                # A non-numeric VALUE is not something the game would write,
+                # but it must survive a read rather than crash the tool.
+                metadata[section.name.upper()] = [f"VALUE={raw}"]
+            continue
+        lines = [f"{key}={value}" for key, value in section.values.items()]
+        metadata[section.name.upper()] = lines
+        if section.name.upper() == "CAR":
+            model = section.get("MODEL")
+
+    return SetupValues(values=values, metadata=metadata, model=model)
+
+
+def _format_value(stored: float) -> str:
+    """Write a number the way the game does: no trailing zeros on integers."""
+    if stored == int(stored):
+        return str(int(stored))
+    return repr(stored)
+
+
+def write_setup(path: Path, setup: SetupValues) -> Path:
+    """Write a setup file.
+
+    Sections are written in the game's order -- alphabetical -- with metadata
+    alongside the adjustments, because a file the game cannot read is worse
+    than no file at all.
+    """
+    lines: list[str] = []
+    for name in sorted(set(setup.values) | set(setup.metadata)):
+        if name in setup.values:
+            lines.append(f"[{name}]")
+            lines.append(f"VALUE={_format_value(setup.values[name])}")
+            lines.append("")
+        else:
+            lines.append(f"[{name}]")
+            lines.extend(setup.metadata[name])
+            lines.append("")
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
+    return path
+
+
+# --- changing a value ---------------------------------------------------
+
+
+def _parameter(spec: CarSpec, key: str) -> SetupParameter:
+    parameter = spec.parameters.get(key.upper())
+    if parameter is None:
+        known = ", ".join(sorted(spec.parameters)[:12])
+        raise SetupError(
+            f"{spec.car_id} does not declare {key!r}. "
+            f"The parameters it does declare start with: {known}"
+        )
+    return parameter
+
+
+def set_physical(spec: CarSpec, setup: SetupValues, key: str, physical: float) -> SetupValues:
+    """Set an adjustment to a physical value.
+
+    The physical value is converted into whatever the parameter stores, and
+    the result is checked against the declared range before it is accepted.
+    """
+    parameter = _parameter(spec, key)
+    if not parameter.physical_is_legal(physical):
+        raise SetupError(
+            f"{key} = {physical} is outside the range {spec.car_id} declares "
+            f"({parameter.minimum}..{parameter.maximum} step {parameter.step})"
+        )
+    stored = parameter.from_physical(physical)
+    if not parameter.is_legal(stored):
+        raise SetupError(
+            f"{key} = {physical} does not land on a legal value for {spec.car_id} "
+            f"({parameter.minimum}..{parameter.maximum} step {parameter.step})"
+        )
+    return setup.with_value(parameter.key, stored)
+
+
+def nudge(spec: CarSpec, setup: SetupValues, key: str, clicks: int) -> SetupValues:
+    """Move an adjustment by a number of clicks.
+
+    This is the operation a mechanic actually performs: "one click softer on
+    the front anti-roll bar". A click-index parameter moves by one index; a
+    physical parameter moves by one declared step, because that is what the
+    game's own slider does.
+    """
+    parameter = _parameter(spec, key)
+    current = setup.get(parameter.key)
+    if current is None:
+        raise SetupError(f"{key} is not set in this setup, so it cannot be nudged")
+
+    stored = current + clicks if parameter.stores_click_index else current + clicks * parameter.step
+
+    if not parameter.is_legal(stored):
+        raise SetupError(
+            f"moving {key} by {clicks} click(s) lands on {stored}, outside the range "
+            f"{spec.car_id} declares ({parameter.minimum}..{parameter.maximum} step {parameter.step})"
+        )
+    return setup.with_value(parameter.key, stored)
+
+
+def physical_value(spec: CarSpec, setup: SetupValues, key: str) -> float:
+    """Read an adjustment in physical units, whatever it is stored as."""
+    parameter = _parameter(spec, key)
+    stored = setup.get(parameter.key)
+    if stored is None:
+        raise SetupError(f"{key} is not set in this setup")
+    return parameter.to_physical(stored)
+
+
+def diff(spec: CarSpec, left: SetupValues, right: SetupValues) -> dict[str, float]:
+    """The physical difference between two setups, per parameter.
+
+    Only parameters both setups declare are compared: a value the car does
+    not describe has no physical meaning we can state.
+    """
+    changes: dict[str, float] = {}
+    for key in sorted(set(left.values) & set(right.values)):
+        parameter = spec.parameters.get(key)
+        if parameter is None:
+            continue
+        before = parameter.to_physical(left.values[key])
+        after = parameter.to_physical(right.values[key])
+        if before != after:
+            changes[key] = after - before
+    return changes
+
+
+# --- finding setups ------------------------------------------------------
+
+
+def setups_dir(setups_root: Path, car_id: str, track_id: str) -> Path:
+    """The folder the game keeps a car's setups for a track in."""
+    return setups_root / car_id / track_id
+
+
+def list_setups(setups_root: Path, car_id: str, track_id: str) -> list[Path]:
+    """Every setup saved for a car on a track."""
+    folder = setups_dir(setups_root, car_id, track_id)
+    if not folder.is_dir():
+        return []
+    return sorted(path for path in folder.iterdir() if path.suffix.lower() == ".ini")
+
+
+def find_setup(setups_root: Path, car_id: str, track_id: str, name: str) -> Path | None:
+    """One named setup, by file name without the extension."""
+    folder = setups_dir(setups_root, car_id, track_id)
+    candidate = folder / f"{name}.ini"
+    if candidate.is_file():
+        return candidate
+    return None
