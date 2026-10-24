@@ -19,8 +19,8 @@ These are not preferences. A change that violates one of them is a defect, even 
 
 | # | Requirement | Why |
 |---|---|---|
-| R1 | **Everything is in index space.** A setup value is a click index into a range the car declares, never a physical unit. Any code path that accepts a physical value where an index belongs is wrong. | AC loads a wrong value silently. The community already has setups with `arb_front: 109000` because a stiffness was copied from a web page. |
-| R2 | **Every value is validated against the car's own declared range** before it is written, and out-of-range values are refused, not clamped. | The car's `setup.ini` is the only authority on what it has and what the legal range is. |
+| R1 | **Write every value in the representation the car declares.** A parameter with `SHOW_CLICKS=0` stores its physical value; a parameter with any non-zero `SHOW_CLICKS` stores a click index, with the physical value at `MIN + index * STEP`. The representation is read from the car's own `setup.ini` and never assumed. | The representation is per *parameter*, not per game. The CT5V's `PRESSURE_LF` holds 23 psi; the Z4 GT3's `ARB_FRONT` holds the click index 4, which is 55 000 N/m. A tool that assumes one rule writes nonsense into half the cars. |
+| R2 | **Validate every value against the car's own declaration before writing it.** A physical parameter must lie inside `[MIN, MAX]`; an index parameter must be a whole number of clicks inside the range. Out-of-range values are refused, not clamped. | AC loads a wrong value silently. The community already has setups with `arb_front: 109000` because a stiffness was copied from a web page. |
 | R3 | **One change at a time.** One prescription changes exactly one adjustment. | A multi-parameter move produces one measurement and no knowledge. |
 | R4 | **The ordering discipline is a hard gate.** Pressures → springs and ride height → alignment → dampers → aerodynamics. | Touching dampers before springs and alignment are sorted means chasing phantom problems while the root cause stays. |
 | R5 | **The car-versus-driver question is answered by statistics, not by an LLM.** Below four laps, or with no variation in lap pace, the answer is "cannot tell". | A car that understeers and a driver who turns in early produce the same trace. A wrong answer here sends someone to change a setup that was never the problem. |
@@ -29,6 +29,7 @@ These are not preferences. A change that violates one of them is a defect, even 
 | R8 | **Never write to the user's game install.** The tool reads the install and the Documents folder; it does not modify them. The only permitted write is a new setup file in the user's own setups folder, and only when explicitly asked. | The game install is not ours. Modifying it can break the user's content. |
 | R9 | **Do not ask the user to drive unless it is genuinely required**, and when it is, say exactly which car, which track, which setup, how many laps, and what to watch for. | The user is not always available. Every interruption must be worth it. |
 | R10 | **Ask before assuming.** If a requirement is ambiguous, write down the assumption in `docs/decisions/` and proceed. Do not silently narrow scope. | Requirements will be added over time; the record is what keeps us aligned. |
+| R11 | **The car's own files are the authority.** Parameter names, ranges, tabs and the set of adjustments differ from car to car: one car declares `[GEARS]`, another declares `[GEAR_1]`..`[GEAR_6]` and `[FINAL_GEAR_RATIO]`, another declares `[DIFF_PRELOAD]`. No hardcoded parameter list is allowed anywhere in the codebase. | A list written for one car is wrong for the next, and the mistake is silent. |
 
 ## How to work
 

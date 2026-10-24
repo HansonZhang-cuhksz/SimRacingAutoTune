@@ -62,7 +62,7 @@ docs/                design documents, decisions, progress
 
 The non-negotiables are in [`AGENTS.md`](AGENTS.md). The three that shape every line of code:
 
-- **Index space only.** A setup value is a click index into a range the car declares. Never a physical unit.
+- **Values are written in the representation the car declares.** `SHOW_CLICKS=0` parameters store the physical value; click-index parameters store an index. Never assume which.
 - **The LLM narrates; the mathematics decides.** The model may not choose numbers, and may not attribute a symptom to the car without enough evidence.
 - **One change at a time, in a fixed order.** Pressures, then springs and ride height, then alignment, then dampers, then aerodynamics.
 

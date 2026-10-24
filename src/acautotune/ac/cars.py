@@ -1,0 +1,291 @@
+"""What a car says about itself.
+
+Every car declares its own setup parameters in its own `setup.ini`, and the
+declaration is not cosmetic: it carries the display name, the physical range,
+the step size, and -- crucially -- whether the game stores the physical value
+or a click index for that parameter.
+
+That last distinction was settled against real saved setups on this machine.
+The CT5V's `PRESSURE_LF` declares `SHOW_CLICKS=0`, `MIN=10`, `MAX=40`,
+`STEP=1`, and the user's saved setup holds `VALUE=23`. Read as a physical
+value that is 23 psi cold, which on a 26 degree ambient and 37 degree road
+lands on the 30 psi the car's own `tyres.ini` calls ideal. Read as an index
+it would be 33 psi cold and roughly 40 psi hot, which no street car runs.
+The BMW Z4 GT3's `ARB_FRONT` declares `SHOW_CLICKS=2`, `MIN=19000`,
+`MAX=154000`, `STEP=9000`, and its saved setup holds `VALUE=4`: as an index
+that is 55 000 N/m, and as a physical value it is 4 N/m, which is not a
+stiffness.
+
+So: `SHOW_CLICKS=0` means the stored value is physical, and any non-zero
+`SHOW_CLICKS` means the stored value is a click index into the range, with
+the physical value at `MIN + index * STEP`. A tool that assumed one rule for
+every parameter would silently write nonsense into half the cars.
+
+The parameters are read from the car's own file rather than from a hardcoded
+list, because the vocabulary differs between cars: one car declares
+`[GEARS]`, another declares `[GEAR_1]` through `[GEAR_6]` and
+`[FINAL_GEAR_RATIO]`, and a third declares `[DIFF_PRELOAD]`. A list written
+for one car is wrong for the next.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from .acd import AcdArchive
+from .ini import IniSection, find_section, read_ini
+
+
+class CarDataError(RuntimeError):
+    """Raised when a car's data cannot be read."""
+
+
+@dataclass(frozen=True)
+class SetupParameter:
+    """One adjustment a car offers, and how the game stores it."""
+
+    key: str
+    name: str
+    tab: str
+    minimum: float
+    maximum: float
+    step: float
+    show_clicks: int
+    help_key: str
+
+    @property
+    def stores_click_index(self) -> bool:
+        """True when the saved value is a click index rather than a physical value."""
+        return self.show_clicks > 0
+
+    @property
+    def click_count(self) -> int:
+        """How many positions the range offers."""
+        if self.step <= 0:
+            return 1
+        return int((self.maximum - self.minimum) / self.step) + 1
+
+    def to_physical(self, stored: float) -> float:
+        """The physical value a stored value represents."""
+        if self.stores_click_index:
+            return self.minimum + stored * self.step
+        return stored
+
+    def from_physical(self, physical: float) -> float:
+        """The stored value that represents a physical value.
+
+        Click-index parameters round to the nearest click, because the game
+        has no way to store a value between two clicks.
+        """
+        if not self.stores_click_index:
+            return physical
+        if self.step <= 0:
+            return 0
+        index = round((physical - self.minimum) / self.step)
+        return float(max(0, min(index, self.click_count - 1)))
+
+    def is_legal(self, stored: float) -> bool:
+        """Whether a stored value is one the game can accept.
+
+        A physical parameter is legal when it lies inside the declared range.
+        A click-index parameter is legal when it is a whole number of clicks
+        inside the range.
+        """
+        if self.stores_click_index:
+            if stored < 0 or stored > self.click_count - 1:
+                return False
+            return float(stored).is_integer()
+        return self.minimum - 1e-9 <= stored <= self.maximum + 1e-9
+
+
+@dataclass(frozen=True)
+class Compound:
+    """One tyre compound the car offers."""
+
+    name: str
+    ideal_pressure_front: float | None
+    ideal_pressure_rear: float | None
+
+
+@dataclass(frozen=True)
+class CarSpec:
+    """Everything the tool needs to know about one car."""
+
+    car_id: str
+    root: Path
+    parameters: dict[str, SetupParameter]
+    compounds: tuple[Compound, ...]
+    source: str
+
+    @property
+    def parameter_keys(self) -> tuple[str, ...]:
+        return tuple(self.parameters)
+
+    def parameter(self, key: str) -> SetupParameter:
+        try:
+            return self.parameters[key.upper()]
+        except KeyError:
+            raise CarDataError(
+                f"{self.car_id} has no setup parameter {key!r}; it has "
+                + ", ".join(sorted(self.parameters))
+            ) from None
+
+    def has(self, key: str) -> bool:
+        return key.upper() in self.parameters
+
+    def by_tab(self, tab: str) -> tuple[SetupParameter, ...]:
+        return tuple(p for p in self.parameters.values() if p.tab.upper() == tab.upper())
+
+
+def list_cars(install_root: Path) -> list[str]:
+    """Every car id in the installation, sorted."""
+    cars_root = install_root / "content" / "cars"
+    if not cars_root.is_dir():
+        return []
+    return sorted(
+        entry.name
+        for entry in cars_root.iterdir()
+        if entry.is_dir() and not entry.name.startswith("_")
+    )
+
+
+def classify_cars(install_root: Path) -> dict[str, str]:
+    """Where each car's physics comes from.
+
+    Not every folder under `content/cars` is a car with physics. Some are
+    stubs -- a badge, a preview and a description for a car that lives
+    elsewhere, which is how DLC content is laid out. A stub has no `data.acd`
+    and no `data/` folder, and cannot be tuned, so it is worth saying so
+    plainly rather than reporting a decode failure.
+    """
+    kinds: dict[str, str] = {}
+    for car_id in list_cars(install_root):
+        car_root = install_root / "content" / "cars" / car_id
+        if (car_root / "data.acd").is_file():
+            kinds[car_id] = "archive"
+        elif (car_root / "data" / "setup.ini").is_file():
+            kinds[car_id] = "loose"
+        else:
+            kinds[car_id] = "stub"
+    return kinds
+
+
+def list_cars_with_physics(install_root: Path) -> list[str]:
+    """The cars that can actually be tuned."""
+    return sorted(
+        car_id for car_id, kind in classify_cars(install_root).items() if kind != "stub"
+    )
+
+
+def _read_data_file(install_root: Path, car_id: str, filename: str) -> tuple[str | None, str]:
+    """Read one of a car's data files, loose or out of the packed archive.
+
+    Most cars ship their data only inside `data.acd`, so the archive is the
+    normal path and the loose folder is the exception.
+    """
+    car_root = install_root / "content" / "cars" / car_id
+
+    loose = car_root / "data" / filename
+    if loose.is_file():
+        try:
+            return loose.read_text(encoding="utf-8", errors="replace"), "loose"
+        except OSError:
+            pass
+
+    archive = car_root / "data.acd"
+    if archive.is_file():
+        acd = AcdArchive.from_file(archive, car_id)
+        text = acd.read_text(filename)
+        if text is not None:
+            return text, "archive"
+
+    return None, "missing"
+
+
+def _parameters_from_setup_ini(text: str) -> dict[str, SetupParameter]:
+    """Parse the parameter declarations out of a car's `setup.ini`."""
+    parameters: dict[str, SetupParameter] = {}
+    for section in read_ini(text):
+        minimum = section.get_float("MIN")
+        maximum = section.get_float("MAX")
+        if minimum is None or maximum is None:
+            # Not an adjustment: `[DISPLAY_METHOD]`, `[GEARS]` and similar
+            # declare behaviour rather than a value.
+            continue
+        parameters[section.name.upper()] = SetupParameter(
+            key=section.name.upper(),
+            name=section.get("NAME", section.name) or section.name,
+            tab=section.get("TAB", "") or "",
+            minimum=minimum,
+            maximum=maximum,
+            step=section.get_float("STEP", 1.0) or 1.0,
+            show_clicks=section.get_int("SHOW_CLICKS", 0) or 0,
+            help_key=section.get("HELP", "") or "",
+        )
+    return parameters
+
+
+def _compounds_from_tyres_ini(text: str) -> tuple[Compound, ...]:
+    """Read the tyre compounds and their ideal pressures out of `tyres.ini`.
+
+    `[FRONT]` and `[REAR]` are the default compound; `[FRONT_1]` and
+    `[REAR_1]` are the next one, and so on. The names must be matched
+    exactly, or a compound's pressure lands on the wrong axle.
+    """
+    sections = read_ini(text)
+    compounds: list[Compound] = []
+
+    index = 0
+    while True:
+        suffix = "" if index == 0 else f"_{index}"
+        front = find_section(sections, f"FRONT{suffix}")
+        rear = find_section(sections, f"REAR{suffix}")
+        if front is None and rear is None:
+            break
+        compounds.append(
+            Compound(
+                name=(front or rear).get("NAME", f"compound {index}") or f"compound {index}",
+                ideal_pressure_front=front.get_float("PRESSURE_IDEAL") if front else None,
+                ideal_pressure_rear=rear.get_float("PRESSURE_IDEAL") if rear else None,
+            )
+        )
+        index += 1
+
+    if not compounds:
+        default = find_section(sections, "COMPOUND_DEFAULT")
+        compounds.append(
+            Compound(
+                name=(default.get("NAME") if default else None) or "default",
+                ideal_pressure_front=None,
+                ideal_pressure_rear=None,
+            )
+        )
+    return tuple(compounds)
+
+
+def read_car(install_root: Path, car_id: str) -> CarSpec:
+    """Read one car's setup parameter space and tyre compounds."""
+    car_root = install_root / "content" / "cars" / car_id
+    if not car_root.is_dir():
+        raise CarDataError(f"no such car in the installation: {car_id}")
+
+    setup_text, source = _read_data_file(install_root, car_id, "setup.ini")
+    if setup_text is None:
+        if source == "missing":
+            raise CarDataError(
+                f"{car_id} has no physics data in the installation: no data.acd and no "
+                "data/setup.ini. This is a UI stub for a car that lives elsewhere, "
+                "not a car that can be tuned."
+            )
+        raise CarDataError(f"{car_id} has no readable setup.ini")
+
+    tyres_text, _ = _read_data_file(install_root, car_id, "tyres.ini")
+
+    return CarSpec(
+        car_id=car_id,
+        root=car_root,
+        parameters=_parameters_from_setup_ini(setup_text),
+        compounds=_compounds_from_tyres_ini(tyres_text) if tyres_text else (),
+        source=source,
+    )

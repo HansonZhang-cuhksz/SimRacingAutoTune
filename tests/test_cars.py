@@ -1,0 +1,145 @@
+"""Tests for the car model: parameters, ranges and value representation."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from acautotune.ac.cars import CarDataError, read_car
+from acautotune.ac.ini import find_section, read_ini
+
+AC_ROOT = Path(r"C:\SteamLibrary\steamapps\common\assettocorsa")
+HAS_AC = (AC_ROOT / "content" / "cars").is_dir()
+
+
+def test_ini_keeps_repeated_sections_apart() -> None:
+    """`[FRONT]` and `[FRONT_1]` are different compounds and must not merge."""
+    text = "[FRONT]\nPRESSURE_IDEAL=30\n[FRONT_1]\nPRESSURE_IDEAL=22\n"
+    sections = read_ini(text)
+    assert len(sections) == 2
+    assert find_section(sections, "FRONT").get_float("PRESSURE_IDEAL") == 30
+    assert find_section(sections, "FRONT_1").get_float("PRESSURE_IDEAL") == 22
+
+
+def test_ini_ignores_comment_blocks_and_trailing_space() -> None:
+    text = "/////\n;AERO\n/////\n[PRESSURE_LF]\nSHOW_CLICKS=0   \t\n\n"
+    sections = read_ini(text)
+    assert len(sections) == 1
+    assert sections[0].get_int("SHOW_CLICKS") == 0
+
+
+def test_ini_looks_keys_up_without_regard_to_case() -> None:
+    sections = read_ini("[X]\nMin=10\n")
+    assert sections[0].get_float("MIN") == 10
+
+
+def test_a_click_index_parameter_converts_to_a_physical_value() -> None:
+    from acautotune.ac.cars import SetupParameter
+
+    arb = SetupParameter(
+        key="ARB_FRONT",
+        name="ARB Front",
+        tab="SUSPENSIONS",
+        minimum=19000,
+        maximum=154000,
+        step=9000,
+        show_clicks=2,
+        help_key="",
+    )
+    assert arb.stores_click_index is True
+    assert arb.to_physical(4) == pytest.approx(55000)
+    assert arb.from_physical(55000) == 4
+    assert arb.click_count == 16
+
+
+def test_a_physical_parameter_stores_its_own_value() -> None:
+    from acautotune.ac.cars import SetupParameter
+
+    pressure = SetupParameter(
+        key="PRESSURE_LF",
+        name="Pressure LF",
+        tab="TYRES",
+        minimum=10,
+        maximum=40,
+        step=1,
+        show_clicks=0,
+        help_key="",
+    )
+    assert pressure.stores_click_index is False
+    assert pressure.to_physical(23) == 23
+    assert pressure.from_physical(23) == 23
+    assert pressure.is_legal(23) is True
+    assert pressure.is_legal(41) is False
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not HAS_AC, reason="Assetto Corsa is not installed")
+def test_reads_the_z4_gt3_parameter_space() -> None:
+    car = read_car(AC_ROOT, "bmw_z4_gt3")
+
+    assert car.source == "archive"
+    assert car.has("ARB_FRONT")
+    assert car.has("WING_2")
+    assert car.has("PRESSURE_LF")
+
+    arb = car.parameter("ARB_FRONT")
+    assert arb.stores_click_index is True
+    assert (arb.minimum, arb.maximum, arb.step) == (19000, 154000, 9000)
+
+    wing = car.parameter("WING_2")
+    assert wing.stores_click_index is False
+    assert wing.maximum == 14
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not HAS_AC, reason="Assetto Corsa is not installed")
+def test_reads_ideal_pressures_from_the_tyres_file() -> None:
+    car = read_car(AC_ROOT, "cadillac_ct5v_blackwing_c")
+    assert car.compounds
+    assert car.compounds[0].ideal_pressure_front == pytest.approx(30)
+    assert car.compounds[0].ideal_pressure_rear == pytest.approx(32)
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not HAS_AC, reason="Assetto Corsa is not installed")
+def test_every_car_with_physics_can_be_read() -> None:
+    """The whole point of decoding the archive: no real car is unreachable.
+
+    A car that cannot be read is a car the tool cannot tune, and the failure
+    has to be visible rather than silent. Folders with no physics at all are
+    stubs, and are reported as such rather than counted as failures.
+    """
+    from acautotune.ac.cars import classify_cars, list_cars_with_physics, read_car
+
+    kinds = classify_cars(AC_ROOT)
+    playable = list_cars_with_physics(AC_ROOT)
+    assert len(playable) > 50
+
+    failures: list[str] = []
+    for car_id in playable:
+        try:
+            spec = read_car(AC_ROOT, car_id)
+        except CarDataError as error:
+            failures.append(f"{car_id}: {error}")
+            continue
+        if not spec.parameters:
+            failures.append(f"{car_id}: no parameters declared")
+
+    assert not failures, f"unreadable cars: {failures[:10]}"
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not HAS_AC, reason="Assetto Corsa is not installed")
+def test_cars_without_physics_are_reported_as_stubs() -> None:
+    """A stub is not a broken car, and saying so matters."""
+    from acautotune.ac.cars import CarDataError, classify_cars, list_cars, read_car
+
+    kinds = classify_cars(AC_ROOT)
+    stubs = [car_id for car_id, kind in kinds.items() if kind == "stub"]
+    assert stubs, "the installation should contain some DLC stubs"
+
+    with pytest.raises(CarDataError, match="stub"):
+        read_car(AC_ROOT, stubs[0])
+
+    assert len(list_cars(AC_ROOT)) == len(kinds)

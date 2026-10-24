@@ -38,11 +38,11 @@ Six layers. The split that matters is between the layer that interprets language
 
 | Layer | Responsibility | Decides numbers? |
 |---|---|---|
-| L0 Sensing | Read telemetry from an exported `.CSV`/`.LD` file first, live shared memory second | No |
+| L0 Sensing | Session records and personal bests from files first; the physics channels from our own in-game app, because Assetto Corsa ships no telemetry logger | No |
 | L1 Response features | Compute the car's dynamic state from the trace and lap aggregates | No |
 | L2 Causal knowledge base | Typed rules: symptom, mechanism, candidates, expected signature, counter-effect, prerequisites | No |
 | L3 Conversation | LLM intake, diagnosis narrative, ordered plan, clarification | Only in the sense of choosing which rule applies |
-| L4 Application and verification | Write the setup in index space, validate it, measure the predicted signature, falsify or confirm | Yes |
+| L4 Application and verification | Write the setup in each parameter's own declared representation, validate it, measure the predicted signature, falsify or confirm | Yes |
 | L5 Response atlas | Per car and track, the history of what worked, what did not, and by how much | Yes |
 
 The critical property is that the LLM sits in L3 only. It is the interpreter and the narrator. It turns "the car is nervous on turn-in but the back feels planted" into a structured complaint, it retrieves the rules that match that complaint, it explains the mechanism in the mechanic's idiom, and it proposes the ordering. It does not choose the number of clicks, it does not decide whether the car or the driver is at fault, and it does not rank setups by lap time. Those go to L4 and to the optimizer from the other document.
@@ -106,7 +106,7 @@ Intake normalizes the driver's language into a structured complaint: symptom cla
 
 Diagnosis retrieves the matching rules, applies the ordering layer, and checks the car's capabilities and current state. The output is a mechanism in one or two sentences, the chosen change, the counter-effect the driver should expect to dislike, and the reference corners to judge it on.
 
-Application writes the change as a single adjustment in index space, validated against the car's declared range, into the setup file, with a name that records the intent.
+Application writes the change as a single adjustment, in the representation that parameter declares, validated against the car's declared range, into the setup file, with a name that records the intent.
 
 Verification compares the predicted signature against what the car actually did. If the understeer episodes did not fall, the hypothesis is falsified and the assistant says so and re-diagnoses from the other branch. If they fell but a new symptom appeared, it proposes the counter-effect fix.
 
@@ -141,7 +141,7 @@ The atlas is the project's compounding asset. For each car and track it stores, 
 
 | Phase | Deliverable | Exit gate | Effort |
 |---|---|---|---|
-| 0 | Telemetry import and the response-feature extractor | From one exported `.CSV`, reproduce the understeer/oversteer/lockup episode counts, thermal state, ride-height series and damper histograms of a known session | 2 weeks |
+| 0 | Telemetry import and the response-feature extractor | From one session record and one in-game log, reproduce the understeer/oversteer/lockup episode counts, thermal state, ride-height series and damper histograms | 2 weeks |
 | 1 | Causal knowledge base with the ordering layer and per-car filtering | 25 canonical complaints each return a valid, applicable, correctly ordered plan for a car that has those adjustments | 2 weeks |
 | 2 | The conversation: intake, clarification, diagnosis, one prescribed change | On a scripted complaint set, the first prescribed change matches an experienced mechanic's answer, and the assistant refuses to attribute below four laps | 3 weeks |
 | 3 | Application and the verification loop | A prescribed change written to the setup file, and after the reference corners are driven, the predicted signature is confirmed or the hypothesis is falsified and re-diagnosed | 3 weeks |
@@ -149,7 +149,7 @@ The atlas is the project's compounding asset. For each car and track it stores, 
 | 5 | The time layer as tie-breaker, and race setups | Between two mechanically valid alternatives the time layer chooses, and it never proposes a change the car cannot make | 3 weeks |
 | 6 | Live telemetry capture, ACC support, a shared atlas | -- | Later |
 
-Phase 0 has a deliberate scope reduction worth stating: **start with exported telemetry files, not live capture.** The built-in telemetry app and the MoTeC formats already produce the file the analysis needs, so the first phase does not depend on shared-memory reading, does not depend on an in-game companion app, and does not depend on the unattended-session question that the other document flags as unresolved. Live capture becomes an optimization later.
+Phase 0 has a deliberate scope reduction worth stating: **start from the session records the game already writes.** Assetto Corsa saves a JSON record per session under `Progress/Sessions/`, carrying per-lap times, sector splits, cut counts, tyre compound, ambient and road temperature, the weather preset and the race configuration, and `personalbest.ini` carries personal bests per car and track. Both are readable today, with no driving and no game running. The physics channels the diagnosis needs -- per-wheel slip angles, loads, tyre temperatures, ride height, live aero downforce -- are not in those files, and the game ships no telemetry logger and no shared-memory reader, so those come from an in-game app we write against the game's own Python API, which exposes 73 state channels including everything the response features need. Live capture is therefore not a prerequisite for the first phase, and the unattended-session question that the other document flags as unresolved does not block it.
 
 ## Risks
 

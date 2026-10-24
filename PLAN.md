@@ -42,8 +42,8 @@ Work:
 - Path discovery: AC install root, `Documents/Assetto Corsa`, the user's setups folder. Never hardcoded; discovered and overridable by config.
 - Car model: read `content/cars/<id>/setup.ini` for the adjustments a car has; read `data/tyres.ini` for `PRESSURE_IDEAL`; support both loose `data/*.ini` and the packed `data.acd`.
 - Track model: read `ai/fast_lane.ai` (line, metres, boundaries), `data/sections.ini` (corner names and bounds), `data/map.ini` (world-to-map alignment).
-- Setup model: read and write setup INI files, in index space, with validation against the car's declared ranges.
-- Telemetry ingest: parse an exported telemetry file into a normalised per-sample table plus per-lap aggregates.
+- Setup model: read and write setup INI files in each parameter's own representation (physical value or click index, per the car's declaration), validated against the car's declared ranges.
+- Telemetry ingest, in three parts: session records under `Progress/Sessions/` give lap times, sector splits, cut counts, tyre compound and conditions with no driving required; `personalbest.ini` gives personal bests per car and track; the physics channels (slip angles, wheel loads, temperatures, ride height, aero) need our own in-game app, because Assetto Corsa ships no telemetry logger and no shared-memory reader.
 - Response features: balance, understeer/oversteer/lockup episodes, corner-phase attribution, thermal state, aero rake, roll, damper zones, braking, driver metrics, bottoming-out.
 
 Exit gate: from one telemetry export, reproduce the episode counts, thermal state, ride-height series and damper histograms, and round-trip a setup file byte-stable.
@@ -123,7 +123,7 @@ Exit gate: a full session recorded live matches the file-based path within toler
 
 | Phase | State | Note |
 |---|---|---|
-| P0 | **in progress** | Package skeleton, path discovery and the file-format layer are the current work. |
+| P0 | **in progress** | Path discovery, the packed-archive reader, the INI reader and the car model are landed and tested against the real install. The setup reader/writer and the session-record reader are next. |
 | P1 | not started | Rule schema drafted in `docs/MECHANIC_ASSISTANT_DESIGN.md`. |
 | P2 | not started | |
 | P3 | not started | |
@@ -136,6 +136,6 @@ Exit gate: a full session recorded live matches the file-based path within toler
 | # | Question | Blocks | Resolution path |
 |---|---|---|---|
 | Q1 | Can an Assetto Corsa session be started and laps restarted unattended? | Full automation of the evaluation loop | No source found. Until answered, every measurement path assumes a human starts the session and drives the reference corners. |
-| Q2 | Does the local AC install ship a telemetry app whose export format we can rely on, or must we define our own? | P0 ingest | Being answered from the install survey. |
+| Q2 | Does the local AC install ship a telemetry app whose export format we can rely on, or must we define our own? | P0 ingest | **Answered 2026-10-25.** It ships neither a telemetry logger nor a shared-memory reader -- only the tutorial apps `Chat`, `gMeter` and `CarStatus`. The game's own Python API (`acsys.CS`, 73 channels) is the route for physics data, and we write the in-game app. Lap-level data is already on disk in `Progress/Sessions/` and `personalbest.ini`. |
 | Q3 | Which car and track should be the reference case for calibrating the surrogate? | P5 | A stock GT3 at a track with known corner names. Needs the user only to confirm a car they will drive. |
-| Q4 | Is `data.acd` present for the cars on this install, and is the unpacking key reproducible? | P0 car model | Being answered from the install survey; the key is derived from the car's folder name. |
+| Q4 | Is `data.acd` present for the cars on this install, and is the unpacking key reproducible? | P0 car model | **Answered 2026-10-25.** 98 of the 182 car folders carry a `data.acd`; all 98 decode with a key derived from the car's folder name. The other 84 are DLC/UI stubs with no physics and are reported as stubs rather than failures. |

@@ -33,6 +33,38 @@ Format: what landed, what it means, what is next, what is blocked.
 ### Open questions
 
 - Q1: can an Assetto Corsa session be started and laps restarted unattended? No source found; every measurement path assumes a human starts the session.
-- Q2: does the local install ship a telemetry app with a usable export format?
+- Q2: **answered.** The install ships no telemetry logger and no shared-memory reader, only the tutorial apps. The game's own Python API exposes 73 channels, so we write the in-game app. Lap-level data is already on disk.
 - Q3: which car and track will be the reference case for calibrating the surrogate?
-- Q4: is `data.acd` present for the cars on this install?
+- Q4: **answered.** 98 of 182 car folders carry a `data.acd` and all 98 decode; the other 84 are DLC/UI stubs.
+
+---
+
+## 2026-10-25 — P0: the data layer
+
+### Landed
+
+- **`paths.py`** — discovery of the install, the user's data folder and Content Manager. The user's data folder is found through the Windows known-folder API, because on this machine the game writes to `OneDrive/ドキュメント/Assetto Corsa`: OneDrive redirection plus a localised folder name. Hardcoding `Documents/Assetto Corsa` would have found nothing.
+- **`ac/acd.py`** — a reader for the packed car data archive, including the eight-pass key derivation. Two of the passes divide, and the game's C truncates towards zero where Python floors, so the truncation is implemented explicitly. A wrong key yields noise rather than an error, so the reader refuses to return text that does not decode.
+- **`ac/ini.py`** — a strict INI reader. Sections repeat in these files and the repeats mean different things: `[FRONT]` is the default tyre compound and `[FRONT_1]` is another one, so merging them would put a pressure on the wrong axle.
+- **`ac/cars.py`** — the car model: the parameter space a car declares, its tyre compounds and their ideal pressures, and the distinction between a car with physics and a DLC stub.
+- **Tests** — 16 passing, including integration tests against the real installation.
+
+### Findings that changed the design
+
+- **The value representation is per parameter, not per game.** `SHOW_CLICKS=0` stores the physical value; any other value stores a click index. Established against the user's own saved setups: the CT5V's `PRESSURE_LF` holds 23 psi, which lands on the car's own 30 psi ideal once hot, while the Z4 GT3's `ARB_FRONT` holds the click index 4 for 55 000 N/m. The earlier assumption of "everything is an index" was wrong and has been corrected in `AGENTS.md` (R1, R2, and a new R11) and recorded in `ADR-0002`.
+- **180 of 182 cars ship their physics only inside `data.acd`.** All 98 folders that carry an archive decode; the remaining 84 are DLC/UI stubs with no physics, which are now reported as stubs rather than failures.
+- **The parameter vocabulary differs per car.** `[GEARS]` on one car, `[GEAR_1]`..`[GEAR_6]` on another, `[DIFF_PRELOAD]` on a third. The tool reads each car's own declaration.
+- **The game ships a telemetry logger or shared-memory reader: it does not.** Only the tutorial apps `Chat`, `gMeter` and `CarStatus`. The game's own Python API exposes 73 channels through `acsys.CS` -- per-wheel slip angles, wheel loads, tyre temperatures, camber, toe, ride height, live aero downforce -- which is everything the response features need. So an in-game app we write is the route, and it is a small one.
+- **Lap-level data needs no driving at all.** `Progress/Sessions/*.json` carries per-lap times, sector splits, cut counts, tyre compound, ambient and road temperature and the race configuration; `personalbest.ini` carries personal bests per car and track. Both are readable today.
+- **`fast_lane.ai` is a 16-byte header (version 7, point count) followed by 20-byte records of x, y, z, metres and index**, verified byte-exact against Monza's 2 799 720-byte file. A further 2 724 704 bytes follow the line block and carry road width and boundaries; that block is not decoded yet and the reader refuses to guess at it.
+
+### Next
+
+- The setup file reader and writer, in each parameter's own representation.
+- Session records and personal bests.
+- The track model, being built in parallel.
+
+### Still open
+
+- Q3: which car and track should be the reference case for calibrating the surrogate? Needs the user to name one car they will actually drive.
+- Q1 stands: no unattended session start has been found, and nothing in P0 depends on it.
