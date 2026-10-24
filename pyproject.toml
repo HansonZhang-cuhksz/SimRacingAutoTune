@@ -75,6 +75,13 @@ src = ["src", "tests"]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 ignore = ["E501"]
 
+[tool.ruff.lint.per-file-ignores]
+# The in-game bridge runs on the game's own Python 3.3. Two of these rules
+# cannot be followed there: `contextlib.suppress` arrived in 3.4, and the log
+# file has to stay open across frames rather than inside a `with` block.
+# The compatibility test in tests/test_bridge.py is the real guard.
+"bridge/*" = ["UP030", "UP032", "SIM105", "SIM115"]
+
 [tool.mypy]
 python_version = "3.12"
 packages = ["acautotune"]

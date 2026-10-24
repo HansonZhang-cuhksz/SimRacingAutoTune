@@ -134,23 +134,43 @@ class SessionRecord:
     ai_level: int | None
 
 
-def split_track_layout(value: str) -> tuple[str, str]:
+def split_track_layout(value: str, known_tracks: Sequence[str] = ()) -> tuple[str, str]:
     """Split a ``<TRACK>-<LAYOUT>`` identifier into its two parts.
 
     The layout is optional: ``ST_MAYONGTK`` is a track with no layout, and
-    ``MIAMI_F1-LAYOUT_F1_2026`` is the F1 layout of Miami. The split is on the
-    *first* hyphen, because the layout is what follows it.
+    ``MIAMI_F1-LAYOUT_F1_2026`` is the F1 layout of Miami.
+
+    A track id may itself contain a hyphen -- the install ships
+    ``trento-bondone`` -- so splitting on the first hyphen is only a guess.
+    Given the install's track list, the longest track id that matches wins,
+    and only what follows it is the layout.
 
     Both parts come back lower-cased, because that is how the game spells its
     own folder names (``ks_monza66``, ``junior``).
     """
-    track, separator, layout = value.strip().partition("-")
+    text = value.strip()
+    lowered = text.lower()
+
+    if known_tracks:
+        best = ""
+        for candidate in known_tracks:
+            name = candidate.strip().lower()
+            if not name:
+                continue
+            if (lowered == name or lowered.startswith(name + "-")) and len(name) > len(best):
+                best = name
+        if best:
+            if lowered == best:
+                return best, ""
+            return best, lowered[len(best) + 1 :]
+
+    track, separator, layout = text.partition("-")
     if not separator:
         return track.lower(), ""
     return track.lower(), layout.lower()
 
 
-def read_personal_bests(path: Path) -> tuple[PersonalBest, ...]:
+def read_personal_bests(path: Path, known_tracks: Sequence[str] = ()) -> tuple[PersonalBest, ...]:
     """Read the personal bests the game keeps for the driver.
 
     The file is an INI whose section names are ``<CAR_ID>@<TRACK>``, both
@@ -184,7 +204,7 @@ def read_personal_bests(path: Path) -> tuple[PersonalBest, ...]:
                 f"{path}: section [{section.name}] has a non-numeric TIME {raw_time!r}"
             ) from error
 
-        track_id, layout_id = split_track_layout(track_part)
+        track_id, layout_id = split_track_layout(track_part, known_tracks)
         bests.append(
             PersonalBest(
                 car_id=car_id.strip(),
@@ -220,7 +240,7 @@ def list_sessions(progress_root: Path) -> list[Path]:
     )
 
 
-def read_session(path: Path) -> SessionRecord:
+def read_session(path: Path, known_tracks: Sequence[str] = ()) -> SessionRecord:
     """Read one session record.
 
     The game writes one JSON file per session under ``Progress/Sessions``.
@@ -373,7 +393,9 @@ def _lap_record(lap: dict) -> LapRecord:
     )
 
 
-def _track_and_layout(raw_track: str, race: IniSection | None) -> tuple[str, str]:
+def _track_and_layout(
+    raw_track: str, race: IniSection | None, known_tracks: Sequence[str] = ()
+) -> tuple[str, str]:
     """The track and layout of a session.
 
     The session's own ``race.ini`` is preferred, because it states the track
@@ -384,4 +406,4 @@ def _track_and_layout(raw_track: str, race: IniSection | None) -> tuple[str, str
         track = race.get("TRACK")
         if track:
             return track.strip().lower(), (race.get("CONFIG_TRACK") or "").strip().lower()
-    return split_track_layout(raw_track)
+    return split_track_layout(raw_track, known_tracks)
