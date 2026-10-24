@@ -241,7 +241,16 @@ def cmd_sessions(args: argparse.Namespace) -> int:
             times = [lap.time_ms for lap in laps if lap.is_valid]
             if not times:
                 continue
-            rows.append((path.name, record.track_id, record.layout_id, len(times), min(times), pace_variability(times)))
+            rows.append(
+                (
+                    path.name,
+                    record.track_id,
+                    record.layout_id,
+                    len(times),
+                    min(times),
+                    pace_variability(times),
+                )
+            )
         if not rows:
             console.print(f"[yellow]no laps for {args.driver}[/]")
             return 0
