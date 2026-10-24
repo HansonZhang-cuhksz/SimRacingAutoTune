@@ -42,12 +42,29 @@ Assetto Corsa and Content Manager are discovered automatically. The defaults mat
 
 All three can be overridden. See `acautotune/paths.py` and `acautotune/config.py`.
 
+## What it does so far
+
+```
+acautotune paths                      # where the game, the data and Content Manager are
+acautotune cars --car bmw_z4_gt3      # every adjustment the car declares, with its range
+acautotune tracks --track monza       # the AI line, the corner names, the DRS zones
+acautotune setups --car bmw_z4_gt3 --track generic
+acautotune bests                      # the personal bests the game has recorded
+acautotune sessions --driver Hanson   # one driver's laps, best, and pace variation
+acautotune nudge --car bmw_z4_gt3 --track generic --key ARB_FRONT --clicks 1
+```
+
+The `nudge` command is a dry run unless `--save` is given, and it writes a
+*new* setup file rather than touching the one the game is using.
+
+
+
 ## Layout
 
 ```
 src/acautotune/     the package
   paths.py           locate the install, the Documents folder, the user's setups
-  ac/                the game's data model: cars, setup.ini, data.acd, tracks, setups
+  ac/                the game's data model: cars, setup.ini, data.acd, tracks, setups, lap times
   telemetry/         ingest -> response features
   diagnosis/         the causal knowledge base
   assistant/         the conversation layer

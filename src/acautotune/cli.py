@@ -201,6 +201,83 @@ def cmd_nudge(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_bests(args: argparse.Namespace) -> int:
+    paths = _paths(args)
+    from .ac.laptimes import read_personal_bests
+
+    bests = read_personal_bests(paths.personal_best_file)
+    if not bests:
+        console.print("[yellow]no personal bests recorded[/]")
+        return 0
+    table = Table("car", "track", "layout", "lap", "date")
+    for best in bests:
+        table.add_row(
+            best.car_id,
+            best.track_id,
+            best.layout_id or "-",
+            f"{best.lap_time_ms / 1000:.3f}s",
+            "-" if best.date_ms is None else f"{best.date_ms}",
+        )
+    console.print(table)
+    console.print(f"{len(bests)} personal bests")
+    return 0
+
+
+def cmd_sessions(args: argparse.Namespace) -> int:
+    paths = _paths(args)
+    from .ac.laptimes import driver_laps, list_sessions, pace_variability, read_session
+
+    files = list_sessions(paths.progress_root)
+    if not files:
+        console.print("[yellow]no session records found[/]")
+        return 0
+
+    if args.driver:
+        # The gate needs pace variation, so show it rather than only the time.
+        rows = []
+        for path in files:
+            record = read_session(path)
+            laps = driver_laps(record, args.driver)
+            times = [lap.time_ms for lap in laps if lap.is_valid]
+            if not times:
+                continue
+            rows.append((path.name, record.track_id, record.layout_id, len(times), min(times), pace_variability(times)))
+        if not rows:
+            console.print(f"[yellow]no laps for {args.driver}[/]")
+            return 0
+        table = Table("session", "track", "layout", "laps", "best", "pace variation")
+        for name, track_id, layout_id, count, best, variation in rows[-args.limit :]:
+            table.add_row(
+                name,
+                track_id,
+                layout_id or "-",
+                str(count),
+                f"{best / 1000:.3f}s",
+                f"{variation * 100:.2f}%",
+            )
+        console.print(table)
+        console.print(
+            "[dim]pace variation is the spread of lap times as a percentage of the mean; "
+            "without it, a symptom cannot be told apart from a habit[/]"
+        )
+        return 0
+
+    table = Table("session", "track", "layout", "players", "laps", "car")
+    for path in files[-args.limit :]:
+        record = read_session(path)
+        table.add_row(
+            path.name,
+            record.track_id,
+            record.layout_id or "-",
+            str(len(record.players)),
+            str(len(record.laps)),
+            record.car_id or "-",
+        )
+    console.print(table)
+    console.print(f"{len(files)} session records; pass --driver to see one driver's pace")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="acautotune",
@@ -239,6 +316,14 @@ def build_parser() -> argparse.ArgumentParser:
     nudge_cmd.add_argument("--clicks", type=int, required=True, help="positive is stiffer")
     nudge_cmd.add_argument("--save", action="store_true", help="write a new setup file")
     nudge_cmd.set_defaults(func=cmd_nudge)
+
+    bests = sub.add_parser("bests", help="the personal bests the game has recorded")
+    bests.set_defaults(func=cmd_bests)
+
+    sessions = sub.add_parser("sessions", help="the session records the game has written")
+    sessions.add_argument("--driver", help="show one driver's laps and pace variation")
+    sessions.add_argument("--limit", type=int, default=20, help="how many records to show")
+    sessions.set_defaults(func=cmd_sessions)
 
     return parser
 
