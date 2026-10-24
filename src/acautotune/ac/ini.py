@@ -49,10 +49,6 @@ class IniSection:
             return default
 
 
-def _is_comment(line: str) -> bool:
-    return line.startswith(";") or line.startswith("/") or line.startswith("#")
-
-
 def read_ini(text: str) -> tuple[IniSection, ...]:
     """Parse INI text into its sections, in the order they appear.
 
@@ -63,8 +59,13 @@ def read_ini(text: str) -> tuple[IniSection, ...]:
     current: IniSection | None = None
 
     for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line or _is_comment(line):
+        # A semicolon starts a comment anywhere on the line, not just at the
+        # start of one. The game's files lean on that heavily:
+        # `PRESSURE_IDEAL=26   ;Ideal pressure for grip`. Taking the value
+        # with the comment attached makes it unparseable as a number, which
+        # is how a car's own ideal pressure quietly disappears.
+        line = raw_line.split(";", 1)[0].strip()
+        if not line or line.startswith("/") or line.startswith("#"):
             continue
 
         if line.startswith("[") and line.endswith("]"):

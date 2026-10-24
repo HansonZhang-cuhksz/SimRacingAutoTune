@@ -29,6 +29,13 @@ def test_ini_ignores_comment_blocks_and_trailing_space() -> None:
     assert sections[0].get_int("SHOW_CLICKS") == 0
 
 
+def test_ini_strips_a_trailing_comment_from_a_value() -> None:
+    """The game's files put comments on the end of values, not on their own line."""
+    text = "[FRONT]\nPRESSURE_IDEAL=26\t\t\t;Ideal pressure for grip\n"
+    sections = read_ini(text)
+    assert sections[0].get_float("PRESSURE_IDEAL") == 26
+
+
 def test_ini_looks_keys_up_without_regard_to_case() -> None:
     sections = read_ini("[X]\nMin=10\n")
     assert sections[0].get_float("MIN") == 10
@@ -110,7 +117,7 @@ def test_every_car_with_physics_can_be_read() -> None:
     has to be visible rather than silent. Folders with no physics at all are
     stubs, and are reported as such rather than counted as failures.
     """
-    from acautotune.ac.cars import classify_cars, list_cars_with_physics, read_car
+    from acautotune.ac.cars import list_cars_with_physics, read_car
 
     playable = list_cars_with_physics(AC_ROOT)
     assert len(playable) > 50

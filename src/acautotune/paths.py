@@ -4,7 +4,7 @@ Nothing here is hardcoded to one machine. Assetto Corsa is installed by Steam
 into a library folder, and the game's own data lives in the user's *Documents*
 folder -- which on a machine with OneDrive redirection is neither called
 "Documents" nor found under the profile directory. On the reference machine it
-is `OneDrive/ドキュメント/Assetto Corsa`, because Windows localises the
+is `OneDrive/ãƒ‰ã‚­ãƒ¥ãƒ¡ãƒ³ãƒˆ/Assetto Corsa`, because Windows localises the
 redirected folder name. So the folder is discovered through the Windows known
 folder API first, which returns the redirected path whatever it is called, and
 only then by scanning.
@@ -22,7 +22,13 @@ from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
 
-GAME_FOLDER = "Assetto Corsa"
+# The game and the data folder are not called the same thing. The Steam
+# install folder is `assettocorsa` with no space; the folder the game keeps
+# its own data in is `Assetto Corsa` with one. Getting these the wrong way
+# round finds neither.
+INSTALL_FOLDER = "assettocorsa"
+DATA_FOLDER = "Assetto Corsa"
+GAME_FOLDER = DATA_FOLDER
 CM_EXE_NAME = "Content Manager.exe"
 
 # Environment overrides, checked before anything is searched.
@@ -92,7 +98,7 @@ class AcPaths:
 
     def describe(self) -> str:
         lines = [
-            f"Assetto Corsa   {self.install_root}",
+            f"install        {self.install_root}",
             f"user data      {self.documents_root}",
             f"Content Manager{'' if self.content_manager else ' (not found)'}",
         ]
@@ -179,12 +185,12 @@ def find_documents_root(explicit: Path | None = None) -> Path:
 
     known = _known_folder(_FOLDERID_DOCUMENTS)
     if known:
-        candidates.append(known / GAME_FOLDER)
+        candidates.append(known / DATA_FOLDER)
         candidates.append(known)
 
     home = Path.home()
-    candidates.append(home / "Documents" / GAME_FOLDER)
-    candidates.append(home / "OneDrive" / "Documents" / GAME_FOLDER)
+    candidates.append(home / "Documents" / DATA_FOLDER)
+    candidates.append(home / "OneDrive" / "Documents" / DATA_FOLDER)
 
     # Language-independent fallback: any folder under OneDrive that contains
     # the game's data folder, whatever the redirect is called locally.
@@ -192,7 +198,7 @@ def find_documents_root(explicit: Path | None = None) -> Path:
         if one_drive.is_dir():
             for child in sorted(one_drive.iterdir()):
                 if child.is_dir():
-                    candidates.append(child / GAME_FOLDER)
+                    candidates.append(child / DATA_FOLDER)
 
     for candidate in candidates:
         if _looks_like_ac_documents(candidate):
@@ -205,32 +211,70 @@ def find_documents_root(explicit: Path | None = None) -> Path:
     )
 
 
+def _steam_install_dirs() -> list[Path]:
+    """Where Steam itself is installed.
+
+    Read from the registry, because Steam is very often not in a standard
+    location -- on the reference machine it is on `D:` while its game
+    library is on `C:`. The hardcoded roots are only a fallback.
+    """
+    directories: list[Path] = []
+
+    if sys.platform == "win32":
+        try:
+            import winreg
+
+            for hive, key_path, value_name in (
+                (winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam", "InstallPath"),
+            ):
+                try:
+                    with winreg.OpenKey(hive, key_path) as key:
+                        value, _ = winreg.QueryValueEx(key, value_name)
+                except OSError:
+                    continue
+                if value:
+                    directories.append(Path(value))
+        except ImportError:
+            pass
+
+    directories.extend(_STEAM_ROOTS)
+    return directories
+
+
 def _steam_libraries() -> list[Path]:
-    """Steam library roots, from the default locations and the library file."""
+    """The `steamapps` folders of every Steam library on this machine.
+
+    A library root is the folder holding `steamapps`; the library file lists
+    the roots themselves, so the `steamapps` part is added here rather than
+    at the point of use.
+    """
     libraries: list[Path] = []
 
-    for root in _STEAM_ROOTS:
-        if root.is_dir():
-            libraries.append(root / "steamapps")
-
-    vdf_candidates = [root / "steamapps" / "libraryfolders.vdf" for root in _STEAM_ROOTS]
-    for vdf in vdf_candidates:
-        if not vdf.is_file():
+    for steam_dir in _steam_install_dirs():
+        if not steam_dir.is_dir():
             continue
-        try:
-            text = vdf.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        for match in re.finditer(r'"path"\s*"([^"]+)"', text):
-            libraries.append(Path(match.group(1).replace("\\\\", "\\")))
+        libraries.append(steam_dir / "steamapps")
+        for vdf in (
+            steam_dir / "steamapps" / "libraryfolders.vdf",
+            steam_dir / "config" / "libraryfolders.vdf",
+        ):
+            if not vdf.is_file():
+                continue
+            try:
+                text = vdf.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for match in re.finditer(r'"path"\s*"([^"]+)"', text):
+                libraries.append(Path(match.group(1).replace("\\\\", "\\")) / "steamapps")
 
     seen: set[Path] = set()
     unique: list[Path] = []
     for library in libraries:
-        resolved = library
-        if resolved not in seen:
-            seen.add(resolved)
-            unique.append(resolved)
+        if library not in seen:
+            seen.add(library)
+            unique.append(library)
     return unique
 
 
@@ -251,16 +295,16 @@ def find_install_root(explicit: Path | None = None) -> Path:
 
     searched: list[Path] = []
     for library in _steam_libraries():
-        candidate = library / "common" / GAME_FOLDER
+        candidate = library / "common" / INSTALL_FOLDER
         searched.append(candidate)
         if (candidate / "content" / "cars").is_dir():
             return candidate
 
     # Not a Steam install, or the library file was unreadable.
     for candidate in (
-        Path.home() / "Games" / GAME_FOLDER,
-        Path("C:/Games") / GAME_FOLDER,
-        Path("D:/Games") / GAME_FOLDER,
+        Path.home() / "Games" / INSTALL_FOLDER,
+        Path("C:/Games") / INSTALL_FOLDER,
+        Path("D:/Games") / INSTALL_FOLDER,
     ):
         searched.append(candidate)
         if (candidate / "content" / "cars").is_dir():
@@ -290,7 +334,7 @@ def find_content_manager(explicit: Path | None = None) -> Path | None:
     desktop = _known_folder(_FOLDERID_DESKTOP)
     desktop_roots = [desktop] if desktop else []
     desktop_roots.extend(
-        [home / "Desktop", home / "OneDrive" / "Desktop", home / "OneDrive" / "ドキュメント"]
+        [home / "Desktop", home / "OneDrive" / "Desktop", home / "OneDrive" / "ãƒ‰ã‚­ãƒ¥ãƒ¡ãƒ³ãƒˆ"]
     )
 
     for root in desktop_roots:

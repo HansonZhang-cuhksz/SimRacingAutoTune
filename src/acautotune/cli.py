@@ -1,0 +1,273 @@
+"""The command line interface.
+
+This is the surface a human uses, and it is deliberately thin: every command
+reads the game's own files and prints what it finds. The only command that
+writes anything is `setup nudge`, and it writes a *new* file rather than
+touching the one the game is using, so a mistimed prescription cannot destroy
+a setup the driver already had.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import sys
+from pathlib import Path
+
+from rich.console import Console
+from rich.table import Table
+
+from .ac.cars import classify_cars, list_cars_with_physics, read_car
+from .ac.setups import (
+    list_setups,
+    nudge,
+    physical_value,
+    read_setup,
+    write_setup,
+)
+from .ac.tracks import list_layouts, list_tracks, read_track
+from .paths import AcPaths, PathsError, discover
+
+console = Console()
+
+
+def _paths(args: argparse.Namespace) -> AcPaths:
+    return discover(
+        install_root=Path(args.install) if args.install else None,
+        documents_root=Path(args.documents) if args.documents else None,
+        content_manager=Path(args.content_manager) if args.content_manager else None,
+    )
+
+
+def cmd_paths(args: argparse.Namespace) -> int:
+    paths = _paths(args)
+    console.print(paths.describe())
+    console.print()
+    console.print(f"cars with physics : {len(list_cars_with_physics(paths.install_root))}")
+    console.print(f"tracks            : {len(list_tracks(paths.install_root))}")
+    console.print(f"setups folder     : {paths.setups_root}")
+    return 0
+
+
+def cmd_cars(args: argparse.Namespace) -> int:
+    paths = _paths(args)
+    kinds = classify_cars(paths.install_root)
+
+    if not args.car:
+        table = Table("car id", "physics", title="Assetto Corsa cars")
+        for car_id, kind in sorted(kinds.items()):
+            if kind == "stub" and not args.all:
+                continue
+            table.add_row(car_id, kind)
+        console.print(table)
+        console.print(
+            f"{len(list_cars_with_physics(paths.install_root))} cars with physics, "
+            f"{sum(1 for k in kinds.values() if k == 'stub')} DLC stubs"
+        )
+        return 0
+
+    spec = read_car(paths.install_root, args.car)
+    console.print(f"[bold]{spec.car_id}[/]  ({spec.source}, {len(spec.parameters)} adjustments)")
+    if spec.compounds:
+        compound = spec.compounds[0]
+        front = compound.ideal_pressure_front
+        rear = compound.ideal_pressure_rear
+        console.print(
+            f"compound {compound.name}: ideal "
+            f"{front if front is not None else '?'} / {rear if rear is not None else '?'} psi"
+        )
+    table = Table("parameter", "name", "tab", "range", "step", "stored as")
+    for parameter in spec.parameters.values():
+        table.add_row(
+            parameter.key,
+            parameter.name,
+            parameter.tab,
+            f"{parameter.minimum:g}..{parameter.maximum:g}",
+            f"{parameter.step:g}",
+            "click index" if parameter.stores_click_index else "physical",
+        )
+    console.print(table)
+    return 0
+
+
+def cmd_tracks(args: argparse.Namespace) -> int:
+    paths = _paths(args)
+
+    if not args.track:
+        table = Table("track id", "layouts", title="Assetto Corsa tracks")
+        for track_id in list_tracks(paths.install_root):
+            layouts = list_layouts(paths.install_root, track_id)
+            table.add_row(track_id, ", ".join(layouts) if layouts else "-")
+        console.print(table)
+        return 0
+
+    track = read_track(paths.install_root, args.track, args.layout or "")
+    console.print(
+        f"[bold]{track.track_id}[/]" + (f"  layout {track.layout_id}" if track.layout_id else "")
+    )
+    if track.ai_line:
+        console.print(
+            f"AI line: {len(track.ai_line.points)} points, "
+            f"{track.ai_line.length_m:.0f} m, version {track.ai_line.version}"
+        )
+    else:
+        console.print("AI line: none (or not readable)")
+    if track.alignment:
+        console.print(f"map: {track.alignment.width:.0f} x {track.alignment.height:.0f}")
+    if track.sections:
+        console.print(f"sections: {len(track.sections)}")
+        table = Table("corner", "from", "to")
+        for section in track.sections[: args.limit or 12]:
+            table.add_row(section.name, f"{section.start:.3f}", f"{section.end:.3f}")
+        console.print(table)
+    if track.drs:
+        console.print(f"DRS zones: {len(track.drs)}")
+    return 0
+
+
+def cmd_setups(args: argparse.Namespace) -> int:
+    paths = _paths(args)
+    folder = paths.setups_root / args.car / args.track
+
+    if not args.name:
+        found = list_setups(paths.setups_root, args.car, args.track)
+        if not found:
+            console.print(f"[yellow]no setups saved for {args.car} at {args.track}[/]")
+            return 1
+        table = Table("setup", "size", "modified", title=f"{args.car} at {args.track}")
+        for path in found:
+            stat = path.stat()
+            table.add_row(path.name, f"{stat.st_size} B", f"{stat.st_mtime:.0f}")
+        console.print(table)
+        return 0
+
+    path = folder / f"{args.name}.ini"
+    if not path.is_file():
+        console.print(f"[red]no such setup: {path}[/]")
+        return 1
+
+    setup = read_setup(path)
+    spec = read_car(paths.install_root, args.car)
+    console.print(f"[bold]{path.name}[/]  ({len(setup.values)} adjustments)")
+    table = Table("parameter", "stored", "physical", "unit")
+    for key in sorted(setup.values):
+        parameter = spec.parameters.get(key)
+        if parameter is None:
+            table.add_row(key, f"{setup.values[key]:g}", "-", "not declared")
+            continue
+        table.add_row(
+            key,
+            f"{setup.values[key]:g}",
+            f"{parameter.to_physical(setup.values[key]):g}",
+            "index" if parameter.stores_click_index else "value",
+        )
+    console.print(table)
+    return 0
+
+
+def cmd_nudge(args: argparse.Namespace) -> int:
+    paths = _paths(args)
+    spec = read_car(paths.install_root, args.car)
+    source = list_setups(paths.setups_root, args.car, args.track)
+    if not source:
+        console.print(f"[red]no setup to start from for {args.car} at {args.track}[/]")
+        return 1
+
+    setup = read_setup(source[0])
+    try:
+        changed = nudge(spec, setup, args.key, args.clicks)
+    except Exception as error:
+        console.print(f"[red]{error}[/]")
+        return 1
+
+    parameter = spec.parameter(args.key)
+    before = physical_value(spec, setup, args.key)
+    after = physical_value(spec, changed, args.key)
+    console.print(
+        f"{args.key}: {before:g} -> {after:g} "
+        f"({'click index' if parameter.stores_click_index else 'physical value'})"
+    )
+
+    if not args.save:
+        console.print("[dim]dry run; pass --save to write a new setup file[/]")
+        return 0
+
+    name = f"{args.car}_{args.track}_{args.key.lower()}{args.clicks:+d}".replace("+", "p").replace(
+        "-", "m"
+    )
+    target = paths.setups_root / args.car / args.track / f"{name}.ini"
+    write_setup(target, changed)
+    console.print(f"[green]written[/] {target}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="acautotune",
+        description="Read Assetto Corsa's data and work out how a car behaves.",
+    )
+    parser.add_argument("--install", help="override the Assetto Corsa install path")
+    parser.add_argument("--documents", help="override the Assetto Corsa user data path")
+    parser.add_argument("--content-manager", help="override the Content Manager path")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("paths", help="show where everything is").set_defaults(func=cmd_paths)
+
+    cars = sub.add_parser("cars", help="list cars, or show one car's adjustments")
+    cars.add_argument("--car", help="car id, e.g. bmw_z4_gt3")
+    cars.add_argument("--all", action="store_true", help="include DLC stubs")
+    cars.set_defaults(func=cmd_cars)
+
+    tracks = sub.add_parser("tracks", help="list tracks, or show one track's data")
+    tracks.add_argument("--track", help="track id, e.g. monza")
+    tracks.add_argument("--layout", help="layout id, e.g. layout_f1_2026")
+    tracks.add_argument("--limit", type=int, default=0, help="how many corners to list")
+    tracks.set_defaults(func=cmd_tracks)
+
+    setups = sub.add_parser("setups", help="list or show the setups for a car and track")
+    setups.add_argument("--car", required=True)
+    setups.add_argument("--track", required=True)
+    setups.add_argument("--name", help="setup name, without the .ini")
+    setups.set_defaults(func=cmd_setups)
+
+    nudge_cmd = sub.add_parser(
+        "nudge", help="propose a one-click change to a setup (never overwrites)"
+    )
+    nudge_cmd.add_argument("--car", required=True)
+    nudge_cmd.add_argument("--track", required=True)
+    nudge_cmd.add_argument("--key", required=True, help="parameter key, e.g. ARB_FRONT")
+    nudge_cmd.add_argument("--clicks", type=int, required=True, help="positive is stiffer")
+    nudge_cmd.add_argument("--save", action="store_true", help="write a new setup file")
+    nudge_cmd.set_defaults(func=cmd_nudge)
+
+    return parser
+
+
+def _force_utf8() -> None:
+    """Make the output stream UTF-8.
+
+    The user's data folder can be under a localised OneDrive directory, and
+    a path with characters outside the console's code page makes the whole
+    command fail on the way out rather than on the way in.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(AttributeError, ValueError):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
+def main(argv: list[str] | None = None) -> int:
+    _force_utf8()
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args))
+    except PathsError as error:
+        console.print(f"[red]{error}[/]")
+        return 2
+    except Exception as error:  # a CLI should explain itself, not traceback
+        console.print(f"[red]{type(error).__name__}: {error}[/]")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
