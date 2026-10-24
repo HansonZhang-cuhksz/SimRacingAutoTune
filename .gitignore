@@ -1,0 +1,56 @@
+# research scratch from the deep-research skill
+.research/
+
+# python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# runtime artefacts: telemetry captures, generated reports, local databases
+/var/
+/captures/
+/out/
+/reports/generated/
+*.db
+*.sqlite3
+
+# logs
+*.log
+logs/
+
+# editors and OS
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# the game's own data must never be committed
+/assettocorsa/
+/content/
+*.acd
+*.kn5

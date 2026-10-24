@@ -1,0 +1,71 @@
+# SimRacingAutoTune
+
+Diagnose how an Assetto Corsa car is behaving, and prescribe the fastest setup it will take on a track — using the reasoning of a race engineer rather than a spreadsheet.
+
+The program takes a car and a track, reads the game's own data files and a telemetry session, works out the car's dynamic state (balance, thermal condition, aero rake, roll, braking, and whether the problem is the car or the driver), and then prescribes **one** setup change at a time, in the order the parameters are physically coupled, with a falsifiable prediction attached to each one.
+
+## Why it is not a lap-time optimizer
+
+A lap-time optimizer searches a parameter vector for the smallest number. It cannot say why the car behaves the way it does, has no vocabulary for "the car is nervous on turn-in", and happily finds a setup that is optimal for a driving style nobody else has.
+
+This project does the diagnosis first and the number second. Lap time is the scoreboard, not the diagnosis.
+
+## Status
+
+Under active development. Phase **P0 (foundations and the data layer)** is in progress — see [`PLAN.md`](PLAN.md) for the full plan and the exit gates.
+
+| Document | What it holds |
+|---|---|
+| [`PLAN.md`](PLAN.md) | The canonical development plan, phases, exit gates, live status, open questions |
+| [`AGENTS.md`](AGENTS.md) | The operating contract: requirements, environment, how to work, licence posture |
+| [`docs/RESEARCH_AND_PLAN.md`](docs/RESEARCH_AND_PLAN.md) | Prior-art survey and the optimization architecture |
+| [`docs/MECHANIC_ASSISTANT_DESIGN.md`](docs/MECHANIC_ASSISTANT_DESIGN.md) | The assistant architecture, causal knowledge-base schema, LLM/mathematics split |
+| [`docs/TEARDOWN_PLAN.md`](docs/TEARDOWN_PLAN.md) | Competitive reference work (benchmarking only — see [ADR-0001](docs/decisions/ADR-0001-build-from-scratch.md)) |
+| [`docs/decisions/`](docs/decisions/) | Architecture decision records |
+| [`docs/progress/PROGRESS.md`](docs/progress/PROGRESS.md) | Running log of what landed and what is next |
+
+## Setup
+
+The project targets a conda environment named `ACAutoTune` (Python 3.12).
+
+```powershell
+conda env create -f environment.yml     # or: conda create -n ACAutoTune python=3.12 pip
+conda activate ACAutoTune
+pip install -e ".[dev]"
+```
+
+Assetto Corsa and Content Manager are discovered automatically. The defaults match this machine:
+
+- Assetto Corsa — `C:\SteamLibrary\steamapps\common\assettocorsa`
+- Content Manager — `C:\Users\zshha\OneDrive\Desktop\Content Manager.exe`
+- User data — `%USERPROFILE%\Documents\Assetto Corsa`
+
+All three can be overridden. See `acautotune/paths.py` and `acautotune/config.py`.
+
+## Layout
+
+```
+src/acautotune/     the package
+  paths.py           locate the install, the Documents folder, the user's setups
+  ac/                the game's data model: cars, setup.ini, data.acd, tracks, setups
+  telemetry/         ingest -> response features
+  diagnosis/         the causal knowledge base
+  assistant/         the conversation layer
+  optimization/      surrogate and optimizer
+bridge/              code that runs inside the game (Python 3.3 compatible)
+tools/teardown/      competitive reference tooling
+tests/               the test suite
+docs/                design documents, decisions, progress
+```
+
+## Requirements the code must honour
+
+The non-negotiables are in [`AGENTS.md`](AGENTS.md). The three that shape every line of code:
+
+- **Index space only.** A setup value is a click index into a range the car declares. Never a physical unit.
+- **The LLM narrates; the mathematics decides.** The model may not choose numbers, and may not attribute a symptom to the car without enough evidence.
+- **One change at a time, in a fixed order.** Pressures, then springs and ride height, then alignment, then dampers, then aerodynamics.
+
+## Licence
+
+MIT for the project's own code. Third-party licences are tracked in the decision records; note that the reference implementation of Assetto Corsa's file formats (AC Pro Engineer) is AGPL v3 and is read but never vendored.

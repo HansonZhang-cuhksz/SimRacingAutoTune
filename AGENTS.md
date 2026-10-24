@@ -1,0 +1,100 @@
+# AGENTS.md — SimRacingAutoTune
+
+The operating contract for this repository. Read this before changing anything.
+
+## Mission
+
+Build a program for Assetto Corsa that, given a car and a track, produces the fastest setup the car will take on that track — and does it the way a race engineer does, not the way a spreadsheet does.
+
+Concretely, two things must be true at the end:
+
+1. **It diagnoses.** It knows how the car is behaving (understeer, oversteer, balance, thermal state, aero rake, roll, braking) from telemetry, and it can say why.
+2. **It prescribes.** It changes one thing at a time, in an order that respects how the parameters are physically coupled, and it can tell whether the change worked.
+
+A lap-time optimizer alone does not satisfy this. Lap time is the scoreboard, not the diagnosis.
+
+## Non-negotiable requirements
+
+These are not preferences. A change that violates one of them is a defect, even if the numbers look better.
+
+| # | Requirement | Why |
+|---|---|---|
+| R1 | **Everything is in index space.** A setup value is a click index into a range the car declares, never a physical unit. Any code path that accepts a physical value where an index belongs is wrong. | AC loads a wrong value silently. The community already has setups with `arb_front: 109000` because a stiffness was copied from a web page. |
+| R2 | **Every value is validated against the car's own declared range** before it is written, and out-of-range values are refused, not clamped. | The car's `setup.ini` is the only authority on what it has and what the legal range is. |
+| R3 | **One change at a time.** One prescription changes exactly one adjustment. | A multi-parameter move produces one measurement and no knowledge. |
+| R4 | **The ordering discipline is a hard gate.** Pressures → springs and ride height → alignment → dampers → aerodynamics. | Touching dampers before springs and alignment are sorted means chasing phantom problems while the root cause stays. |
+| R5 | **The car-versus-driver question is answered by statistics, not by an LLM.** Below four laps, or with no variation in lap pace, the answer is "cannot tell". | A car that understeers and a driver who turns in early produce the same trace. A wrong answer here sends someone to change a setup that was never the problem. |
+| R6 | **Every prescription carries a predicted signature** that is checked against measurement, and the hypothesis can be falsified. | Advice that cannot be wrong cannot be right. |
+| R7 | **The LLM interprets and narrates. It does not choose numbers.** | A model allowed to invent values produces confident, plausible, wrong setups. |
+| R8 | **Never write to the user's game install.** The tool reads the install and the Documents folder; it does not modify them. The only permitted write is a new setup file in the user's own setups folder, and only when explicitly asked. | The game install is not ours. Modifying it can break the user's content. |
+| R9 | **Do not ask the user to drive unless it is genuinely required**, and when it is, say exactly which car, which track, which setup, how many laps, and what to watch for. | The user is not always available. Every interruption must be worth it. |
+| R10 | **Ask before assuming.** If a requirement is ambiguous, write down the assumption in `docs/decisions/` and proceed. Do not silently narrow scope. | Requirements will be added over time; the record is what keeps us aligned. |
+
+## How to work
+
+- **Look before you build.** Check the game install, the existing open-source projects, and the Python ecosystem before writing a parser, a model, or an algorithm. Several pieces of this problem already have reference implementations.
+- **Forward-only git history.** Linear history, no rebasing of pushed commits, no force pushes, no rewriting published history. Commit at every meaningful step, with a message that says what changed and why.
+- **Decisions are artifacts.** Anything non-obvious gets an ADR in `docs/decisions/`, numbered, with context and consequences.
+- **Progress is a log.** `docs/progress/PROGRESS.md` is appended to as work lands, so the state can be recovered later without re-reading the whole repo.
+- **Tests are part of the change.** A feature without a test is not finished.
+- **Use subagents** for bounded read-only surveys and independent implementation slices with disjoint file ownership. Do not delegate the integration.
+
+## Environment
+
+| Thing | Value |
+|---|---|
+| Conda env | `ACAutoTune` (Python 3.12) |
+| Repo | `C:\Users\zshha\Documents\SimRacingAutoTune` |
+| Assetto Corsa | `C:\SteamLibrary\steamapps\common\assettocorsa` |
+| Content Manager | `C:\Users\zshha\OneDrive\Desktop\Content Manager.exe` |
+| User data root | `%USERPROFILE%\Documents\Assetto Corsa` (setups, cfg, logs) |
+| Desktop Python | 3.14.7 at `C:\Python314` — **not** the project interpreter |
+
+**Two Python versions, two rules.** The desktop tool runs in the conda env on Python 3.12. Anything that runs *inside* Assetto Corsa runs on the game's embedded interpreter, which is **Python 3.3** (`python33.zip` in the install root). Code under `bridge/` must therefore be Python 3.3 compatible: no f-strings, no type annotations in signatures, no dataclasses, no pathlib niceties. Keep that code isolated and separately tested.
+
+**Windows-native assumptions.** The tool is Windows-only by definition (it talks to a Windows game install and to Win32 shared memory). Do not add cross-platform abstractions for the AC-facing layer.
+
+## Architecture at a glance
+
+```
+ACAutoTune
+├── paths.py        locate the install, the Documents folder, the user's setups
+├── ac/             the game's data model: cars, setup.ini, data.acd, tracks, setups
+├── telemetry/      ingest (CSV / LD / live shared memory) -> response features
+├── diagnosis/      the causal knowledge base: symptom -> mechanism -> change
+├── assistant/      the conversation layer (LLM): intake, narration, clarification
+├── optimization/   lap-time surrogate and the optimizer that verifies changes
+└── cli.py          the entry point
+```
+
+Layer responsibilities and the LLM/mathematics split are specified in `docs/MECHANIC_ASSISTANT_DESIGN.md`. The lap-time optimization track is specified in `docs/RESEARCH_AND_PLAN.md`.
+
+## Where things are written down
+
+| Document | What it holds |
+|---|---|
+| `PLAN.md` | The canonical development plan, phases and exit gates, with live status |
+| `docs/RESEARCH_AND_PLAN.md` | Prior-art survey and the optimization architecture |
+| `docs/MECHANIC_ASSISTANT_DESIGN.md` | The assistant architecture, knowledge-base schema, LLM/math split |
+| `docs/TEARDOWN_PLAN.md` | Competitive reference work; kept for benchmarking, not for code reuse |
+| `docs/decisions/ADR-NNNN-*.md` | One decision per file: context, decision, consequences |
+| `docs/progress/PROGRESS.md` | Running log of what landed, when, and what is next |
+
+## Adding requirements
+
+`PLAN.md` and this file are the two places requirements live. When a new requirement arrives:
+
+1. Add it to the requirement table above with an `R` number, or to the phase list in `PLAN.md`.
+2. If it changes an architectural choice, write an ADR.
+3. Note it in `docs/progress/PROGRESS.md` under the current date.
+4. Commit it on its own, so the requirement change is visible separately from the work that satisfies it.
+
+## Definition of done for a phase
+
+A phase is done when its exit gate in `PLAN.md` is met **and demonstrable**, and the artefacts it produces are committed. "Implemented but untested" is not done. "Tested but not committed" is not done.
+
+## Licence posture
+
+The reference implementation of Assetto Corsa's file formats (AC Pro Engineer) is **AGPL v3 from v0.3.7**. Read it, learn the formats, never vendor it or link it. Content Manager's libraries (actools) are MS-PL and may be read for format reference. Any dependency added to the project must have a licence compatible with shipping this as an open-source project, and the choice must be recorded in an ADR.
+
+Setups published from this project must carry provenance. Setups copied from another source without permission do not ship.

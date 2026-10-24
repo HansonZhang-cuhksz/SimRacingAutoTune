@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>The Mechanic's Assistant — Architecture and Path</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#f7f5f0;
+    --card:#ffffff;
+    --line:#e9e3d6;
+    --line-soft:#f0ebe0;
+    --primary:#2f6f5e;
+    --primary-soft:rgba(47,111,94,.08);
+    --primary-mid:rgba(47,111,94,.16);
+    --ink:#14171e;
+    --body:#3a4256;
+    --muted:#7c7a72;
+    --shadow:0 2px 8px rgba(0,0,0,.04);
+    --shadow-lg:0 4px 16px -2px rgba(0,0,0,.06);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--body);
+    font-family:'Outfit',sans-serif;font-size:16px;line-height:1.65;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1024px;margin:0 auto;padding:0 24px}
+  .rule{height:1px;background:var(--line);border:0;margin:0}
+
+  header.hero{padding:72px 0 40px;position:relative;overflow:hidden}
+  header.hero::before{
+    content:"";position:absolute;top:-160px;right:-140px;width:460px;height:460px;
+    background:radial-gradient(circle,rgba(47,111,94,.09),transparent 68%);pointer-events:none;
+  }
+  header.hero::after{
+    content:"";position:absolute;bottom:-200px;left:-160px;width:420px;height:420px;
+    background:radial-gradient(circle,rgba(201,123,63,.07),transparent 68%);pointer-events:none;
+  }
+  .eyebrow{
+    font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--primary);
+    font-weight:600;margin-bottom:18px;position:relative;
+  }
+  h1{
+    font-family:'DM Serif Display',serif;font-weight:400;font-size:clamp(34px,5.4vw,54px);
+    line-height:1.08;letter-spacing:-.01em;color:var(--ink);margin:0 0 20px;position:relative;max-width:19ch;
+  }
+  .lede{font-size:18px;line-height:1.65;color:var(--body);max-width:62ch;margin:0;position:relative}
+  .lede strong{color:var(--ink);font-weight:600}
+  .meta{margin-top:26px;font-size:13px;color:var(--muted);position:relative}
+
+  section{padding:56px 0}
+  h2{
+    font-family:'DM Serif Display',serif;font-weight:400;font-size:clamp(25px,3.4vw,33px);
+    line-height:1.18;color:var(--ink);margin:0 0 14px;letter-spacing:-.005em;
+  }
+  h3{
+    font-size:15px;font-weight:600;color:var(--ink);margin:0 0 8px;letter-spacing:.01em;
+  }
+  .sub{font-size:17px;line-height:1.7;color:var(--body);max-width:66ch;margin:0 0 30px}
+  .sec-head{display:flex;gap:12px;align-items:flex-start;margin-bottom:20px}
+  .sec-head svg{flex:none;margin-top:3px;color:var(--primary)}
+  .sec-head p{margin:6px 0 0;color:var(--muted);font-size:15px;max-width:64ch}
+
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:16px;
+    padding:22px;box-shadow:var(--shadow);transition:transform .2s,box-shadow .2s;
+  }
+  .card:hover{transform:translateY(-2px);box-shadow:var(--shadow-lg)}
+  .grid{display:grid;gap:14px}
+
+  /* ── architecture ───────────────────────────── */
+  .arch{display:grid;grid-template-columns:34px 1fr 34px;gap:0 10px;align-items:stretch}
+  .rail{
+    display:flex;align-items:center;justify-content:center;
+  }
+  .rail svg{color:var(--primary);opacity:.55}
+  .layers{display:grid;gap:9px}
+  .layer{
+    display:grid;grid-template-columns:44px 1fr;gap:16px;align-items:center;
+    background:var(--card);border:1px solid var(--line);border-radius:14px;
+    padding:15px 18px;box-shadow:var(--shadow);
+  }
+  .layer .tag{
+    font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:500;color:var(--primary);
+    background:var(--primary-soft);border-radius:7px;padding:5px 0;text-align:center;
+  }
+  .layer .name{font-size:15px;font-weight:600;color:var(--ink);margin-bottom:2px}
+  .layer .job{font-size:14px;color:var(--muted);line-height:1.5}
+  .layer.llm{
+    border-color:rgba(47,111,94,.4);
+    background:linear-gradient(0deg,var(--primary-soft) 0%,var(--primary-soft) 100%),var(--card);
+  }
+  .layer.llm .tag{background:var(--primary);color:#fff}
+  .rail-label{
+    writing-mode:vertical-rl;transform:rotate(180deg);
+    font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+    font-weight:600;margin:0 auto;
+  }
+
+  /* ── loop ───────────────────────────────────── */
+  .loop{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .step{
+    background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;
+    box-shadow:var(--shadow);position:relative;
+  }
+  .step .n{
+    font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--primary);font-weight:500;
+    display:block;margin-bottom:8px;
+  }
+  .step .t{font-size:14.5px;font-weight:600;color:var(--ink);margin-bottom:5px}
+  .step .d{font-size:13.5px;color:var(--muted);line-height:1.55}
+  .loopnote{
+    margin-top:16px;padding:16px 18px;border-radius:14px;background:var(--primary-soft);
+    border:1px solid rgba(47,111,94,.22);font-size:14.5px;color:var(--body);
+  }
+  .loopnote b{color:var(--ink)}
+
+  /* ── split ──────────────────────────────────── */
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .split .card h3{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+  .split .card h3 svg{color:var(--primary);flex:none}
+  .split ul{margin:0;padding:0;list-style:none;display:grid;gap:9px}
+  .split li{font-size:14px;color:var(--body);padding-left:16px;position:relative;line-height:1.5}
+  .split li::before{
+    content:"";position:absolute;left:0;top:8px;width:5px;height:5px;border-radius:50%;
+    background:var(--primary);opacity:.55;
+  }
+  .split.math li::before{background:var(--muted);opacity:.5}
+
+  /* ── table ──────────────────────────────────── */
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  thead th{
+    text-align:left;font-size:11px;letter-spacing:.1em;text-transform:uppercase;
+    color:var(--muted);font-weight:600;padding:0 14px 10px 0;border-bottom:1px solid var(--line);
+  }
+  tbody td{padding:12px 14px 12px 0;border-bottom:1px solid var(--line-soft);vertical-align:top;color:var(--body)}
+  tbody td:first-child{color:var(--ink);font-weight:500;width:28%}
+  tbody td.mono{font-family:'JetBrains Mono',monospace;font-size:12.5px;color:var(--muted)}
+  tbody tr:last-child td{border-bottom:0}
+  .tblcard{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;box-shadow:var(--shadow)}
+
+  /* ── worked example ─────────────────────────── */
+  .record{
+    background:#1b1f26;border-radius:16px;padding:24px;overflow-x:auto;
+    font-family:'JetBrains Mono',monospace;font-size:12.5px;line-height:1.85;color:#d7dbe2;
+  }
+  .record .k{color:#8fb8a9}
+  .record .v{color:#e8e2d6}
+  .record .c{color:#c9a882}
+  .record .hl{color:#9fd0bd}
+  .record .hdr{color:#7f8894;text-transform:uppercase;letter-spacing:.1em;font-size:11px;margin-top:16px;display:block}
+  .record .hdr:first-child{margin-top:0}
+
+  /* ── gate ───────────────────────────────────── */
+  .gate{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+  .gcell{
+    background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;
+    box-shadow:var(--shadow);
+  }
+  .gcell .cond{font-family:'JetBrains Mono',monospace;font-size:11.5px;color:var(--muted);margin-bottom:8px}
+  .gcell .verdict{font-size:14.5px;font-weight:600;color:var(--ink);margin-bottom:6px}
+  .gcell .why{font-size:13.5px;color:var(--muted);line-height:1.55}
+  .gcell.car{border-color:rgba(47,111,94,.45);background:var(--primary-soft)}
+  .gcell.car .verdict{color:var(--primary)}
+
+  /* ── compare ────────────────────────────────── */
+  .cmp{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .cmp .card{padding:0;overflow:hidden}
+  .cmp .ch{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px}
+  .cmp .ch svg{flex:none;color:var(--primary)}
+  .cmp .ch .t{font-size:15px;font-weight:600;color:var(--ink)}
+  .cmp .ch .s{font-size:12.5px;color:var(--muted);margin-left:auto}
+  .cmp ul{margin:0;padding:16px 20px 20px;list-style:none;display:grid;gap:8px}
+  .cmp li{font-size:14px;color:var(--body);padding-left:17px;position:relative;line-height:1.5}
+  .cmp li::before{content:"";position:absolute;left:0;top:8px;width:6px;height:6px;border-radius:50%;background:var(--primary);opacity:.5}
+
+  /* ── timeline ───────────────────────────────── */
+  .timeline{list-style:none;padding:0;margin:0;position:relative}
+  .timeline::before{content:"";position:absolute;left:9px;top:8px;bottom:8px;width:2px;background:var(--primary);opacity:.28}
+  .timeline li{position:relative;padding:0 0 26px 34px}
+  .timeline li::before{
+    content:"";position:absolute;left:3px;top:5px;width:14px;height:14px;border-radius:50%;
+    background:var(--bg);border:2px solid var(--primary);
+  }
+  .timeline li:last-child{padding-bottom:0}
+  .timeline .ph{font-size:15px;font-weight:600;color:var(--ink);margin-bottom:3px}
+  .timeline .ph span{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--primary);margin-right:9px}
+  .timeline .tgate{font-size:13.5px;color:var(--muted);line-height:1.55}
+  .timeline .tgate b{color:var(--body);font-weight:600}
+
+  .note{
+    margin-top:26px;padding:18px 20px;border-radius:14px;background:var(--card);
+    border:1px solid var(--line);box-shadow:var(--shadow);font-size:14.5px;color:var(--body);
+  }
+  .note b{color:var(--ink)}
+  .note.warn{background:rgba(201,123,63,.07);border-color:rgba(201,123,63,.3)}
+  .note.warn b{color:#8a5a2b}
+
+  footer{padding:40px 0 64px;border-top:1px solid var(--line);margin-top:20px}
+  footer p{font-size:13px;color:var(--muted);margin:0 0 6px}
+
+  @media (max-width:860px){
+    .loop,.gate{grid-template-columns:1fr}
+    .split,.cmp{grid-template-columns:1fr}
+    .arch{grid-template-columns:1fr}
+    .rail{display:none}
+    .layer{grid-template-columns:1fr;gap:8px}
+    .layer .tag{width:44px;text-align:center}
+    h1{max-width:none}
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="eyebrow">Assetto Corsa &middot; Design and Path</div>
+    <h1>The Mechanic's Assistant</h1>
+    <p class="lede">
+      A setup program that <strong>diagnoses how the car behaves</strong>, talks to the driver in plain language,
+      and prescribes <strong>one change at a time</strong> the way a race engineer does &mdash; not a blind search for the
+      fastest lap. The LLM interprets and explains; the mathematics decides numbers and refuses to guess.
+    </p>
+    <div class="meta">Companion to <code style="font-family:'JetBrains Mono',monospace;font-size:12px">RESEARCH_AND_PLAN.md</code> &middot; 24 October 2026</div>
+  </div>
+</header>
+
+<hr class="rule" />
+
+<!-- ── 1. architecture ───────────────────────────── -->
+<section>
+  <div class="wrap">
+    <div class="sec-head">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+      <div>
+        <h2>Six layers, and only one of them speaks to the driver</h2>
+        <p>The interpreter sits in L3. Everything that produces a number is deterministic, validated against the car's own declared ranges, and confirmed by measurement.</p>
+      </div>
+    </div>
+
+    <div class="arch">
+      <div class="rail"><span class="rail-label">State flows down</span></div>
+      <div class="layers">
+        <div class="layer">
+          <div class="tag">L0</div>
+          <div><div class="name">Sensing</div><div class="job">Telemetry from an exported .CSV / .LD file first; live shared memory later</div></div>
+        </div>
+        <div class="layer">
+          <div class="tag">L1</div>
+          <div><div class="name">Response features</div><div class="job">Balance, thermal state, roll, rake, damper zones, braking, driver metrics</div></div>
+        </div>
+        <div class="layer">
+          <div class="tag">L2</div>
+          <div><div class="name">Causal knowledge base</div><div class="job">Typed rules: symptom, mechanism, candidates, expected signature, counter-effect, prerequisites</div></div>
+        </div>
+        <div class="layer llm">
+          <div class="tag">L3</div>
+          <div><div class="name">Conversation &nbsp;&middot;&nbsp; LLM</div><div class="job">Turns felt language into a structured complaint, retrieves the rules, explains the mechanism</div></div>
+        </div>
+        <div class="layer">
+          <div class="tag">L4</div>
+          <div><div class="name">Application and verification</div><div class="job">Writes one change in index space, then confirms or falsifies the predicted signature</div></div>
+        </div>
+        <div class="layer">
+          <div class="tag">L5</div>
+          <div><div class="name">Response atlas</div><div class="job">Per car and track: what worked, what did not, and by how much</div></div>
+        </div>
+      </div>
+      <div class="rail"><span class="rail-label">Evidence flows back</span></div>
+    </div>
+
+    <div class="note">
+      <b>The split is the whole design.</b> An LLM allowed to invent numbers produces a confident, plausible, wrong setup.
+      An LLM that can only choose among rules a deterministic layer has already filtered to what this car actually has &mdash;
+      and that must then be confirmed against measurement &mdash; produces advice that is either right or visibly wrong.
+      Visibly wrong is recoverable.
+    </div>
+  </div>
+</section>
+
+<hr class="rule" />
+
+<!-- ── 2. the loop ───────────────────────────────── -->
+<section>
+  <div class="wrap">
+    <div class="sec-head">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>
+      <div>
+        <h2>A tuning session is a loop, not a generator</h2>
+        <p>The driver talks, the assistant diagnoses, one change goes in, the car is measured, and the hypothesis is confirmed or killed. Then it talks again.</p>
+      </div>
+    </div>
+
+    <div class="loop">
+      <div class="step">
+        <span class="n">01 &middot; INTAKE</span>
+        <div class="t">"Nervous on turn-in, but the back feels planted"</div>
+        <div class="d">Normalised into a structured complaint: symptom class, corner phase, speed regime, one corner or many, worsening over the stint.</div>
+      </div>
+      <div class="step">
+        <span class="n">02 &middot; DIAGNOSE</span>
+        <div class="t">Mechanism, then a single change</div>
+        <div class="d">Matching rules retrieved, ordering layer applied, car capabilities checked. One adjustment proposed, with the cost of it named.</div>
+      </div>
+      <div class="step">
+        <span class="n">03 &middot; APPLY</span>
+        <div class="t">Written in index space</div>
+        <div class="d">One parameter, validated against the car's declared range, into the setup file, named for the intent so it can be undone.</div>
+      </div>
+      <div class="step">
+        <span class="n">04 &middot; MEASURE</span>
+        <div class="t">Two or three reference corners</div>
+        <div class="d">Not the lap time. The corners that exercise this behaviour, driven with enough laps for the symptom to be attributable.</div>
+      </div>
+      <div class="step">
+        <span class="n">05 &middot; CONFIRM OR FALSIFY</span>
+        <div class="t">Did the predicted signature appear?</div>
+        <div class="d">Front slip angle falls and understeer episodes drop: the hypothesis holds. They do not: it was the wrong cause, and the assistant says so.</div>
+      </div>
+      <div class="step">
+        <span class="n">06 &middot; REMEMBER</span>
+        <div class="t">The response atlas grows</div>
+        <div class="d">The change and its measured effect are filed against this car and track, so the next session starts from what is now known.</div>
+      </div>
+    </div>
+
+    <div class="loopnote">
+      <b>Three disciplines make it a mechanic's loop rather than a random walk.</b>
+      One change at a time, because a five-parameter move produces one measurement and no knowledge.
+      Judgement at reference corners rather than on the lap as a whole.
+      And enough laps before anything is blamed on the car &mdash; below four, the assistant reports the symptom and
+      declines to say whose fault it is.
+    </div>
+  </div>
+</section>
+
+<hr class="rule" />
+
+<!-- ── 3. who decides ────────────────────────────── -->
+<section>
+  <div class="wrap">
+    <div class="sec-head">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M2 12h20"/><circle cx="12" cy="12" r="9"/></svg>
+      <div>
+        <h2>Who decides what</h2>
+        <p>The single most important line in the design. Everything the LLM is allowed to touch, and everything it is not.</p>
+      </div>
+    </div>
+
+    <div class="split">
+      <div class="card">
+        <h3>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v3"/><path d="M9 13v3"/></svg>
+          The LLM interprets and narrates
+        </h3>
+        <ul>
+          <li>Parses felt language into a structured complaint</li>
+          <li>Chooses which retrieved rules apply to it</li>
+          <li>Explains the mechanism in the mechanic's idiom</li>
+          <li>Asks the one clarifying question that changes the diagnosis</li>
+          <li>Names the counter-effect the driver is about to dislike</li>
+          <li>Writes the debrief at the end of the session</li>
+        </ul>
+      </div>
+      <div class="card math">
+        <h3>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 8h10M7 12h6M7 16h4"/></svg>
+          The mathematics decides and refuses
+        </h3>
+        <ul>
+          <li>How many clicks, from the playbook prior and the car's own ranges</li>
+          <li>Which adjustments the car has at all</li>
+          <li>The order changes are applied in, always</li>
+          <li>Whether the symptom is the car or the driving</li>
+          <li>Whether the predicted signature actually appeared</li>
+          <li>Which setup is quicker, when two are mechanically valid</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<hr class="rule" />
+
+<!-- ── 4. response model ─────────────────────────── -->
+<section>
+  <div class="wrap">
+    <div class="sec-head">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+      <div>
+        <h2>The car response model</h2>
+        <p>Every feature is computable from channels the game already publishes. This is what makes the diagnosis layer tractable rather than aspirational.</p>
+      </div>
+    </div>
+
+    <div class="tblcard">
+      <table>
+        <thead>
+          <tr><th>Response feature</th><th>Source channel</th><th>What it reveals</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Axle balance, understeer gradient</td><td class="mono">wheel slip, wheel load, lat g</td><td>Which axle is the limiting one, and by how much</td></tr>
+          <tr><td>Understeer / oversteer episodes</td><td class="mono">counted as episodes, not samples</td><td>Whether a balance problem exists at all, and how often</td></tr>
+          <tr><td>Corner-phase attribution</td><td class="mono">episode position vs sections.ini</td><td>Entry, mid-corner or exit &mdash; mechanical balance against aero and alignment</td></tr>
+          <tr><td>Aero rake and rake loss</td><td class="mono">ride height f/r, vertical g, wing angles</td><td>Downforce balance, and the rear losing diffuser height at speed</td></tr>
+          <tr><td>Roll distribution</td><td class="mono">left vs right ride height in corners</td><td>How much of the roll couple the anti-roll bars carry</td></tr>
+          <tr><td>Tyre thermal state</td><td class="mono">inner / middle / outer temp, pressure, wear</td><td>Camber and pressure correctness, per corner</td></tr>
+          <tr><td>Damper behaviour</td><td class="mono">suspension velocity histograms</td><td>Whether the dampers match what kerbs and transitions ask of them</td></tr>
+          <tr><td>Braking behaviour</td><td class="mono">brake bias, lockups, brake temp, peak brake g</td><td>Whether the bias is wrong for the tyres, or the car locks under too much pressure</td></tr>
+          <tr><td>Bottoming out</td><td class="mono">ride height excursion, suspension travel</td><td>Whether the springs reach their limit before the corner does</td></tr>
+          <tr><td>Driver metrics</td><td class="mono">smoothness, trail braking, coasting, grip use</td><td>Whether the driving itself is the problem</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="note warn">
+      <b>Two traps worth carrying into the implementation.</b>
+      Understeer, oversteer and lockup must be counted as episodes rather than per-sample hits &mdash; one slide held for half a lap
+      is a single incident, and per-sample counting turns one fault into two symptoms and hundreds of counts.
+      And on mod cars the ground grip, tyre temperatures and ride heights are the channels most likely to be wrong, so every
+      feature should carry a sanity range and refuse to report rather than report a confident zero.
+    </div>
+  </div>
+</section>
+
+<hr class="rule" />
+
+<!-- ── 5. worked example ─────────────────────────── -->
+<section>
+  <div class="wrap">
+    <div class="sec-head">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h6"/></svg>
+      <div>
+        <h2>Anatomy of one piece of advice</h2>
+        <p>A rule is a record, not a paragraph. The expected signature and the falsifier are what make it testable rather than merely plausible.</p>
+      </div>
+    </div>
+
+    <div class="record">
+      <span class="hdr">rule &middot; understeer-midcorner-lowspeed</span>
+      <span class="k">symptom</span>            <span class="v">understeer, mid-corner, low-speed corners</span>
+      <span class="k">preconditions</span>      <span class="v">pressures inside the window; rear anti-roll bar not at its limit</span>
+      <span class="k">mechanism</span>          <span class="v">front axle saturates at low speed; roll couple carried too far forward</span>
+      <span class="k">candidates</span>         <span class="v">soften front anti-roll bar, 1 click</span>
+      <span class="v" style="padding-left:4ch">soften front springs, 10&ndash;15%</span>
+      <span class="v" style="padding-left:4ch">increase front camber, 0.2&deg; more negative</span>
+      <span class="k">expected_signature</span> <span class="hl">front slip angle at the reference corner falls; understeer episodes per lap fall; the car rotates earlier</span>
+      <span class="k">counter_effects</span>    <span class="v">softer front bar costs turn-in sharpness; softer springs raise the centre of gravity over kerbs</span>
+      <span class="k">falsifier</span>         <span class="c">if the episodes do not fall after the bar change, roll stiffness was not the limiter &mdash; go to pressures and alignment first</span>
+    </div>
+
+    <div class="note">
+      <b>Two structural properties make this more than a lookup table.</b>
+      The rules are layered and compose: a symptom rule says what usually fixes a complaint, while a separate ordering layer says
+      what must be fixed first &mdash; pressures, then springs and ride height, then alignment, then dampers, then aerodynamics.
+      So the ordering layer can override a matching rule, and the assistant says "before we touch the bar, the hot pressures are
+      off target &mdash; everything else builds on that" regardless of which rule matched.
+      And the rules are filtered per car, because the car's own setup file declares which adjustments it has and the tyres file
+      declares the pressures the tyre was built around. A rule that proposes an anti-roll bar change is dropped for a car with
+      no anti-roll bars, and re-routed when the camber is already at its limit.
+    </div>
+  </div>
+</section>
+
+<hr class="rule" />
+
+<!-- ── 6. evidence gate ──────────────────────────── -->
+<section>
+  <div class="wrap">
+    <div class="sec-head">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
+      <div>
+        <h2>The gate that decides car or driver</h2>
+        <p>A car that understeers and a driver who turns in too early produce the same trace. One lap cannot separate them, and any tool that claims it can is guessing.</p>
+      </div>
+    </div>
+
+    <div class="gate">
+      <div class="gcell car">
+        <div class="cond">symptom consistent &middot; pace varied</div>
+        <div class="verdict">The car</div>
+        <div class="why">It shows up on the lap the driver got right and on the lap they got wrong. There is nothing about the driving it is following.</div>
+      </div>
+      <div class="gcell">
+        <div class="cond">symptom varies &middot; pace varied</div>
+        <div class="verdict">The driving</div>
+        <div class="why">It comes and goes with the lap. The prescription is a technique change &mdash; turn in later, brake later &mdash; not a setup change.</div>
+      </div>
+      <div class="gcell">
+        <div class="cond">symptom varies &middot; pace constant</div>
+        <div class="verdict">Cannot tell</div>
+        <div class="why">Every lap was driven the same way, so there is no variation for the symptom to follow. The honest answer is to ask for more laps.</div>
+      </div>
+    </div>
+
+    <div class="note">
+      <b>The refusal is the feature.</b> Below four laps the symptom is still reported, but the question of whose fault it is
+      stays open, and the assistant says so in those words. An engineer who answers a question they cannot answer is worse than
+      one who says "give me four more laps" &mdash; the wrong answer here sends somebody to change a setup that was never the problem.
+    </div>
+  </div>
+</section>
+
+<hr class="rule" />
+
+<!-- ── 7. open vs commercial ─────────────────────── -->
+<section>
+  <div class="wrap">
+    <div class="sec-head">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="9"/></svg>
+      <div>
+        <h2>Where the open version actually wins</h2>
+        <p>A commercial AI setup advisor already ships for Assetto Corsa and validates the whole product shape. The opening is not "nobody has built this" &mdash; it is what a closed product structurally cannot offer.</p>
+      </div>
+    </div>
+
+    <div class="cmp">
+      <div class="card">
+        <div class="ch">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="m7 12 3 3 7-7"/></svg>
+          <div class="t">A commercial advisor</div>
+          <div class="s">already shipping</div>
+        </div>
+        <ul>
+          <li>Telemetry in, concrete values out, in seconds</li>
+          <li>Plain-language or voice feedback as an input to regeneration</li>
+          <li>Your own model key; only a summary leaves the machine</li>
+          <li>The reasoning is a black box</li>
+          <li>Each session re-derives the car from scratch</li>
+          <li>The loop is human-in-the-loop: you drive, you report</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="ch">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/></svg>
+          <div class="t">The open version</div>
+          <div class="s">what this project builds</div>
+        </div>
+        <ul>
+          <li>A causal model you can read, correct and extend by pull request</li>
+          <li>Dialogue that holds state and asks clarifying questions</li>
+          <li>An auditable evidence gate, and refusals below it</li>
+          <li>The measurement side of the loop closed automatically</li>
+          <li>A response atlas that improves with every session</li>
+          <li>Shared knowledge of what actually works, with evidence attached</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="note warn">
+      <b>Do not compete on convenience.</b> The commercial tool is fast, cheap and already shipping, and it is the right answer
+      for many drivers today. The open project should win on what cannot be copied: a correctable causal model, a real dialogue,
+      a visible evidence gate, and a per-car memory that compounds.
+    </div>
+  </div>
+</section>
+
+<hr class="rule" />
+
+<!-- ── 8. roadmap ────────────────────────────────── -->
+<section>
+  <div class="wrap">
+    <div class="sec-head">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M2 12h20"/><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      <div>
+        <h2>Path</h2>
+        <p>Each phase has an exit gate that can fail. Phase 0 deliberately starts with exported telemetry files, so the project does not wait on live capture.</p>
+      </div>
+    </div>
+
+    <ol class="timeline">
+      <li>
+        <div class="ph"><span>P0</span>Telemetry import and response features</div>
+        <div class="tgate"><b>Gate:</b> from one exported .CSV, reproduce the episode counts, thermal state, ride-height series and damper histograms of a known session. &mdash; 2 weeks</div>
+      </li>
+      <li>
+        <div class="ph"><span>P1</span>Causal knowledge base with ordering and per-car filtering</div>
+        <div class="tgate"><b>Gate:</b> 25 canonical complaints each return a valid, applicable, correctly ordered plan for a car that has those adjustments. &mdash; 2 weeks</div>
+      </li>
+      <li>
+        <div class="ph"><span>P2</span>The conversation</div>
+        <div class="tgate"><b>Gate:</b> on a scripted complaint set the first prescribed change matches an experienced mechanic, and the assistant refuses to attribute below four laps. &mdash; 3 weeks</div>
+      </li>
+      <li>
+        <div class="ph"><span>P3</span>Application and the verification loop</div>
+        <div class="tgate"><b>Gate:</b> a change is written to the setup file, and after the reference corners are driven the predicted signature is confirmed or the hypothesis is falsified and re-diagnosed. &mdash; 3 weeks</div>
+      </li>
+      <li>
+        <div class="ph"><span>P4</span>Response atlas and per-car priors</div>
+        <div class="tgate"><b>Gate:</b> the second prescription for a car is measurably better than the first, and the atlas reproduces known results on a second car. &mdash; 2 weeks</div>
+      </li>
+      <li>
+        <div class="ph"><span>P5</span>The time layer as tie-breaker, and race setups</div>
+        <div class="tgate"><b>Gate:</b> between two mechanically valid alternatives the time layer chooses, and it never proposes a change the car cannot make. &mdash; 3 weeks</div>
+      </li>
+      <li>
+        <div class="ph"><span>P6</span>Live capture, Competizione support, a shared atlas</div>
+        <div class="tgate">Product decisions rather than engineering ones.</div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p>Design document: <strong>docs/MECHANIC_ASSISTANT_DESIGN.md</strong> &mdash; companion to <strong>docs/RESEARCH_AND_PLAN.md</strong>.</p>
+    <p>Assetto Corsa is a trademark of Kunos Simulazioni. Not affiliated with Kunos, with ApexSimApps, or with any setup tool referenced.</p>
+  </div>
+</footer>
+
+</body>
+</html>
