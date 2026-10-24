@@ -1,0 +1,45 @@
+id: ride-bottoming-out
+symptom:
+  class: ride
+  phase: any
+  speed_regime: any
+  persists: true
+mechanism: >
+  The car runs out of suspension travel and compresses onto its stops: the
+  tyres come off the ground for a moment and the car loses grip in a single
+  bump. The suspension is either too stiff for the travel it has, or the car
+  is set too low for the kerbs and crests on the circuit.
+candidates:
+  - parameter: ROD_LENGTH_FL
+    change: more
+    amount: 1
+    expected: >
+      More front suspension travel: the bump is absorbed instead of bottomed
+      out, the tyres stay on the ground, and the grip through the bump
+      returns.
+    counter_effect: >
+      The car sits higher, so it loses grip over the crest and the centre of
+      gravity rises.
+  - parameter: SPRING_RATE_LF
+    change: stiffer
+    amount: 5
+    expected: >
+      A stiffer front spring holds the car up off the stops, so the tyre
+      keeps contact over the bump and the car does not bottom out.
+    counter_effect: >
+      More grip is lost to the bump itself, the ride gets harsher, and the
+      car can go from understeer to oversteer at the fast corners.
+falsifier: >
+  If the car still bottoms out with the extra travel, the travel is not the
+  constraint -- check the anti-roll bar preload and the bump stops, because a
+  stiff anti-roll bar can hold the suspension up against its stops.
+prerequisites:
+  - pressures in the window for this car
+  - the bottoming-out is reproducible on the same bump
+  - the car declares a ride height or spring rate parameter this car declares
+order: 2
+keywords:
+  - bottoms out
+  - bottoming
+  - hits the stops
+  - kerb

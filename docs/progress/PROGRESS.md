@@ -68,3 +68,32 @@ Format: what landed, what it means, what is next, what is blocked.
 
 - Q3: which car and track should be the reference case for calibrating the surrogate? Needs the user to name one car they will actually drive.
 - Q1 stands: no unattended session start has been found, and nothing in P0 depends on it.
+
+---
+
+## 2026-10-25 — P0 completed, P1 begun
+
+### Landed
+
+- **The command line** works over the game's own files: `paths`, `cars`, `tracks`, `setups`, `bests`, `sessions`, `telemetry`, and `nudge`. The nudge command is a dry run unless `--save` is given, and it writes a *new* setup file rather than touching the one the game is using.
+- **Lap times and sessions** (`ac/laptimes.py`) from `personalbest.ini` and `Progress/Sessions/*.json`: lap times, sector splits, cut counts, tyre compound, ambient and road temperature, weather, and the pace variation of a stint.
+- **The in-game bridge** (`bridge/actelemetry/`) -- an Assetto Corsa app that logs the channels the diagnosis layer needs: per-wheel slip angles, loads, camber, toe, pressure, inner/middle/outer tyre temperatures, ride height and the minimum ride height the car bottoms out at. It runs on the game's embedded Python 3.3, and `tests/test_bridge.py` parses it with a 3.4 feature version to keep it that way.
+- **Telemetry ingest** (`telemetry/ingest.py`) -- one CSV per session with a sidecar settings file, read into a plain table.
+- **73 tests passing**, ruff clean, nine commits.
+
+### Findings that changed the design
+
+- **A track id can contain a hyphen.** The install ships `trento-bondone`, so splitting `TRACK-LAYOUT` on the first hyphen is a guess. The split now resolves against the install's track list, longest match first.
+- **A single-lap session cannot attribute anything.** The existing records already show why the car-versus-driver gate needs pace variation: a nine-lap stint at Magione varies by 34.45%, while single-lap sessions vary by 0.00%.
+- **The pressure model closes on real data.** The Z4 GT3's tyres file declares `PRESSURE_STATIC=16` and `PRESSURE_IDEAL=26`, and its saved setup holds exactly 16 psi -- the car's own cold pressure, with the ideal hot pressure 26.
+- **The game ships no telemetry logger and no shared-memory reader**, only three tutorial apps. The game's own Python API exposes 73 channels, which is what the bridge reads.
+
+### Next
+
+- The response-feature extractor: balance, thermal state, roll, rake, damper zones, braking and bottoming-out, computed from a real telemetry log.
+- The causal knowledge base, in progress.
+- The conversation layer on top of it.
+
+### Still open
+
+- Q3: which car and track should be the reference case for calibrating the surrogate? This is the one thing needed from the user, and it is the point at which a short driving session is genuinely required. The request will name the car, the track, the setup, the number of laps and what to watch for.

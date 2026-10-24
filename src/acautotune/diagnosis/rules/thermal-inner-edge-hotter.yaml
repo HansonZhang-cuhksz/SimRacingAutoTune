@@ -1,0 +1,44 @@
+id: thermal-inner-edge-hotter
+symptom:
+  class: thermal
+  phase: any
+  speed_regime: any
+  persists: true
+mechanism: >
+  The inner edge of the tyre is running hotter than the outer. The camber is
+  too negative, so the tyre leans into the road and the inner shoulder
+  carries the load while the outer edge is barely touched. The inner edge
+  then overheats, wears to the limit and gives up its grip first.
+candidates:
+  - parameter: CAMBER_LF
+    change: less
+    amount: 0.5
+    expected: >
+      Less negative camber spreads the load across the tread, the inner edge
+      temperature falls, and the front tyres keep their grip for a whole
+      stint instead of giving up early.
+    counter_effect: >
+      Less negative camber costs lateral grip at the front at high speed, so
+      the car may push a little more at the fast corners.
+  - parameter: CAMBER_LR
+    change: less
+    amount: 0.5
+    expected: >
+      Less negative camber at the rear spreads the load across the tread, the
+      inner edge temperature falls, and the rear tyres last a stint.
+    counter_effect: >
+      Less negative camber costs lateral grip at the rear, so the car may
+      become more prone to oversteer at the fast corners.
+falsifier: >
+  If the inner edge is still the hot spot after the camber change, the camber
+  is not the cause -- check the pressure and the toe, because a toe setting
+  that drags the tyre inboard puts the same heat on the inner edge.
+prerequisites:
+  - pressures in the window for this car
+  - temperature data available from the telemetry
+  - the car declares a camber parameter for that axle
+order: 3
+keywords:
+  - inner edge
+  - inside edge
+  - hot inside

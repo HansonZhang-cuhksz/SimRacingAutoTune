@@ -1,0 +1,46 @@
+id: thermal-edge-hottest
+symptom:
+  class: thermal
+  phase: any
+  speed_regime: any
+  persists: true
+mechanism: >
+  The hottest points on the tread are the shoulders and the edges. The tyre
+  is under-inflated: the sidewalls are folded under the load, so the edges
+  carry the car and the centre never touches the road. The edges overheat
+  and wear away, and the contact patch keeps getting smaller.
+candidates:
+  - parameter: PRESSURE_LF
+    change: more
+    amount: 0.5
+    expected: >
+      A higher front pressure holds the sidewalls up, the centre of the
+      tread comes back onto the road, the edge temperature falls, and the
+      front keeps a usable contact patch.
+    counter_effect: >
+      A higher pressure runs the centre of the tread hotter and makes the
+      front less forgiving over the kerbs.
+  - parameter: PRESSURE_LR
+    change: more
+    amount: 0.5
+    expected: >
+      A higher rear pressure holds the sidewalls up, the centre of the tread
+      comes back onto the road, the edge temperature falls, and the rear
+      keeps a usable contact patch.
+    counter_effect: >
+      A higher pressure runs the centre of the tread hotter and makes the
+      rear less forgiving over the kerbs.
+falsifier: >
+  If the edges are still the hot spots after the pressure change, the heat is
+  coming from the camber rather than from the inflation -- go to alignment
+  before touching the pressure again.
+prerequisites:
+  - pressures in the window for this car
+  - temperature data available from the telemetry
+  - the car declares a pressure parameter for that axle
+order: 1
+keywords:
+  - edge hot
+  - shoulder hot
+  - under inflated
+  - under-inflated

@@ -123,7 +123,8 @@ Exit gate: a full session recorded live matches the file-based path within toler
 
 | Phase | State | Note |
 |---|---|---|
-| P0 | **in progress** | Path discovery, the packed-archive reader, the INI reader and the car model are landed and tested against the real install. The setup reader/writer and the session-record reader are next. |
+| P0 | **nearly done** | Path discovery, the packed-archive reader, the INI reader, the car model, the setup reader/writer, the track model, the lap-time readers, the telemetry ingest and the in-game bridge are landed and tested against the real installation. What remains is the response-feature extractor, which needs a real telemetry log to calibrate. |
+| P1 | **in progress** | The causal knowledge base: typed rules with the ordering discipline and per-car filtering, being built now. |
 | P1 | not started | Rule schema drafted in `docs/MECHANIC_ASSISTANT_DESIGN.md`. |
 | P2 | not started | |
 | P3 | not started | |

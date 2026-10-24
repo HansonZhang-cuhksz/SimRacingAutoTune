@@ -1,0 +1,52 @@
+id: balance-lazy-transition
+symptom:
+  class: balance
+  phase: any
+  speed_regime: any
+  persists: true
+mechanism: >
+  The car takes too long to change direction. It feels lazy: it rolls into a
+  new corner, waits for the suspension to take up the load, and only then
+  responds. The front roll couple is too soft for the springs it works
+  against, so the front tyres are not loaded quickly enough to bite.
+candidates:
+  - parameter: DAMP_LF
+    change: stiffer
+    amount: 1
+    expected: >
+      The front responds faster to a change of direction, the front slip
+      angle at turn-in falls, and the car stops feeling lazy.
+    counter_effect: >
+      The front is harsher over the bumps and the car can skate more over
+      the kerbs.
+  - parameter: ARB_FRONT
+    change: stiffer
+    amount: 1
+    expected: >
+      Less front roll means the front tyres are loaded sooner in a direction
+      change, the car turns in more sharply, and the lazy feeling goes.
+    counter_effect: >
+      The front rolls less but works the tyres harder, so the car understeers
+      more in the slow corners and the kerbs are taken harder.
+  - parameter: ARB_REAR
+    change: stiffer
+    amount: 1
+    expected: >
+      A stiffer rear anti-roll bar keeps the rear loaded in a direction
+      change, so the car rotates as one and the lazy feeling goes.
+    counter_effect: >
+      The rear is less compliant over the kerbs and the car becomes more
+      prone to oversteer at the fast corners.
+falsifier: >
+  If the car is still lazy after the front damper change, the front roll is
+  not the cause -- check the pressures and the ride height, because a tyre
+  that is not loaded is not gripping however well it is damped.
+prerequisites:
+  - pressures in the window for this car
+  - the laziness shows in a direction change, not on the straights
+order: 4
+keywords:
+  - lazy
+  - slow to turn
+  - sluggish
+  - does not change direction

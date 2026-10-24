@@ -1,0 +1,45 @@
+id: lockups-front-braking
+symptom:
+  class: lockups
+  phase: entry
+  speed_regime: any
+  persists: true
+mechanism: >
+  The front tyres are locking under braking. The brake bias is asking the
+  front axle for more than its share of the grip, or the front tyres have
+  been given so little pressure that they cannot take the load the bias is
+  putting on them.
+candidates:
+  - parameter: PRESSURE_LF
+    change: less
+    amount: 0.5
+    expected: >
+      A softer front tyre puts more grip under the front axle, the front
+      stops locking on entry, and the car stops understeering into the
+      corner.
+    counter_effect: >
+      The front runs hotter and wears faster, and the car can feel nervous
+      on the first corner after a long straight.
+  - parameter: BRAKE_BIAS
+    change: lower
+    amount: 1
+    expected: >
+      Lowering the front brake percentage moves the braking rearward: the
+      front tyres stop locking, the rear takes more of the work, and the
+      understeer on entry goes with it.
+    counter_effect: >
+      More braking goes to the rear, so the rear tyres are closer to locking
+      and the car can become unstable under heavy braking.
+falsifier: >
+  If the front still locks with the bias moved rearward, the rear axle is
+  the constraint -- raise the bias again and check the brake discs and pads
+  instead of chasing the front tyres.
+prerequisites:
+  - pressures in the window for this car
+  - the front locking is reproducible, not a one-off
+  - the car has a brake bias parameter this car declares
+order: 1
+keywords:
+  - front locks
+  - locking up
+  - under braking

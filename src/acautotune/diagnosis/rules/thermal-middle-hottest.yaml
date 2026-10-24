@@ -1,0 +1,46 @@
+id: thermal-middle-hottest
+symptom:
+  class: thermal
+  phase: any
+  speed_regime: any
+  persists: true
+mechanism: >
+  The hottest point across the tread is the middle. The tyre is
+  over-inflated: the crown carries the load, the shoulders are barely
+  touching the road and the whole contact patch is overheating in the centre
+  while the edges go cold and wear away.
+candidates:
+  - parameter: PRESSURE_LF
+    change: less
+    amount: 0.5
+    expected: >
+      A lower front pressure spreads the load across the tread, the centre
+      temperature falls, the shoulders come into contact with the road, and
+      the front grip comes back.
+    counter_effect: >
+      A lower pressure runs the sidewalls harder, so the sidewall
+      temperatures rise and the tyre takes longer to warm up.
+  - parameter: PRESSURE_LR
+    change: less
+    amount: 0.5
+    expected: >
+      A lower rear pressure spreads the load across the tread, the centre
+      temperature falls, the shoulders come into contact with the road, and
+      the rear grip comes back.
+    counter_effect: >
+      A lower pressure runs the sidewalls harder and the rear takes longer to
+      warm up out of the pits.
+falsifier: >
+  If the middle is still the hot spot after the pressure change, the heat is
+  coming from the camber rather than from the inflation -- go to alignment
+  before touching the pressure again.
+prerequisites:
+  - pressures in the window for this car
+  - temperature data available from the telemetry
+  - the car declares a pressure parameter for that axle
+order: 1
+keywords:
+  - middle hot
+  - centre hot
+  - over inflated
+  - over-inflated

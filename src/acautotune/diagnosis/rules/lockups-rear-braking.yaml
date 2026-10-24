@@ -1,0 +1,44 @@
+id: lockups-rear-braking
+symptom:
+  class: lockups
+  phase: entry
+  speed_regime: any
+  persists: true
+mechanism: >
+  The rear tyres lock under braking. The rear axle is carrying more grip
+  than the brake bias is asking it to use: the rear tyres are hooked up
+  because their pressures are too high, or the bias sits too far rearward,
+  so the rear has nothing left to give when the pedal goes down.
+candidates:
+  - parameter: PRESSURE_LR
+    change: less
+    amount: 0.5
+    expected: >
+      A softer rear tyre gives the rear axle more grip to work with, the
+      rear stops locking, and the car can be braked harder.
+    counter_effect: >
+      The rear runs hotter and the rear end becomes less stable on the
+      throttle.
+  - parameter: BRAKE_BIAS
+    change: higher
+    amount: 1
+    expected: >
+      Raising the front brake percentage moves the braking forward: the rear
+      tyres are released earlier, the rear stops locking, and the car keeps
+      its stability under braking.
+    counter_effect: >
+      More braking goes to the front, so the front tyres are closer to
+      locking and the car understeers on entry.
+falsifier: >
+  If the rear still locks with the bias moved forward, the rear tyres are
+  not the problem -- check the brake pedal travel and the brake bias
+  parameter the car actually declares before changing anything else.
+prerequisites:
+  - pressures in the window for this car
+  - the rear locking is reproducible, not a one-off
+  - the car has a brake bias parameter this car declares
+order: 1
+keywords:
+  - rear locks
+  - locking up
+  - under braking

@@ -1,0 +1,54 @@
+id: braking-rear-dancing
+symptom:
+  class: braking
+  phase: entry
+  speed_regime: any
+  persists: true
+mechanism: >
+  The rear axle is oscillating under braking -- the car is dancing. The
+  rear is braking near the limit of its grip with a stiff rear anti-roll bar
+  and firm rear damping, so the axle hunts instead of settling, and the car
+  weaves under braking.
+candidates:
+  - parameter: DAMP_LR
+    change: softer
+    amount: 1
+    expected: >
+      The rear axle settles instead of hunting, the rear slip angle stops
+      oscillating, and the car stops dancing under braking.
+    counter_effect: >
+      The rear takes longer to settle and the car can feel vague after a
+      hard stop.
+  - parameter: ARB_REAR
+    change: softer
+    amount: 1
+    expected: >
+      Less rear roll stiffness means the rear axle moves as one unit under
+      braking, the oscillation falls, and the car stops dancing.
+    counter_effect: >
+      The rear becomes more nervous on turn-in and the car may step out
+      earlier than intended.
+  - parameter: BRAKE_BIAS
+    change: lower
+    amount: 1
+    expected: >
+      Lowering the front brake percentage takes the rear off the limit, so
+      the rear axle has grip left to hold the car straight and the dancing
+      stops.
+    counter_effect: >
+      The rear is braked less, so the braking distance grows and the car
+      understeers a little more on entry.
+falsifier: >
+  If the rear keeps dancing after the rear damper is softened, the
+  instability is not the rear axle -- check the brake bias and the tyres for
+  a pressure that is out of the window.
+prerequisites:
+  - pressures in the window for this car
+  - the dancing is reproducible under braking, not in the corners
+  - the car has a brake bias parameter this car declares
+order: 4
+keywords:
+  - dancing
+  - wobbles
+  - hunting
+  - weaves

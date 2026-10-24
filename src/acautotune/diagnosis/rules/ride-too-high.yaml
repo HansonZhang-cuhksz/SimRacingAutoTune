@@ -1,0 +1,44 @@
+id: ride-too-high
+symptom:
+  class: ride
+  phase: any
+  speed_regime: any
+  persists: true
+mechanism: >
+  The car is set too high. The suspension is at full droop on the straights
+  and at the crests the tyres leave the ground, so the car skates over the
+  bumps and loses the grip it should be carrying. A car that is too high also
+  rolls further before the suspension takes up the load.
+candidates:
+  - parameter: ROD_LENGTH_FL
+    change: lower
+    amount: 1
+    expected: >
+      Less front ride height: the suspension has droop travel left on the
+      straights and the tyres stay in contact over the crests.
+    counter_effect: >
+      Less travel means the car bottoms out more easily on the kerbs, and
+      the low-speed balance moves.
+  - parameter: SPRING_RATE_LF
+    change: softer
+    amount: 5
+    expected: >
+      A softer front spring lets the car settle onto the road instead of
+      floating over the crests, and the grip over the bumps comes back.
+    counter_effect: >
+      The car rolls more in the corners, which costs front grip and brings
+      back understeer.
+falsifier: >
+  If the car still skates over the crest with the lower ride height, the
+  height is not the cause -- check the pressure, because an under-inflated
+  tyre also loses contact over a crest.
+prerequisites:
+  - pressures in the window for this car
+  - the car leaves the ground at a crest, not over a kerb
+  - the car declares a ride height or spring rate parameter this car declares
+order: 2
+keywords:
+  - too high
+  - rides high
+  - floating
+  - leaves the ground

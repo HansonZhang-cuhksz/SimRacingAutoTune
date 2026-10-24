@@ -1,0 +1,44 @@
+id: braking-bias-too-forward
+symptom:
+  class: braking
+  phase: entry
+  speed_regime: any
+  persists: true
+mechanism: >
+  The brake bias sits too far forward. The front axle does most of the
+  braking, so the car understeers into every corner and the front tyres
+  reach their limit before the rear does -- the balance of the car under
+  braking is not the balance of the car on the throttle.
+candidates:
+  - parameter: BRAKE_BIAS
+    change: lower
+    amount: 1
+    expected: >
+      Lowering the front brake percentage moves the braking rearward: the
+      car stops pushing wide on entry and the front tyres stop locking.
+    counter_effect: >
+      More braking goes to the rear, so the rear tyres are closer to locking
+      and the car can become unstable under heavy braking.
+  - parameter: PRESSURE_LF
+    change: less
+    amount: 0.5
+    expected: >
+      More grip under the front axle lets the front take the braking it is
+      already being asked to take, so the understeer on entry falls.
+    counter_effect: >
+      The front runs hotter and wears faster, and the front can feel nervous
+      on the first corner after a long straight.
+falsifier: >
+  If the understeer on entry survives a rearward brake bias, the bias is not
+  what is pushing the car wide -- the front tyres are simply out of grip, so
+  go back to pressures, alignment and the front anti-roll bar.
+prerequisites:
+  - pressures in the window for this car
+  - the car has a brake bias parameter this car declares
+  - the understeer under braking is worse than the understeer on the
+    throttle
+order: 6
+keywords:
+  - bias
+  - pushes under braking
+  - too much front brake

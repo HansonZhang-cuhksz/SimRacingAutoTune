@@ -1,0 +1,35 @@
+id: balance-nervous-twitchy
+symptom:
+  class: balance
+  phase: any
+  speed_regime: any
+  persists: false
+mechanism: >
+  This is a driving fault, not a setup fault. The car is not nervous -- the
+  driver is sawing at the wheel, adding a second input before the car has
+  finished the first, and the car answers every one of those inputs. A car
+  that is turned in sharply enough will feel like it is moving around under
+  the driver, and the reaction to that feeling is the twitchiness.
+
+  The correction is in the hands: one steering input at a time, let the car
+  finish the movement before asking for the next one, and trust the
+  correction the car has already made. No setup change should be made on the
+  strength of this complaint alone.
+candidates: []
+falsifier: >
+  The symptom must be shown to persist across at least four laps with varying
+  pace before any setup change is prescribed. If the twitchiness comes and
+  goes with how much the driver is sawing at the wheel -- calm on the
+  committed laps and nervous on the scrappy ones -- then it is the driving,
+  and the setup is not at fault. If it survives four laps of varying pace,
+  come back with the log and the setup will be examined again.
+prerequisites:
+  - at least four laps with varying pace
+  - a driver-view log showing the steering input
+order: 6
+keywords:
+  - nervous
+  - twitchy
+  - sawing
+  - darty
+  - nervous on the wheel
