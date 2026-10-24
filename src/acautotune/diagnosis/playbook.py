@@ -124,10 +124,14 @@ class Playbook:
         """The rules that apply to a complaint, most specific first.
 
         A rule applies when its symptom class is the one complained about,
-        and its phase and speed regime either match the complaint or are left
-        open. The order of what comes back is: an exact phase match first,
-        then an exact speed regime, then a rule whose keywords the driver
-        actually used, then the rule's place in the global tuning order.
+        and the complaint did not name a phase or a speed regime that the
+        rule contradicts. A complaint that says "any" has not named one, so
+        every rule of that symptom applies -- but the rule that names the
+        phase comes first.
+
+        The order of what comes back is: an exact phase match first, then an
+        exact speed regime, then a rule whose keywords the driver actually
+        used, then the rule's place in the global tuning order.
         """
         wanted_class = complaint.symptom_class.strip().lower()
         wanted_phase = complaint.phase.strip().lower()
@@ -138,8 +142,8 @@ class Playbook:
             rule
             for rule in self._rules
             if rule.symptom_class == wanted_class
-            and rule.phase in (wanted_phase, "any")
-            and rule.speed_regime in (wanted_speed, "any")
+            and self._applies(rule.phase, wanted_phase)
+            and self._applies(rule.speed_regime, wanted_speed)
         ]
         matched.sort(key=lambda rule: self._match_key(rule, wanted_phase, wanted_speed, context))
         return tuple(matched)
@@ -166,6 +170,15 @@ class Playbook:
     def apply_order(self, candidates: Sequence[Candidate]) -> tuple[Candidate, ...]:
         """Sort candidates into the global tuning order."""
         return apply_order(candidates)
+
+    @staticmethod
+    def _applies(rule_value: str, wanted: str) -> bool:
+        """Whether a rule's phase or speed regime can answer the complaint.
+
+        An unspecified complaint ("any") has not excluded anything, and a rule
+        that leaves the phase open ("any") fits whatever was asked.
+        """
+        return wanted == "any" or rule_value == "any" or rule_value == wanted
 
     @staticmethod
     def _match_key(rule: Rule, wanted_phase: str, wanted_speed: str, context: str) -> tuple:

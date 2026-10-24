@@ -83,6 +83,7 @@ Format: what landed, what it means, what is next, what is blocked.
 
 ### Findings that changed the design
 
+- **Assetto Corsa already leaves a 9.8 MB telemetry dump on disk** (`aim/telemetry_dump.act`), and it opens with the driver, the car and the track in plain text. It was not used. The channel layout is implicit in a binary blob with no name table, so the cost of decoding it is high and the payoff uncertain, while the in-game bridge produces a self-describing file with exactly the channels the diagnosis needs. Recorded here so the question is not asked twice.
 - **A track id can contain a hyphen.** The install ships `trento-bondone`, so splitting `TRACK-LAYOUT` on the first hyphen is a guess. The split now resolves against the install's track list, longest match first.
 - **A single-lap session cannot attribute anything.** The existing records already show why the car-versus-driver gate needs pace variation: a nine-lap stint at Magione varies by 34.45%, while single-lap sessions vary by 0.00%.
 - **The pressure model closes on real data.** The Z4 GT3's tyres file declares `PRESSURE_STATIC=16` and `PRESSURE_IDEAL=26`, and its saved setup holds exactly 16 psi -- the car's own cold pressure, with the ideal hot pressure 26.

@@ -11,24 +11,6 @@ mechanism: >
   This is the general rule; a rule that names a speed and a phase will
   answer more precisely.
 candidates:
-  - parameter: ARB_FRONT
-    change: softer
-    amount: 1
-    expected: >
-      The front takes a smaller share of the roll, so the front tyres keep
-      more grip and the understeer at every corner falls.
-    counter_effect: >
-      The car becomes more nervous on turn-in and the front takes longer to
-      settle after a direction change.
-  - parameter: SPRING_RATE_LF
-    change: softer
-    amount: 5
-    expected: >
-      More front mechanical grip across the whole speed range, so the
-      understeer falls at every corner.
-    counter_effect: >
-      The car sits higher, the centre of gravity rises, and the car is less
-      stable in fast transitions.
   - parameter: WING_REAR
     change: more
     amount: 1
@@ -38,6 +20,33 @@ candidates:
     counter_effect: >
       More drag and more braking distance; on a power-limited car the
       straight-line speed cost is real.
+  - parameter: ARB_FRONT
+    change: softer
+    amount: 1
+    expected: >
+      The front takes a smaller share of the roll, so the front tyres keep
+      more grip and the understeer at every corner falls.
+    counter_effect: >
+      The car becomes more nervous on turn-in and the front takes longer to
+      settle after a direction change.
+  - parameter: PRESSURE_RL
+    change: less
+    amount: 0.5
+    expected: >
+      A softer rear tyre gives the rear axle more grip than the front, so
+      the balance moves rearward and the understeer falls.
+    counter_effect: >
+      The rear runs hotter and the rear end becomes less stable on the
+      throttle.
+  - parameter: SPRING_RATE_LF
+    change: softer
+    amount: 5
+    expected: >
+      More front mechanical grip across the whole speed range, so the
+      understeer falls at every corner.
+    counter_effect: >
+      The car sits higher, the centre of gravity rises, and the car is less
+      stable in fast transitions.
 falsifier: >
   If the understeer does not fall after the front anti-roll bar change, the
   balance is not set by roll stiffness -- go back to tyre pressures and
