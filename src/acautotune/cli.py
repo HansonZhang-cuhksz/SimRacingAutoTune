@@ -320,9 +320,25 @@ def cmd_telemetry(args: argparse.Namespace) -> int:
     return 0
 
 
+def _parse_lap_time(text: str) -> float:
+    """A lap time as seconds, written either way a driver would say it.
+
+    ``1:14`` is a minute and fourteen seconds, ``74`` is seventy-four
+    seconds, and ``1:14.5`` is the half second in between.
+    """
+    text = text.strip()
+    try:
+        if ":" in text:
+            minutes, _, seconds = text.partition(":")
+            return float(minutes) * 60.0 + float(seconds)
+        return float(text)
+    except ValueError:
+        raise ValueError(f"cannot read {text!r} as a lap time") from None
+
+
 def cmd_analyse(args: argparse.Namespace) -> int:
     """Per-lap features of a telemetry log."""
-    from .telemetry.features import analyse
+    from .telemetry.features import analyse, lap_state, select_laps
     from .telemetry.ingest import read_log
 
     path = Path(args.file)
@@ -332,40 +348,74 @@ def cmd_analyse(args: argparse.Namespace) -> int:
         console.print(f"[red]{error}[/]")
         return 1
 
+    limit = None
+    if args.faster_than:
+        try:
+            limit = _parse_lap_time(args.faster_than)
+        except ValueError as error:
+            console.print(f"[red]{error}[/]")
+            return 2
+
     session = analyse(log)
+    selection = select_laps(session, limit)
     console.print(
         f"[bold]{path.name}[/]  {len(log.rows)} samples, {log.duration_s:.0f} s, "
-        f"{log.sample_hz:.0f} Hz, {len(session.laps)} laps"
+        f"{log.sample_hz:.0f} Hz, {len(session.laps)} laps found"
     )
 
-    table = Table(
-        "lap", "time", "max lat g", "max brake g", "mean km/h", "bottoming", "dive mm", "squat mm"
-    )
+    table = Table("lap", "game", "time", "state")
     for lap in session.laps:
+        table.add_row(
+            str(lap.number),
+            "-" if lap.game_lap_number is None else str(lap.game_lap_number),
+            f"{lap.lap_time_s:.3f}",
+            lap_state(lap, limit),
+        )
+    console.print(table)
+
+    response = Table(
+        "lap", "lat g", "brake g", "km/h", "hits", "dive mm", "squat mm"
+    )
+    for lap in session.valid_laps:
         dive = (
             "-" if lap.dive_under_braking_m is None else f"{lap.dive_under_braking_m * 1000:+.1f}"
         )
         squat = (
             "-" if lap.squat_under_braking_m is None else f"{lap.squat_under_braking_m * 1000:+.1f}"
         )
-        table.add_row(
+        response.add_row(
             str(lap.number),
-            f"{lap.lap_time_s:.3f}",
             f"{lap.max_lat_g:.2f}",
             f"{lap.max_brake_g:.2f}",
             f"{lap.mean_speed_kmh:.0f}",
-            str(lap.bottoming_events),
+            str(lap.impact_events),
             dive,
             squat,
         )
-    console.print(table)
+    console.print(response)
 
-    if session.laps:
-        best = min(session.laps, key=lambda lap: lap.lap_time_s)
+    counted = len(session.valid_laps)
+    invalidated = sum(1 for lap in session.laps if lap.invalidated)
+    console.print(
+        f"{counted} laps the game counted, {invalidated} invalidated by the game"
+    )
+    if limit is not None:
         console.print(
-            f"best {best.lap_time_s:.3f}s (lap {best.number}); "
-            f"pace variation {session.pace_variation * 100:.2f}%"
+            f"[bold]{selection.count} laps[/] are not invalidated and faster than "
+            f"{limit:.3f} s"
         )
+    else:
+        console.print(f"[bold]{selection.count} laps[/] are not invalidated")
+    if selection.best_lap_s is not None:
+        console.print(
+            f"best {selection.best_lap_s:.3f}s; "
+            f"pace variation {selection.pace_variation * 100:.2f}% "
+            f"over the {selection.count} counted laps"
+        )
+    console.print(
+        "[dim]time is the game's own lap time; hits are contacts beyond what the "
+        "tyres can do[/]"
+    )
     for note in session.corner_channel_notes:
         console.print(f"[yellow]note:[/] {note}")
     return 0
@@ -425,6 +475,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     analyse_cmd = sub.add_parser("analyse", help="per-lap features of a telemetry log")
     analyse_cmd.add_argument("--file", required=True, help="the log to read")
+    analyse_cmd.add_argument(
+        "--faster-than",
+        help="only count laps faster than this, written as 1:14 or as 74 seconds",
+    )
     analyse_cmd.set_defaults(func=cmd_analyse)
 
     return parser

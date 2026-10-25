@@ -6,7 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from acautotune.telemetry.features import analyse, corner_channel_notes
+from acautotune.telemetry.features import (
+    analyse,
+    corner_channel_notes,
+    lap_state,
+    select_laps,
+)
 from acautotune.telemetry.ingest import TelemetryLog
 
 COLUMNS = [
@@ -24,6 +29,8 @@ COLUMNS = [
     "slip_angle_2",
     "slip_angle_3",
 ]
+
+GAME_COLUMNS = COLUMNS + ["lap_count", "last_lap_ms", "lap_invalidated"]
 
 
 def _log(rows: list[list[float | None]], columns: list[str] | None = None) -> TelemetryLog:
@@ -130,3 +137,97 @@ def test_says_nothing_about_corners_when_they_differ() -> None:
     for index, row in enumerate(rows):
         row[10] = float(index) * 0.01
     assert not any("slip_angle" in note for note in corner_channel_notes(_log(rows)))
+
+
+def _game_session(
+    lap_times_ms: list[float],
+    reset_at: int | None = None,
+    invalidated: int | None = None,
+) -> list[list[float | None]]:
+    """Rows for a session in which the game counts each lap.
+
+    The game publishes a completed lap a tick after the car crosses the
+    line, so the lap counter changes on the second row of the *next* lap
+    and not on the crossing itself. That is what the real logs show.
+    """
+    rows: list[list[float | None]] = []
+    time = 0.0
+    for index in range(len(lap_times_ms) + 1):
+        block = _lap_rows(100, time)
+        for position, row in enumerate(block):
+            if reset_at is not None and index >= reset_at:
+                # the game started its count again from scratch
+                lap_count, last_lap = 0.0, 0.0
+            else:
+                lap_count = float(max(index - 1, 0)) if position == 0 else float(index)
+                last_lap = lap_times_ms[index - 1] if index > 0 and position > 0 else 0.0
+            # The flag is raised while the lap is being driven. The
+            # boundary row and the tick the game commits the lap on are
+            # left out, because the game reports the previous lap's
+            # verdict on the latter.
+            owner = index if position >= 2 else -1
+            flag = 1.0 if invalidated is not None and owner == invalidated else 0.0
+            row.extend([lap_count, last_lap, flag])
+        rows.extend(block)
+        time += 2.0
+    return rows
+
+
+def test_a_lap_the_game_counted_carries_the_games_own_time() -> None:
+    rows = _game_session([70000.0, 71000.0])
+    session = analyse(_log(rows, GAME_COLUMNS))
+    assert [lap.official_lap_time_s for lap in session.laps] == [70.0, 71.0]
+    assert all(lap.counted_by_game for lap in session.laps)
+
+
+def test_a_lap_the_game_reset_its_counter_on_is_not_a_lap() -> None:
+    rows = _game_session([70000.0, 71000.0], reset_at=2)
+    session = analyse(_log(rows, GAME_COLUMNS))
+    assert len(session.laps) == 2
+    assert session.laps[0].counted_by_game is True
+    assert session.laps[1].counted_by_game is False
+    assert lap_state(session.laps[1]) == "not a lap"
+
+
+def test_an_invalidated_lap_is_not_counted() -> None:
+    rows = _game_session([70000.0, 71000.0], invalidated=0)
+    session = analyse(_log(rows, GAME_COLUMNS))
+    assert session.laps[0].invalidated is True
+    assert session.laps[1].invalidated is False
+    assert lap_state(session.laps[0]) == "invalidated"
+    assert len(session.valid_laps) == 1
+
+
+def test_selects_the_laps_that_are_valid_and_inside_the_limit() -> None:
+    rows = _game_session([70000.0, 80000.0, 73000.0])
+    session = analyse(_log(rows, GAME_COLUMNS))
+    selection = select_laps(session, 74.0)
+    assert selection.count == 2
+    assert [lap.number for lap in selection.laps] == [1, 3]
+    reasons = {lap.number: reason for lap, reason in selection.rejected}
+    assert "slower" in reasons[2]
+
+
+def test_a_contact_is_not_reported_as_a_cornering_load() -> None:
+    rows = _lap_rows(100, 0.0)
+    rows += _lap_rows(100, 2.0)
+    rows[50][2] = 16.0  # lateral
+    rows[50][3] = -35.0  # longitudinal
+    session = analyse(_log(rows))
+    lap = session.laps[0]
+    assert lap.max_lat_g < 5.0
+    assert lap.max_brake_g < 5.0
+    assert lap.impact_events == 1
+
+
+def test_a_sustained_load_is_still_reported() -> None:
+    rows = _lap_rows(100, 0.0)
+    rows += _lap_rows(100, 2.0)
+    for index in range(40, 60):
+        rows[index][2] = 2.4
+        rows[index][3] = -2.1
+    session = analyse(_log(rows))
+    lap = session.laps[0]
+    assert lap.max_lat_g == pytest.approx(2.4, abs=0.05)
+    assert lap.max_brake_g == pytest.approx(2.1, abs=0.05)
+    assert lap.impact_events == 0

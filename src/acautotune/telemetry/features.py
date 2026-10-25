@@ -31,14 +31,32 @@ from .ingest import TelemetryLog
 
 @dataclass(frozen=True)
 class Lap:
-    """One lap of the session."""
+    """One lap of the session.
+
+    Three times are kept, because the game and the trace disagree slightly
+    and both are worth having:
+
+    ``lap_time_s``
+        the time of the lap, taken from the game when it reported one and
+        measured from the trace otherwise;
+    ``measured_lap_time_s``
+        what the telemetry says, which is accurate to about one sample;
+    ``official_lap_time_s``
+        the game's own figure, or None when the game never counted the lap.
+    """
 
     number: int
     start_s: float
     end_s: float
     lap_time_s: float
+    measured_lap_time_s: float
+    official_lap_time_s: float | None
+    counted_by_game: bool
+    game_lap_number: int | None
+    invalidated: bool
     max_lat_g: float
     max_brake_g: float
+    impact_events: int
     mean_speed_kmh: float
     full_throttle_s: float
     braking_s: float
@@ -60,10 +78,24 @@ class SessionAnalysis:
     duration_s: float
 
     @property
+    def valid_laps(self) -> tuple[Lap, ...]:
+        """The laps the game counted and did not invalidate.
+
+        A lap the game did not count is not a lap at all -- it is the
+        remainder of a lap that began before the log did, or the run from the
+        pits back to the line after the session's counter was reset. Both
+        would otherwise be averaged into the car's behaviour.
+        """
+        return tuple(
+            lap for lap in self.laps if lap.counted_by_game and not lap.invalidated
+        )
+
+    @property
     def best_lap_s(self) -> float | None:
-        if not self.laps:
+        laps = self.valid_laps
+        if not laps:
             return None
-        return min(lap.lap_time_s for lap in self.laps)
+        return min(lap.lap_time_s for lap in laps)
 
     @property
     def pace_variation(self) -> float:
@@ -72,7 +104,41 @@ class SessionAnalysis:
         This is the number the car-versus-driver gate turns on: a symptom
         that stays constant while the pace varies belongs to the car, and one
         that comes and goes with the pace belongs to the driving.
+
+        It is measured over the laps the game counted and did not
+        invalidate, because a lap that was cut is not evidence of anything,
+        and over all of them rather than only the quick ones, because the
+        spread *is* the inconsistency being measured.
         """
+        times = [lap.lap_time_s for lap in self.valid_laps if lap.lap_time_s > 0]
+        if len(times) < 2:
+            return 0.0
+        mean = sum(times) / len(times)
+        if mean <= 0:
+            return 0.0
+        variance = sum((t - mean) ** 2 for t in times) / len(times)
+        return math.sqrt(variance) / mean
+
+
+@dataclass(frozen=True)
+class LapSelection:
+    """The laps that count, and why each of the others did not."""
+
+    laps: tuple[Lap, ...]
+    rejected: tuple[tuple[Lap, str], ...]
+
+    @property
+    def count(self) -> int:
+        return len(self.laps)
+
+    @property
+    def best_lap_s(self) -> float | None:
+        if not self.laps:
+            return None
+        return min(lap.lap_time_s for lap in self.laps)
+
+    @property
+    def pace_variation(self) -> float:
         times = [lap.lap_time_s for lap in self.laps if lap.lap_time_s > 0]
         if len(times) < 2:
             return 0.0
@@ -81,6 +147,48 @@ class SessionAnalysis:
             return 0.0
         variance = sum((t - mean) ** 2 for t in times) / len(times)
         return math.sqrt(variance) / mean
+
+
+def lap_state(lap: Lap, faster_than_s: float | None = None) -> str:
+    """What the lap is worth, in one word.
+
+    ``counted``       the game counted it, did not invalidate it, and it is
+                      inside the time limit;
+    ``not a lap``     the game did not count it as a completed lap;
+    ``invalidated``   the game flagged it;
+    ``too slow``      it is outside the time limit.
+    """
+    if not lap.counted_by_game:
+        return "not a lap"
+    if lap.invalidated:
+        return "invalidated"
+    if faster_than_s is not None and lap.lap_time_s >= faster_than_s:
+        return "too slow"
+    return "counted"
+
+
+def select_laps(session: SessionAnalysis, faster_than_s: float | None = None) -> LapSelection:
+    """The laps that count under a rule, and the reason for every other one.
+
+    The rule is the one a driver would use in the pit lane: the game has to
+    have counted the lap, the game must not have invalidated it, and it has
+    to be inside the time limit.
+    """
+    kept: list[Lap] = []
+    rejected: list[tuple[Lap, str]] = []
+    for lap in session.laps:
+        state = lap_state(lap, faster_than_s)
+        if state == "counted":
+            kept.append(lap)
+            continue
+        if state == "not a lap":
+            reason = "the game did not count it as a completed lap"
+        elif state == "invalidated":
+            reason = "the game invalidated it"
+        else:
+            reason = f"slower than {faster_than_s:.3f} s ({lap.lap_time_s:.3f} s)"
+        rejected.append((lap, reason))
+    return LapSelection(laps=tuple(kept), rejected=tuple(rejected))
 
 
 def _values(log: TelemetryLog, name: str) -> list[float | None]:
@@ -224,27 +332,152 @@ def _count_below(values, limit: float) -> int:
     return episodes
 
 
+def _commit_row(lap_counts: list[float | None], boundary: int, limit: int) -> int | None:
+    """The row on which the game committed the lap that just ended.
+
+    The game publishes a completed lap a tick or two after the car crosses
+    the line, so the official time of a lap has to be read at that tick and
+    not at the crossing itself, where the counter still describes the lap
+    before.
+
+    The search stops at the next crossing, because a commit that lands after
+    it belongs to the next lap and not to this one.
+    """
+    if not lap_counts:
+        return None
+    before = lap_counts[boundary]
+    for row in range(boundary + 1, limit):
+        if lap_counts[row] != before:
+            return row
+    return None
+
+
+IMPACT_G = 4.0
+"""Acceleration beyond this is a contact, not driving.
+
+The tyres of a GT3 car on slicks deliver something like two grams, and a
+kerb or a racing transition adds briefly to that. Four grams is well past
+anything the tyres can produce, so a reading that far out is the car
+hitting something. The threshold is deliberately generous, because a
+contact worth telling the driver about is worth a false positive and a
+false alarm is not.
+"""
+
+
+def _sustained_peak(
+    values: list[float | None], minimum_run: int, absolute: bool = False
+) -> float | None:
+    """The highest level that held for the whole window.
+
+    A momentary spike is not a load. Hitting a barrier produces tens of g
+    for a couple of samples, and taking the plain maximum would report a
+    cornering load the car never had. The window *minimum* is taken rather
+    than the window maximum, so a level only counts if it was maintained
+    for the whole window.
+    """
+    numbers: list[float] = []
+    for value in values:
+        if value is None:
+            continue
+        number = float(value)
+        numbers.append(abs(number) if absolute else number)
+    if not numbers:
+        return None
+    if len(numbers) < minimum_run:
+        return max(numbers)
+    best: float | None = None
+    for start in range(len(numbers) - minimum_run + 1):
+        level = min(numbers[start : start + minimum_run])
+        if best is None or level > best:
+            best = level
+    return best
+
+
+def _count_impacts(
+    lat: list[float | None], lon: list[float | None], limit: float
+) -> int:
+    """How many contacts, where a contact is a sample beyond what the tyres can do.
+
+    One contact is one event, not a handful of samples and not one event
+    per channel, so a run of consecutive samples over the limit counts once
+    however many of the channels went over it.
+    """
+    episodes = 0
+    inside = False
+    for lateral, longitudinal in zip(lat, lon, strict=False):
+        over = (lateral is not None and abs(float(lateral)) > limit) or (
+            longitudinal is not None and abs(float(longitudinal)) > limit
+        )
+        if over:
+            if not inside:
+                episodes += 1
+                inside = True
+        else:
+            inside = False
+    return episodes
+
+
 def analyse(log: TelemetryLog) -> SessionAnalysis:
     """Compute the per-lap features of a session."""
     times = _values(log, "time_s")
     boundaries = _lap_boundaries(log)
+    lap_counts = _values(log, "lap_count")
+    last_laps = _values(log, "last_lap_ms")
+    invalidations = _values(log, "lap_invalidated")
 
     # A lap only counts if the log began near the start line, otherwise the
     # first one is the remainder of a lap that started before the log did.
+    # When the game publishes its own lap counter that rule is unnecessary:
+    # the counter says which laps the game counted, and it does not count
+    # that one either.
     position = _values(log, "spline_position")
     started_on_the_line = bool(position) and position[0] is not None and position[0] < 0.05
+
+    # A commit normally lands within a sample or two of the crossing; a
+    # second is a generous window for a game running slowly.
+    window = max(10, int(log.sample_hz * 2))
 
     laps: list[Lap] = []
     for number, end in enumerate(boundaries, start=1):
         start = boundaries[number - 2] if number > 1 else 0
         if start >= end:
             continue
-        if number == 1 and not started_on_the_line:
+        if number == 1 and not started_on_the_line and not lap_counts:
             continue
         start_time = times[start] if start < len(times) else None
         end_time = times[end] if end < len(times) else None
         if start_time is None or end_time is None:
             continue
+
+        # The game's own verdict on this lap.
+        limit = boundaries[number] if number < len(boundaries) else min(end + window, len(times))
+        commit = _commit_row(lap_counts, end, limit)
+        official: float | None = None
+        counted = True
+        game_number: int | None = None
+        if lap_counts:
+            counted = (
+                commit is not None and lap_counts[commit] == lap_counts[end] + 1
+            )
+            if commit is not None:
+                game_number = int(lap_counts[commit])
+                if last_laps and commit < len(last_laps):
+                    value = last_laps[commit]
+                    if value is not None and float(value) > 0:
+                        official = float(value) / 1000.0
+
+        # The invalidation flag is read across the lap's own rows. The
+        # boundary row is left out, because the tick on which the game
+        # commits the lap still carries the verdict of the lap before, and
+        # a flag read there would be charged to the wrong lap.
+        invalidated = False
+        if invalidations:
+            invalidated = any(
+                value is not None and float(value) > 0.5
+                for value in invalidations[start:end]
+            )
+
+        measured = float(end_time) - float(start_time)
 
         lat = _slice(log, start, end, "acc_g_0")
         lon = _slice(log, start, end, "acc_g_2")
@@ -299,9 +532,15 @@ def analyse(log: TelemetryLog) -> SessionAnalysis:
                 number=number,
                 start_s=float(start_time),
                 end_s=float(end_time),
-                lap_time_s=float(end_time) - float(start_time),
-                max_lat_g=_stat(lat, "max") or 0.0,
-                max_brake_g=abs(_stat(lon, "min") or 0.0),
+                lap_time_s=official if official is not None else measured,
+                measured_lap_time_s=measured,
+                official_lap_time_s=official,
+                counted_by_game=counted,
+                game_lap_number=game_number,
+                invalidated=invalidated,
+                max_lat_g=_sustained_peak(lat, run, absolute=True) or 0.0,
+                max_brake_g=_sustained_peak(lon, run, absolute=True) or 0.0,
+                impact_events=_count_impacts(lat, lon, IMPACT_G),
                 mean_speed_kmh=_stat(speed, "mean") or 0.0,
                 full_throttle_s=full_throttle / max(log.sample_hz, 1.0),
                 braking_s=braking / max(log.sample_hz, 1.0),

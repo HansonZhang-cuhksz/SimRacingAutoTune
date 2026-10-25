@@ -102,3 +102,41 @@ Format: what landed, what it means, what is next, what is blocked.
 ### Still open
 
 - Q3: which car and track should be the reference case for calibrating the surrogate? This is the one thing needed from the user, and it is the point at which a short driving session is genuinely required. The request will name the car, the track, the setup, the number of laps and what to watch for.
+
+---
+
+## 2026-10-25 — The second stint: what the game counts, and what the channels hold
+
+### Landed
+
+- **The game's lap counter now decides which laps count** (`ADR-0003`). The spline position finds the crossings and the game decides what they mean: a lap counts when the game's counter increments across the crossing, its time is the game's own `last_lap_ms` read on the tick the game commits it, and a lap the game invalidated does not count.
+- **`select_laps` and `--faster-than`** on `analyse`. The command now shows every lap the trace contains with a state (`counted`, `not a lap`, `invalidated`, `too slow`), a second table of the car's response over the counted laps, and the number of laps that are not invalidated and inside the limit.
+- **Contacts are no longer reported as cornering load.** The peak g figures now use a sustained peak rather than a plain maximum, so a hit does not turn into a cornering load the car never had, and the contacts are counted on their own.
+- **The bridge is rewritten** around three kinds of channel — one reading for the car, four corners in one tuple, one corner named — with the column plan fixed when the log opens, so the header and the rows cannot disagree. The corner judgement moved out of the bridge, because a probe taken while the car is standing still sees the same reading on every corner.
+- **The repair script** now checks every row, not just the first, and writes through a temporary file, so an interrupted run leaves the log untouched. It repaired the session log from 188 columns to 92.
+- **102 tests passing**, ruff clean.
+
+### Findings that changed the design
+
+- **The log the driver just drove was written by the previous bridge**, and every corner channel in it was four copies of the same four values under sixteen names. Repaired and checked: all 85 716 rows hold identical copies, so nothing was lost.
+- **Two of the 26 laps in that session are not laps.** The run from the pits at the start of the session, and the run from the pits back to the line after the car was put back to the pits at 27.8 % of the lap, at which point the game reset its own counter. The second was 43 s long and was being reported as the fastest lap of the session.
+- **The game invalidates nothing in a practice session.** The flag is clear on all 85 716 samples, and a practice session writes no session record, so the cut count the race files carry is not available here.
+- **The steering channel is in degrees and wraps.** It runs from −180 to +360, and the values above 180 are the other side of the wheel. The car's steering ratio is about 17:1 between the steering wheel and the road wheel.
+- **Four channels are not what their names say** (`ADR-0004`). The front wheels' toe channel holds the steered wheel angle and not the toe. The core temperature does not track the surface temperature of the same tyre under any ordering. The camber channel swings to ±16 degrees while driving, so the static value has to come from the setup. The local velocity and angular velocity tuples are not the axes their names suggest. The tyre temperature holds −200 for the first 98 seconds of the session, which is the game's "no reading" marker.
+- **The axle split of a corner tuple is settled** by the car's own camber ranges: the first two values are the front and the second two the rear, and they sit inside the ranges the car declares. The left and right within an axle rest on the game's wheel order and are recorded as the assumption they are.
+
+### The session in numbers
+
+- 26 laps found in the trace, 24 of them counted by the game, none invalidated by the game.
+- **15 laps are not invalidated and faster than 1:14.** Best 1:12.015.
+- Pace variation over those 15 laps is 0.66 %, which is tight; the driver said they were still learning the car and the track, and the fast laps come in a run at the end, so the pace is not yet a settled thing.
+
+### Next
+
+- The response-feature extractor: balance, thermal state, roll, rake, damper zones, braking and bottoming-out, computed from a real telemetry log.
+- The causal knowledge base, in progress.
+- The conversation layer on top of it.
+
+### Still open
+
+- Q3: which car and track should be the reference case for calibrating the surrogate? The recommendation stands: BMW Z4 GT3 at Magione, Slick Soft, 16 psi cold, with the planted-fault stint as the paired A/B.
