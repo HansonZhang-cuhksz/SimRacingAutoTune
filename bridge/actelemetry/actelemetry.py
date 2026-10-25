@@ -50,10 +50,27 @@ DEFAULT_OUTPUT_DIR = os.path.join(
 )
 DEFAULT_SAMPLE_HZ = 50.0
 
-# label -> (acsys attribute name, "car" or "wheel")
+# label -> (acsys attribute name, kind)
 #
-# "car"  -- one reading for the whole car, or a tuple of them
-# "wheel" -- one reading per corner
+# Three kinds, and they are not interchangeable:
+#
+# "car"       one reading for the whole car, possibly a tuple of parts
+#              (the accelerations, the ride heights)
+# "wheels"    the game returns the four corners in one tuple, whatever
+#              wheel you name: load, camber, slip angle, pressure, core
+#              temperature, loaded radius, yaw moment
+#
+# "per_wheel" the wheel you name selects that corner, and the reading is a
+#              tuple of parts for it: the tyre temperatures come back as
+#              inner, middle and outer
+#
+# Getting this wrong is how a file ends up with the front left written
+# four times, or with four corners named when there is one.
+#
+# The tuple of a "wheels" channel is in the game's own wheel order: front
+# left, front right, rear left, rear right. The axle split has been
+# checked against the car's own camber ranges and the load transfer; see
+# docs/decisions/ADR-0003.
 CHANNELS = [
     ("speed_kmh", "SpeedKMH", "car"),
     ("speed_ms", "SpeedMS", "car"),
@@ -64,23 +81,25 @@ CHANNELS = [
     ("gear", "Gear", "car"),
     ("rpm", "RPM", "car"),
     ("acc_g", "AccG", "car"),
-    ("mz", "Mz", "car"),
+    ("mz", "Mz", "wheels"),
     ("local_velocity", "LocalVelocity", "car"),
     ("local_angular_velocity", "LocalAngularVelocity", "car"),
     ("spline_position", "NormalizedSplinePosition", "car"),
-    ("slip_angle", "SlipAngle", "wheel"),
-    ("slip_angle_patch", "SlipAngleContactPatch", "wheel"),
-    ("slip_ratio", "SlipRatio", "wheel"),
-    ("tyre_slip", "TyreSlip", "wheel"),
-    ("load", "Load", "wheel"),
-    ("camber_deg", "CamberDeg", "wheel"),
-    ("toe_in_deg", "ToeInDeg", "wheel"),
-    ("dynamic_pressure", "DynamicPressure", "wheel"),
-    ("core_temp_c", "CurrentTyresCoreTemp", "wheel"),
-    ("tyre_temp", "LastTyresTemp", "wheel"),
-    ("loaded_radius", "TyreLoadedRadius", "wheel"),
+    ("slip_angle", "SlipAngle", "wheels"),
+    ("slip_angle_patch", "SlipAngleContactPatch", "wheels"),
+    ("slip_ratio", "SlipRatio", "wheels"),
+    ("tyre_slip", "TyreSlip", "wheels"),
+    ("load", "Load", "wheels"),
+    ("camber_deg", "CamberDeg", "wheels"),
+    ("toe_in_deg", "ToeInDeg", "per_wheel"),
+    ("dynamic_pressure", "DynamicPressure", "wheels"),
+    ("core_temp_c", "CurrentTyresCoreTemp", "wheels"),
+    ("tyre_temp", "LastTyresTemp", "per_wheel"),
+    ("loaded_radius", "TyreLoadedRadius", "wheels"),
     ("ride_height_m", "RideHeight", "car"),
-    ("aero_cd", "Aero", "car"),
+    ("aero_cd", "Aero", "aero"),
+    ("aero_cl_front", "Aero", "aero_front"),
+    ("aero_cl_rear", "Aero", "aero_rear"),
     ("lap_count", "LapCount", "car"),
     ("lap_time_ms", "LapTime", "car"),
     ("last_lap_ms", "LastLap", "car"),
@@ -90,7 +109,7 @@ CHANNELS = [
     ("kers_charge", "KersCharge", "car"),
     ("engine_limiter", "IsEngineLimiterOn", "car"),
     ("turbo_boost", "TurboBoost", "car"),
-    ("tyre_dirty", "TyreDirtyLevel", "car"),
+    ("tyre_dirty", "TyreDirtyLevel", "wheels"),
     ("surface_def", "TyreSurfaceDef", "car"),
 ]
 
@@ -151,146 +170,125 @@ def _channel_of(name):
     return getattr(acsys.CS, name, None)
 
 
-def _shape_of(channel, per_wheel):
-    """Work out how a channel returns its values.
-
-    Returns one of:
-      ("multi", n)  -- the no-argument call returned a tuple of n
-      ("wheel", n)  -- one value per corner, each of n parts
-      ("single", 1) -- one value for the car
-
-    For a per-wheel channel the per-wheel call is asked first, and the
-    no-argument call is only a fallback. That order matters: a channel like
-    the tyre temperatures returns a tuple even when no wheel is named, because
-    an unnamed wheel means the front left. Asking the no-argument question
-    first therefore reports one wheel's three temperatures as if they were
-    the car's three values, and the file ends up with a column per reading
-    instead of a column per corner.
-    """
-    if per_wheel:
-        parts = []
-        asked = 0
-        for index in range(4):
-            try:
-                part = ac.getCarState(0, channel, index)
-            except Exception:
-                continue
-            asked += 1
-            if isinstance(part, (tuple, list)):
-                parts.append(len(part))
-            else:
-                parts.append(1)
-        if asked == 4 and parts and all(p == parts[0] for p in parts):
-            return ("wheel", parts[0])
-
-    value = _get_state(channel)
+def _parts(value):
+    """A reading as a list of parts, whatever shape the game returned."""
+    if value is None:
+        return []
     if isinstance(value, (tuple, list)):
-        return ("multi", len(value))
-    return ("single", 1)
+        return list(value)
+    return [value]
 
 
-def _corners_differ(channel):
-    """Whether a per-wheel channel really returns a different value per corner.
+def _read_wheel(channel, index):
+    """One corner's reading, as a list of parts."""
+    try:
+        value = ac.getCarState(0, channel, index)
+    except Exception:
+        return []
+    return _parts(value)
 
-    The game answers a per-wheel channel with the default corner's value
-    repeated when no wheel is named, and it does that quietly. A log whose
-    "four" columns are four copies of the front left is worse than a log
-    with no such column, because it looks like data.
 
-    So the corners are compared over a handful of samples, and a channel
-    that does not vary is reported as not per-wheel in the session's
-    settings file.
+def _read_car(channel, selector=None):
+    """A car-level reading, as a list of parts."""
+    try:
+        if selector is None:
+            value = ac.getCarState(0, channel)
+        else:
+            value = ac.getCarState(0, channel, selector)
+    except Exception:
+        return []
+    return _parts(value)
+
+
+def _aero_selector(kind):
+    return {
+        "aero": acsys.AERO.CD,
+        "aero_front": acsys.AERO.CL_Front,
+        "aero_rear": acsys.AERO.CL_Rear,
+    }[kind]
+
+
+def _build_plan():
+    """Decide, once, what every channel contributes to a row.
+
+    The plan is fixed when the log opens and the writer obeys it for the
+    whole session, so the header and the rows can never disagree. A
+    channel that changes its shape mid-session -- one that answers with a
+    tuple when the car is loaded and a single number in the garage -- is
+    padded or trimmed to the shape it had at the start.
     """
-    samples = []
-    for _ in range(8):
-        row = []
-        ok = True
-        for index in range(4):
-            try:
-                value = ac.getCarState(0, channel, index)
-            except Exception:
-                ok = False
-                break
-            if isinstance(value, (tuple, list)):
-                value = value[0] if value else None
-            row.append(value)
-        if not ok:
-            continue
-        if None in row:
-            continue
-        samples.append(row)
-        if len(samples) >= 3:
-            break
-    if len(samples) < 2:
-        return False
-    for row in samples:
-        for index in range(1, 4):
-            if abs(float(row[index]) - float(row[0])) > 1e-9:
-                return True
-    return False
-
-
-def _build_columns():
-    """Decide the columns and the shapes, from the channels that exist.
-
-    The resolved channel objects are kept in the state as well, so the
-    per-sample path does not look them up again.
-    """
-    columns = []
-    shapes = []
-    channels = []
-    for label, attribute, per_wheel in CHANNELS:
+    plan = []
+    for label, attribute, kind in CHANNELS:
         channel = _channel_of(attribute)
         if channel is None:
             continue
-        channels.append((label, channel, per_wheel))
-        kind, count = _shape_of(channel, per_wheel == "wheel")
-        if kind == "multi":
-            for index in range(count):
-                columns.append("{0}_{1}".format(label, index))
-                shapes.append(("multi", index))
-        elif kind == "wheel":
-            for wheel_index, wheel_name in enumerate(WHEEL_NAMES):
+        if kind == "per_wheel":
+            counts = [len(_read_wheel(channel, index)) for index in range(4)]
+            count = max(counts) if counts else 0
+        elif kind == "wheels":
+            count = len(_read_car(channel))
+        elif kind in ("aero", "aero_front", "aero_rear"):
+            count = len(_read_car(channel, _aero_selector(kind)))
+        else:
+            count = len(_read_car(channel))
+        if count <= 0:
+            continue
+        plan.append((label, channel, kind, count))
+    return plan
+
+
+def _build_columns(plan):
+    """The column names, in the order the plan writes them."""
+    columns = []
+    for label, _channel, kind, count in plan:
+        if kind == "per_wheel":
+            for wheel_name in WHEEL_NAMES:
                 for part in range(count):
                     if count == 1:
                         columns.append("{0}_{1}".format(label, wheel_name))
                     else:
                         columns.append("{0}_{1}_{2}".format(label, wheel_name, part))
-                    shapes.append(("wheel", (wheel_index, part)))
+        elif kind == "wheels":
+            for index in range(count):
+                if count == 4:
+                    columns.append("{0}_{1}".format(label, WHEEL_NAMES[index]))
+                else:
+                    columns.append("{0}_{1}".format(label, index))
         else:
-            columns.append(label)
-            shapes.append(("single", 0))
-    _state["channels"] = channels
-    return columns, shapes
+            for index in range(count):
+                if count == 1:
+                    columns.append(label)
+                else:
+                    columns.append("{0}_{1}".format(label, index))
+    return columns
 
 
-def _read_values():
+def _read_values(plan):
     """Read every channel for this tick and flatten it to a row of strings."""
     row = []
-    for _label, channel, per_wheel in _state["channels"]:
-        if per_wheel == "wheel":
+    for _label, channel, kind, count in plan:
+        if kind == "per_wheel":
             for index in range(4):
-                try:
-                    value = ac.getCarState(0, channel, index)
-                except Exception:
-                    value = None
-                if isinstance(value, (tuple, list)):
-                    for part in value:
-                        row.append("" if part is None else "{0:.4f}".format(float(part)))
-                elif value is None:
-                    row.append("")
-                else:
-                    row.append("{0:.4f}".format(float(value)))
+                parts = _read_wheel(channel, index)
+                row.extend(_format(parts, count))
+        elif kind == "wheels":
+            row.extend(_format(_read_car(channel), count))
+        elif kind in ("aero", "aero_front", "aero_rear"):
+            row.extend(_format(_read_car(channel, _aero_selector(kind)), count))
         else:
-            value = _get_state(channel)
-            if isinstance(value, (tuple, list)):
-                for part in value:
-                    row.append("" if part is None else "{0:.4f}".format(float(part)))
-            elif value is None:
-                row.append("")
-            else:
-                row.append("{0:.4f}".format(float(value)))
+            row.extend(_format(_read_car(channel), count))
     return row
+
+
+def _format(parts, count):
+    """Exactly `count` values, so the row is always the width of the header."""
+    values = []
+    for index in range(count):
+        if index < len(parts) and parts[index] is not None:
+            values.append("{0:.4f}".format(float(parts[index])))
+        else:
+            values.append("")
+    return values
 
 
 def _open_log(config):
@@ -308,33 +306,31 @@ def _open_log(config):
     except OSError:
         return None
 
-    columns, shapes = _build_columns()
+    plan = _build_plan()
+    columns = _build_columns(plan)
+    _state["plan"] = plan
     handle.write("time_s,")
     handle.write(",".join(columns))
     handle.write("\n")
 
     # The session's metadata goes beside the data rather than into it, so the
     # CSV stays a clean table with one header and one row per sample.
+    #
+    # It records facts only. Whether a corner channel really holds four
+    # corners of data is a question about the values, and the values are
+    # only worth looking at once the car has moved, so the analysis layer
+    # answers it from the session itself.
     try:
         meta = open(path[:-4] + ".meta", "w")
         meta.write("min_height_m={0}\n".format(_min_height()))
         meta.write("sample_hz={0}\n".format(config["sample_hz"]))
         meta.write("columns={0}\n".format(len(columns)))
-        # A per-wheel channel whose corners do not differ is really the
-        # default corner repeated. Say so, rather than let it be read as
-        # four corners of data.
-        for label, channel, per_wheel in _state["channels"]:
-            if per_wheel != "wheel":
-                continue
-            if not _corners_differ(channel):
-                meta.write("not_per_wheel={0}\n".format(label))
         meta.close()
     except OSError:
         pass
 
     _state["handle"] = handle
     _state["columns"] = columns
-    _state["shapes"] = shapes
     _state["started"] = time.time()
     return handle
 

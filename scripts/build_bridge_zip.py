@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BRIDGE = ROOT / "bridge" / "actelemetry"
 DIST = ROOT / "dist"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 # The files that make up the app. Anything else in the folder is not shipped.
 SHIPPED = ("actelemetry.py", "config.ini")
