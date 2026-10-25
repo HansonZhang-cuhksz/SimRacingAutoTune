@@ -18,6 +18,11 @@ candidates:
     counter_effect: >
       The car sits lower on the road and takes more travel over the kerbs, so
       it may bottom out on the exit kerbs at Monza and Spa.
+    signature:
+      - measure: understeer_ratio
+        direction: falls
+      - measure: front_roll_share
+        direction: falls
   - parameter: ARB_FRONT
     change: softer
     amount: 1
@@ -27,6 +32,11 @@ candidates:
     counter_effect: >
       A softer front anti-roll bar costs turn-in sharpness on entry, so the
       car can feel less responsive for a lap or two.
+    signature:
+      - measure: understeer_ratio
+        direction: falls
+      - measure: front_roll_share
+        direction: falls
 falsifier: >
   If the understeer episodes do not fall after the front spring change, the
   front spring rate was not the limiter -- go back to tyre pressures and

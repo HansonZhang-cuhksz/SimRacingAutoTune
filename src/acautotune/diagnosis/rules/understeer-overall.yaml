@@ -20,6 +20,9 @@ candidates:
     counter_effect: >
       More drag and more braking distance; on a power-limited car the
       straight-line speed cost is real.
+    signature:
+      - measure: understeer_ratio
+        direction: falls
   - parameter: ARB_FRONT
     change: softer
     amount: 1
@@ -29,6 +32,11 @@ candidates:
     counter_effect: >
       The car becomes more nervous on turn-in and the front takes longer to
       settle after a direction change.
+    signature:
+      - measure: understeer_ratio
+        direction: falls
+      - measure: front_roll_share
+        direction: falls
   - parameter: PRESSURE_LR
     change: less
     amount: 0.5
@@ -38,6 +46,9 @@ candidates:
     counter_effect: >
       The rear runs hotter and the rear end becomes less stable on the
       throttle.
+    signature:
+      - measure: understeer_ratio
+        direction: falls
   - parameter: SPRING_RATE_LF
     change: softer
     amount: 5
@@ -47,6 +58,11 @@ candidates:
     counter_effect: >
       The car rolls more in the corners, which costs front grip and brings
       back understeer.
+    signature:
+      - measure: understeer_ratio
+        direction: falls
+      - measure: front_roll_share
+        direction: falls
 falsifier: >
   If the understeer does not fall after the front anti-roll bar change, the
   balance is not set by roll stiffness -- go back to tyre pressures and

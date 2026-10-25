@@ -29,6 +29,11 @@ candidates:
     counter_effect: >
       The rear becomes more nervous on turn-in and can step out earlier than
       the driver expects.
+    signature:
+      - measure: understeer_ratio
+        direction: falls
+      - measure: front_roll_share
+        direction: rises
   - parameter: SPRING_RATE_LR
     change: softer
     amount: 5
@@ -38,6 +43,11 @@ candidates:
     counter_effect: >
       The rear rolls more in the corners, which costs rear grip and can
       bring back understeer at the fast corners.
+    signature:
+      - measure: understeer_ratio
+        direction: falls
+      - measure: front_roll_share
+        direction: rises
 falsifier: >
   If the snap on lifting survives a softer rear rebound damper, the rear
   extension is not the cause -- check whether the driver is trail-braking

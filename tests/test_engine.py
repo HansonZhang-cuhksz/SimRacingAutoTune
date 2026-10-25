@@ -37,6 +37,7 @@ def _lap(
         braking_front_slip=ratio,
         braking_rear_slip=1.0,
         power_rear_slip=1.0,
+        bottoming_events=0,
         corner_samples=1200,
         clean_samples=2800,
     )

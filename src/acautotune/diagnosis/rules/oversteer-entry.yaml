@@ -19,6 +19,11 @@ candidates:
     counter_effect: >
       The rear takes the kerbs harder and the car loses grip over the exit
       kerbs on low-grip surfaces.
+    signature:
+      - measure: understeer_ratio
+        direction: rises
+      - measure: front_roll_share
+        direction: falls
   - parameter: ARB_REAR
     change: stiffer
     amount: 1
@@ -28,6 +33,11 @@ candidates:
     counter_effect: >
       The rear becomes less compliant over the kerbs, and the car can feel
       harsh in the slow corners.
+    signature:
+      - measure: understeer_ratio
+        direction: rises
+      - measure: front_roll_share
+        direction: falls
   - parameter: DAMP_FAST_BUMP_LR
     change: stiffer
     amount: 1

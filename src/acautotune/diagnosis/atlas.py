@@ -1,0 +1,329 @@
+"""The response atlas: what this car did when it was told to change.
+
+The tool prescribes one setup change at a time, and then has to find out
+whether the change did what it said it would. That question needs a memory:
+per car and track, a record of every attempt, what was predicted, what was
+measured, and whether the prediction held.
+
+The atlas is that memory, and it is deliberately dumb. It stores what was
+tried and what happened; it does not reason about it. Deciding what a
+response means belongs to the diagnosis layer, and keeping the two apart is
+what stops the tool from learning folklore instead of physics.
+
+The store is append-only, and one file holds one car and track. Nothing is
+edited or removed, because a falsified response is still evidence: it is
+the record of a hypothesis that did not survive contact with the track, and
+the next prescription has to be able to see it.
+
+The file is written atomically -- a temporary file in the same directory,
+then a replace -- so that a crash cannot leave half an atlas behind. An
+atlas that lost its tail is worse than no atlas, because it looks like a
+complete history of a car that was never fully measured.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+#: The words a verdict may take: the prediction held, the prediction did
+#: not hold, or there was not enough measured to say.
+VERDICTS = ("confirmed", "falsified", "unclear")
+
+#: How many decimal places the numbers are rounded to when written, so that
+#: writing the same measurement twice does not churn the file.
+PRECISION = 6
+
+
+class AtlasError(RuntimeError):
+    """Raised when an atlas file cannot be read or does not say what it must."""
+
+
+@dataclass(frozen=True)
+class Measure:
+    """One watched quantity, before and after a change.
+
+    A measure is what the tool looked at to decide whether the prediction
+    held: the understeer ratio, the front braking share, the roll rate.
+    The name is the feature's own name, so the measure can be traced back
+    to the telemetry it came from.
+    """
+
+    name: str
+    before: float
+    after: float
+
+
+@dataclass(frozen=True)
+class Response:
+    """One recorded change, and what the car did about it.
+
+    `before` and `after` are the *stored* values of the adjustment, in
+    whatever representation the car declares for it, because that is what
+    the setup file held and what a later prescription has to compare
+    against.
+
+    The lap time and the pace are what the change was worth, and the pace
+    is what says whether the change can be believed at all: a car that
+    went faster because the driver drove better is not a confirmed
+    hypothesis. Either may be `None`, because the tool does not always have
+    a lap time -- a verification run over two reference corners has none.
+
+    `verdict` is the answer to the one question the atlas exists to answer:
+    did the predicted signature appear? "confirmed" means it did,
+    "falsified" means it did not, and "unclear" means the measurement was
+    not there to say.
+    """
+
+    car_id: str
+    track_id: str
+    parameter: str
+    before: float
+    after: float
+    measured_at: str
+    measures: tuple[Measure, ...] = ()
+    lap_time_before_s: float | None = None
+    lap_time_after_s: float | None = None
+    pace_before: float | None = None
+    pace_after: float | None = None
+    verdict: str = "unclear"
+
+
+class Atlas:
+    """The recorded responses for one car and track.
+
+    The store is one JSON file. `responses` is everything that has been
+    recorded, oldest first, because the order is the argument: the newest
+    response is the most recent thing that was tried on this car here.
+    """
+
+    path: Path
+    responses: tuple[Response, ...]
+
+    def __init__(self, path: Path) -> None:
+        """Open the atlas in `path`, reading what has already been recorded.
+
+        Opening reads, so that recording into an atlas that already holds
+        a history appends to it rather than replacing it. A file that is
+        not there is an empty atlas: the first session on a car has nothing
+        to remember yet.
+        """
+        self.path = Path(path)
+        self.responses = _read(self.path)
+
+    @classmethod
+    def load(cls, path: Path) -> Atlas:
+        """Read the atlas in `path`.
+
+        A missing file is an empty atlas and not an error, so the caller
+        does not have to check whether the car has been driven before.
+        """
+        return cls(path)
+
+    def record(self, response: Response) -> None:
+        """Append one response to the atlas and write the file back.
+
+        The parent folder is created if it is not there yet, so the first
+        response on a car is recorded without any setup. The write is
+        atomic, so an interrupted recording leaves the previous atlas
+        intact.
+        """
+        self.responses = (*self.responses, response)
+        self.save()
+
+    def save(self) -> None:
+        """Write the atlas out to its file.
+
+        The document is written to a temporary name in the same folder and
+        then moved into place, so a crash cannot leave a half-written
+        atlas where a complete one was.
+        """
+        document = {"responses": [_to_json(response) for response in self.responses]}
+        text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+        _write_atomic(self.path, text)
+
+    def find(self, car_id: str, track_id: str, parameter: str, after: float) -> Response | None:
+        """The most recent response for this car, track and parameter that landed on `after`.
+
+        This is the question the tool asks before it repeats itself: has
+        this exact change been tried here before, and what did it do?
+        `None` means it has not.
+
+        The identifiers are matched without regard to case, because the
+        car and track ids are folder names and the parameter names are
+        upper case, and a caller that spells either the other way round
+        is still asking about the same thing. The value is compared at the
+        precision it is stored at, so a value read back out of the file
+        matches the one that was written.
+        """
+        wanted = _round(after)
+        for response in reversed(self.responses):
+            if (
+                response.car_id.casefold() == car_id.casefold()
+                and response.track_id.casefold() == track_id.casefold()
+                and response.parameter.casefold() == parameter.casefold()
+                and _round(response.after) == wanted
+            ):
+                return response
+        return None
+
+
+# --- reading and writing ------------------------------------------------
+
+
+def _read(path: Path) -> tuple[Response, ...]:
+    """Read the responses in an atlas file.
+
+    A file that is not there, or that is empty, is an atlas with nothing
+    in it. A file that is there but cannot be read is an error: treating a
+    broken atlas as an empty one would let the next write throw the
+    history away.
+    """
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ()
+    except OSError as error:
+        raise AtlasError(f"cannot read the atlas at {path}: {error}") from error
+
+    if not raw.strip():
+        return ()
+
+    try:
+        document = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise AtlasError(f"the atlas at {path} is not valid JSON: {error}") from error
+
+    if not isinstance(document, dict):
+        raise AtlasError(f"the atlas at {path} must be a JSON object")
+
+    entries = document.get("responses", [])
+    if not isinstance(entries, list):
+        raise AtlasError(f"the atlas at {path} must have a 'responses' list")
+
+    return tuple(_from_json(entry, path, index) for index, entry in enumerate(entries))
+
+
+def _from_json(entry: object, path: Path, index: int) -> Response:
+    """One recorded response, as it was written into the file."""
+    where = f"response {index}"
+    if not isinstance(entry, dict):
+        raise AtlasError(f"the atlas at {path}: {where} is not an object")
+
+    return Response(
+        car_id=_text(entry, "car_id", path, where),
+        track_id=_text(entry, "track_id", path, where),
+        parameter=_text(entry, "parameter", path, where),
+        before=_number(entry, "before", path, where),
+        after=_number(entry, "after", path, where),
+        measured_at=_text(entry, "measured_at", path, where),
+        measures=_measures(entry.get("measures"), path, where),
+        lap_time_before_s=_optional_number(entry, "lap_time_before_s", path, where),
+        lap_time_after_s=_optional_number(entry, "lap_time_after_s", path, where),
+        pace_before=_optional_number(entry, "pace_before", path, where),
+        pace_after=_optional_number(entry, "pace_after", path, where),
+        verdict=_optional_text(entry, "verdict", path, where, "unclear"),
+    )
+
+
+def _measures(value: object, path: Path, where: str) -> tuple[Measure, ...]:
+    """The watched quantities of one recorded response."""
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise AtlasError(f"the atlas at {path}: {where} 'measures' must be a list")
+
+    measures: list[Measure] = []
+    for index, entry in enumerate(value):
+        spot = f"{where} measure {index}"
+        if not isinstance(entry, dict):
+            raise AtlasError(f"the atlas at {path}: {spot} is not an object")
+        measures.append(
+            Measure(
+                name=_text(entry, "name", path, spot),
+                before=_number(entry, "before", path, spot),
+                after=_number(entry, "after", path, spot),
+            )
+        )
+    return tuple(measures)
+
+
+def _to_json(response: Response) -> dict[str, object]:
+    """One recorded response, as the plain object the file holds."""
+    return {
+        "car_id": response.car_id,
+        "track_id": response.track_id,
+        "parameter": response.parameter,
+        "before": _round(response.before),
+        "after": _round(response.after),
+        "measured_at": response.measured_at,
+        "measures": [
+            {"name": measure.name, "before": _round(measure.before), "after": _round(measure.after)}
+            for measure in response.measures
+        ],
+        "lap_time_before_s": _round(response.lap_time_before_s),
+        "lap_time_after_s": _round(response.lap_time_after_s),
+        "pace_before": _round(response.pace_before),
+        "pace_after": _round(response.pace_after),
+        "verdict": response.verdict,
+    }
+
+
+def _text(entry: dict, key: str, path: Path, where: str) -> str:
+    """A text field that has to be there."""
+    value = entry.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise AtlasError(f"the atlas at {path}: {where} needs a text '{key}'")
+    return value.strip()
+
+
+def _optional_text(entry: dict, key: str, path: Path, where: str, default: str) -> str:
+    """A text field that may be missing, and has a word to fall back on."""
+    if entry.get(key) is None:
+        return default
+    return _text(entry, key, path, where)
+
+
+def _number(entry: dict, key: str, path: Path, where: str) -> float:
+    """A number that has to be there."""
+    value = entry.get(key)
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise AtlasError(f"the atlas at {path}: {where} needs a number '{key}'")
+    return float(value)
+
+
+def _optional_number(entry: dict, key: str, path: Path, where: str) -> float | None:
+    """A number that may be missing, because the tool did not have one."""
+    if entry.get(key) is None:
+        return None
+    return _number(entry, key, path, where)
+
+
+def _round(value: float | None) -> float | None:
+    """A number at the precision the file stores it at."""
+    if value is None:
+        return None
+    return round(float(value), PRECISION)
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    """Write text to a path without ever leaving a half-written file behind.
+
+    The text goes to a temporary file in the same folder -- so the replace
+    happens on one filesystem, and is therefore atomic -- and then takes
+    the target's place.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(text)
+        os.replace(name, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            Path(name).unlink()
+        raise

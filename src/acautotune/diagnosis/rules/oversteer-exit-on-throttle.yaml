@@ -30,6 +30,11 @@ candidates:
     counter_effect: >
       The rear becomes less compliant over the kerbs and the car is harsher
       in slow transitions.
+    signature:
+      - measure: understeer_ratio
+        direction: rises
+      - measure: front_roll_share
+        direction: falls
 falsifier: >
   If the oversteer on power survives a stiffer rear damper, the rear is not
   rolling -- the cause is elsewhere. Check the differential preload and the

@@ -20,6 +20,9 @@ candidates:
     counter_effect: >
       The car sits higher, so it loses grip over the crest and the centre of
       gravity rises.
+    signature:
+      - measure: bottoming_events
+        direction: falls
   - parameter: SPRING_RATE_LF
     change: stiffer
     amount: 5
@@ -29,6 +32,9 @@ candidates:
     counter_effect: >
       More grip is lost to the bump itself, the ride gets harsher, and the
       car can go from understeer to oversteer at the fast corners.
+    signature:
+      - measure: bottoming_events
+        direction: falls
 falsifier: >
   If the car still bottoms out with the extra travel, the travel is not the
   constraint -- check the anti-roll bar preload and the bump stops, because a

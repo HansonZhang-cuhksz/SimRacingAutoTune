@@ -69,6 +69,23 @@ CHANGE_VERBS = ("softer", "stiffer", "more", "less", "higher", "lower", "any")
 #: The units an amount may be given in.
 AMOUNT_UNITS = ("click", "physical")
 
+#: The ways a measure may move.
+DIRECTIONS = ("falls", "rises")
+
+
+@dataclass(frozen=True)
+class Signature:
+    """What a change is expected to move, and which way.
+
+    The `expected` prose says what should happen. This says what to look
+    at, so that the claim can be checked against a measurement instead of
+    being taken on trust. A change with no signature cannot be verified,
+    and the tool says so rather than pretending.
+    """
+
+    measure: str
+    direction: str
+
 # The stages of the global tuning discipline.
 ORDER_PRESSURES = 1
 ORDER_SPRINGS = 2
@@ -111,6 +128,7 @@ class Candidate:
     expected: str = ""
     counter_effect: str = ""
     amount_unit: str = "click"
+    signature: tuple[Signature, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -261,6 +279,8 @@ def _load_candidate(path: Path, index: int, entry: object) -> Candidate:
     expected = _text(path, entry["expected"], f"{where}.expected")
     counter_effect = _text(path, entry["counter_effect"], f"{where}.counter_effect")
 
+    signature = _load_signature(path, entry.get("signature", []), where)
+
     return Candidate(
         parameter=parameter,
         change=change,
@@ -268,7 +288,23 @@ def _load_candidate(path: Path, index: int, entry: object) -> Candidate:
         expected=expected,
         counter_effect=counter_effect,
         amount_unit=amount_unit,
+        signature=signature,
     )
+
+
+def _load_signature(path: Path, value: object, where: str) -> tuple[Signature, ...]:
+    """The signature of a candidate: what it should move, and which way."""
+    if not isinstance(value, list):
+        raise RuleError(f"{path.name}: field '{where}.signature' must be a list")
+    parsed = []
+    for index, entry in enumerate(value):
+        spot = f"{where}.signature[{index}]"
+        if not isinstance(entry, dict):
+            raise RuleError(f"{path.name}: field '{spot}' must be a mapping")
+        measure = _text(path, entry.get("measure"), f"{spot}.measure")
+        direction = _choice(path, entry.get("direction"), DIRECTIONS, f"{spot}.direction")
+        parsed.append(Signature(measure=measure, direction=direction))
+    return tuple(parsed)
 
 
 def _text(path: Path, value: object, field: str) -> str:

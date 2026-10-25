@@ -20,6 +20,9 @@ candidates:
     counter_effect: >
       Less toe-out costs a little straight-line stability, and the car may
       feel less settled at very high speed.
+    signature:
+      - measure: understeer_ratio
+        direction: falls
   - parameter: DAMP_BUMP_LF
     change: softer
     amount: 1
@@ -39,6 +42,11 @@ candidates:
     counter_effect: >
       The car loses turn-in sharpness and the front can feel slow to load
       up through a fast direction change.
+    signature:
+      - measure: understeer_ratio
+        direction: falls
+      - measure: front_roll_share
+        direction: falls
 falsifier: >
   If the turn-in understeer does not fall after the toe change, the front is
   not scrubbing -- the symptom is the driver entering the corner too late,

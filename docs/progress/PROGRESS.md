@@ -278,3 +278,47 @@ The causes, and the answers:
   the block the driver is meant to follow -- car, track, setup and the
   change, laps, and what to watch, with the values to watch them against.
   It cannot drift from the prescription, because it is built from it.
+
+### The verification loop, built on the pair that was already on disk
+
+The driver asked whether the verification work depended on the next stint
+with the softer front spring. It does not: the two stints on either side
+of the anti-roll bar change are already a complete pair, with one
+parameter changed, a prediction written down in the rule book, and both
+logs on disk. The whole thing was developed against them.
+
+A prediction had to become something measurable first. Every candidate in
+the rule book may now carry a `signature` -- the measures it should move
+and the way -- and 21 of them do, in the rules the tool actually reaches.
+The prose in `expected` is still there for the driver; the signature is
+what the tool checks.
+
+The check is made on the car's behaviour and not on the lap time, because
+the lap time belongs to the driver and moves as that person learns. A
+measure counts as moved when the change is larger than the scatter of
+that measure inside the sessions, so a difference the car could have
+produced on its own is not called a result.
+
+On the anti-roll bar pair it reads:
+
+    ARB_FRONT 4 -> 1 (softer)
+      understeer_ratio:  1.2100 -> 1.1753  (falls, not far enough to say)
+      front_roll_share:  0.5813 -> 0.5484  (falls, as predicted)
+    confirmed: the measures that moved did so as predicted; understeer_ratio
+    did not move far enough to say
+
+The two measures are not equal in worth. The body's roll moment split is a
+geometric fact about the car and repeats to within 0.002 from lap to lap.
+The slip ratio depends on how the car was driven and scatters by 0.1
+between laps in the same session. So the direct effect is the clean
+measurement and the consequence is the noisy one, and the verdict says so
+rather than averaging them.
+
+**The claim made in the previous message was wrong.** The atlas would not
+have caught the anti-roll bar on its own: the change improved the car's
+behaviour, which is what the rule predicted, and the cost was paid in the
+driver's time. What catches it is the atlas together with the pace
+correction -- the qualifying laps got tighter from one stint to the next
+while the peak got slower, which says the driver improved and the car did
+not. The atlas records both halves; the correction is the part that was
+missing from the claim.

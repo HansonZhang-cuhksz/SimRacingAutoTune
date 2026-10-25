@@ -626,6 +626,77 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_verify(args: argparse.Namespace) -> int:
+    """Check a prescription against the session that followed it."""
+    from .diagnosis.rules import default_rules
+    from .diagnosis.verify import verify
+    from .telemetry.balance import measure
+    from .telemetry.features import analyse
+    from .telemetry.ingest import read_log
+
+    paths = _paths(args)
+    spec = read_car(paths.install_root, args.car)
+
+    try:
+        before_log = read_log(Path(args.against))
+        after_log = read_log(Path(args.file))
+    except Exception as error:
+        console.print(f"[red]{error}[/]")
+        return 1
+
+    before = measure(before_log, analyse(before_log))
+    after = measure(after_log, analyse(after_log))
+
+    parameter = spec.parameters.get(args.parameter.upper())
+    if parameter is None:
+        console.print(f"[red]{spec.car_id} does not have {args.parameter}[/]")
+        return 1
+
+    # The change itself says which way it went, and the rule is found by
+    # that: the same adjustment can be changed in opposite directions by
+    # different rules, and they predict different things.
+    before_physical = parameter.to_physical(args.before)
+    after_physical = parameter.to_physical(args.to)
+    verb = "softer" if after_physical < before_physical else "stiffer"
+    if parameter.stores_click_index:
+        verb = "softer" if after_physical < before_physical else "stiffer"
+
+    signature = ()
+    for rule in default_rules():
+        for candidate in rule.candidates:
+            if candidate.parameter == args.parameter.upper() and candidate.change == verb:
+                signature = candidate.signature
+                break
+        if signature:
+            break
+
+    if not signature:
+        console.print(
+            f"[yellow]no rule claims a measurable effect for {args.parameter} "
+            f"{verb}[/], so nothing can be checked"
+        )
+        return 0
+
+    result = verify(before, after, signature)
+    console.print(
+        f"[bold]{args.parameter}[/] {args.before:g} -> {args.to:g} ({verb})"
+    )
+    console.print(
+        f"  before: {Path(args.against).name}   after: {Path(args.file).name}"
+    )
+    for measured in result.measurements:
+        mark = "as predicted" if measured.moved else "the other way"
+        if not measured.significant:
+            mark = "not far enough to say"
+        console.print(
+            f"  {measured.measure}: {measured.before:.4f} -> {measured.after:.4f} "
+            f"({measured.direction}, {mark})"
+        )
+    colour = {"confirmed": "green", "falsified": "red"}.get(result.verdict, "yellow")
+    console.print(f"[{colour}]{result.verdict}[/]: {result.reason}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="acautotune",
@@ -706,6 +777,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--save", action="store_true", help="write the change into a new setup file"
     )
     diagnose_cmd.set_defaults(func=cmd_diagnose)
+
+    verify_cmd = sub.add_parser(
+        "verify", help="check a prescription against the session that followed it"
+    )
+    verify_cmd.add_argument("--file", required=True, help="the log written after")
+    verify_cmd.add_argument("--against", required=True, help="the log written before")
+    verify_cmd.add_argument("--car", required=True, help="the car that was driven")
+    verify_cmd.add_argument("--parameter", required=True, help="the adjustment changed")
+    verify_cmd.add_argument("--before", type=float, required=True, help="the value before")
+    verify_cmd.add_argument("--to", type=float, required=True, help="the value after")
+    verify_cmd.set_defaults(func=cmd_verify)
 
     return parser
 

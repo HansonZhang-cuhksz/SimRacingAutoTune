@@ -19,6 +19,9 @@ candidates:
     counter_effect: >
       Less travel means the car bottoms out more easily on the kerbs, and
       the low-speed balance moves.
+    signature:
+      - measure: bottoming_events
+        direction: falls
   - parameter: SPRING_RATE_LF
     change: softer
     amount: 5
@@ -28,6 +31,9 @@ candidates:
     counter_effect: >
       The car rolls more in the corners, which costs front grip and brings
       back understeer.
+    signature:
+      - measure: bottoming_events
+        direction: falls
 falsifier: >
   If the car still skates over the crest with the lower ride height, the
   height is not the cause -- check the pressure, because an under-inflated

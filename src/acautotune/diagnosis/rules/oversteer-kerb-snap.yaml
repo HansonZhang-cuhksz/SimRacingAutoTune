@@ -28,6 +28,11 @@ candidates:
     counter_effect: >
       The rear rolls more in the corners, which costs rear grip and can
       bring back understeer at the fast corners.
+    signature:
+      - measure: understeer_ratio
+        direction: falls
+      - measure: front_roll_share
+        direction: rises
   - parameter: DAMP_REBOUND_LR
     change: softer
     amount: 1

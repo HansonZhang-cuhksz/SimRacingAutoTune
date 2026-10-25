@@ -67,6 +67,7 @@ class LapBalance:
     braking_front_slip: float | None
     braking_rear_slip: float | None
     power_rear_slip: float | None
+    bottoming_events: int
     corner_samples: int
     clean_samples: int
 
@@ -88,6 +89,7 @@ class BalanceReport:
     front_roll_share: float | None
     braking_front_share: float | None
     power_rear_slip: float | None
+    bottoming_events: int = 0
 
     def attribute(self, name: str) -> tuple[float, ...]:
         """The per-lap values of one measure, for the ones that have it."""
@@ -249,6 +251,7 @@ def measure_lap(
         braking_front_slip=brake_front_slip_mean,
         braking_rear_slip=brake_rear_slip_mean,
         power_rear_slip=power_rear_slip / power_samples if power_samples else None,
+        bottoming_events=lap.bottoming_events,
         corner_samples=corners,
         clean_samples=clean,
     )
@@ -292,4 +295,5 @@ def measure(log: TelemetryLog, session: SessionAnalysis | None = None) -> Balanc
         front_roll_share=mean_of("front_roll_share"),
         braking_front_share=mean_of("braking_front_share"),
         power_rear_slip=mean_of("power_rear_slip"),
+        bottoming_events=sum(lap.bottoming_events for lap in laps),
     )

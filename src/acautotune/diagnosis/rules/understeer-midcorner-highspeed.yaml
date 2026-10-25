@@ -19,6 +19,9 @@ candidates:
     counter_effect: >
       More drag on the straights and a larger minimum speed change under
       braking; on a power-limited car this costs straight-line speed.
+    signature:
+      - measure: understeer_ratio
+        direction: falls
   - parameter: ARB_REAR
     change: softer
     amount: 1
@@ -28,6 +31,11 @@ candidates:
     counter_effect: >
       The rear end becomes more nervous on turn-in, and the car may rotate
       earlier than intended out of the slow corners.
+    signature:
+      - measure: understeer_ratio
+        direction: falls
+      - measure: front_roll_share
+        direction: rises
   - parameter: SPRING_RATE_LR
     change: softer
     amount: 5
@@ -37,6 +45,11 @@ candidates:
     counter_effect: >
       The rear drops further onto the outside tyre in slow corners, which
       costs the car some rotation on turn-in.
+    signature:
+      - measure: understeer_ratio
+        direction: falls
+      - measure: front_roll_share
+        direction: rises
 falsifier: >
   If the fast-corner understeer does not respond to the rear wing, the
   balance is not aerodynamic -- re-check the alignment and the rear
