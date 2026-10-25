@@ -39,12 +39,33 @@ The patch also publishes a simulation control file,
 `AcTools.CSP.NewBehaviour.CustomAI.SimState.v1`, with `pause`,
 `restart_session`, `disable_collisions`, `extra_sleep_ms` and `time_scale`.
 
+On this machine the patch is version 0.2.11, which has both the custom-AI
+interface and the time scale.
+
 Two things have to be true for it. `[CUSTOM_AI] ENABLED=1` in
 `assettocorsa/extension/config/new_behaviour.ini`, which is already set on
 this machine, and the track has to permit it: `surfaces.ini` needs
 `[_EXTRA_PERMISSIONS] ALLOW_CUSTOM_AI_MANIPULATION=1` and extended physics.
 Magione's `surfaces.ini` has neither yet, so the permission is a
 per-track opt-in that has to be added.
+
+## What else the patch brings
+
+The patch also adds about two hundred functions to the game's own Python
+API, and several of them are channels the game does not publish at all:
+the suspension travel and the bump stop displacement, the spring and damper
+forces, the damper travel, the tyre's carcass temperature and the inner,
+middle and outer surface temperatures, the toe, the ride height and the
+static deflection, the aerodynamic roll and downforce and drag, the brake
+pressure and the brake core temperature, the chassis yaw angle, the
+mapping between world coordinates and the spline, and the tyre's own ideal
+pressure.
+
+That is the measurement layer's missing half. The damper histograms and the
+thermal state that the P0 exit gate asks for are exactly what these are,
+and the game's own `acsys.CS` channels do not carry them. The slip angle
+arrives in degrees and the camber in radians, so the two units the
+telemetry could not establish arrive with their units attached.
 
 ## Decision
 
