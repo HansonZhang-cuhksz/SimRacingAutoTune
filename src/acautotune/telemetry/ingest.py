@@ -30,6 +30,9 @@ class TelemetryLog:
     rows: list[list[float | None]]
     meta: dict[str, str] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        self._cache: dict[str, list[float | None]] = {}
+
     @property
     def duration_s(self) -> float:
         """How long the session ran, from the first and last sample."""
@@ -61,7 +64,16 @@ class TelemetryLog:
             return None
 
     def column(self, name: str) -> list[float | None]:
-        """Every value of one channel, in order."""
+        """Every value of one channel, in order.
+
+        The result is cached: a session has tens of thousands of samples and
+        the feature layer asks for the same channel once per lap, so
+        rebuilding the list each time turns a linear pass into a quadratic
+        one.
+        """
+        cached = self._cache.get(name)
+        if cached is not None:
+            return cached
         try:
             index = self.columns.index(name)
         except ValueError:
@@ -70,7 +82,9 @@ class TelemetryLog:
                 + ", ".join(self.columns[:12])
                 + ("..." if len(self.columns) > 12 else "")
             ) from None
-        return [row[index] if index < len(row) else None for row in self.rows]
+        values = [row[index] if index < len(row) else None for row in self.rows]
+        self._cache[name] = values
+        return values
 
     def has(self, name: str) -> bool:
         return name in self.columns
@@ -115,9 +129,20 @@ def read_log(path: Path) -> TelemetryLog:
 
         columns = [name.strip() for name in header]
         rows: list[list[float | None]] = []
-        for record in reader:
+        width = len(columns)
+        for number, record in enumerate(reader, start=2):
             if not record:
                 continue
+            if len(record) != width:
+                # A row that does not match the header means the file is
+                # mislabelled, and every column after the break belongs to
+                # the wrong name. Reading it anyway would produce confident
+                # nonsense, so it is refused instead.
+                raise TelemetryError(
+                    f"{path.name} line {number} has {len(record)} values but the header "
+                    f"names {width}. The file is mislabelled; repair it with "
+                    f"scripts/repair_log_headers.py before reading it."
+                )
             values: list[float | None] = []
             for cell in record:
                 cell = cell.strip()

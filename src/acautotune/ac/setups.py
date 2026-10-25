@@ -182,6 +182,28 @@ def physical_value(spec: CarSpec, setup: SetupValues, key: str) -> float:
     return parameter.to_physical(stored)
 
 
+def describe_change(spec: CarSpec, parameter: SetupParameter, before: float, after: float) -> str:
+    """How a change reads to a driver.
+
+    A click-index parameter is shown on the setup screen as a mark, and that is
+    the number the driver has to set. The physical value behind the mark is
+    useful, but it is the second half of the sentence, not the first: the
+    screen says "ARB Front 4", so the answer to "how many clicks" is
+    "3 marks", and quoting 55 000 N/m would be the wrong unit to say it in.
+    """
+    if parameter.stores_click_index:
+        moved = after - before
+        direction = "softer" if moved < 0 else "stiffer"
+        return (
+            f"{parameter.key}: mark {before:g} -> {after:g} "
+            f"({moved:+g} mark{'' if abs(moved) == 1 else 's'}, {direction}; "
+            f"{parameter.to_physical(before):g} -> {parameter.to_physical(after):g} in the car's own unit)"
+        )
+    moved = after - before
+    direction = "lower" if moved < 0 else "higher"
+    return f"{parameter.key}: {before:g} -> {after:g} ({moved:+g}, {direction})"
+
+
 def diff(spec: CarSpec, left: SetupValues, right: SetupValues) -> dict[str, float]:
     """The physical difference between two setups, per parameter.
 

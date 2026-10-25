@@ -323,6 +323,57 @@ def cmd_telemetry(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_analyse(args: argparse.Namespace) -> int:
+    """Per-lap features of a telemetry log."""
+    from .telemetry.features import analyse
+    from .telemetry.ingest import read_log
+
+    path = Path(args.file)
+    try:
+        log = read_log(path)
+    except Exception as error:
+        console.print(f"[red]{error}[/]")
+        return 1
+
+    session = analyse(log)
+    console.print(
+        f"[bold]{path.name}[/]  {len(log.rows)} samples, {log.duration_s:.0f} s, "
+        f"{log.sample_hz:.0f} Hz, {len(session.laps)} laps"
+    )
+
+    table = Table(
+        "lap", "time", "max lat g", "max brake g", "mean km/h", "bottoming", "dive mm", "squat mm"
+    )
+    for lap in session.laps:
+        dive = (
+            "-" if lap.dive_under_braking_m is None else f"{lap.dive_under_braking_m * 1000:+.1f}"
+        )
+        squat = (
+            "-" if lap.squat_under_braking_m is None else f"{lap.squat_under_braking_m * 1000:+.1f}"
+        )
+        table.add_row(
+            str(lap.number),
+            f"{lap.lap_time_s:.3f}",
+            f"{lap.max_lat_g:.2f}",
+            f"{lap.max_brake_g:.2f}",
+            f"{lap.mean_speed_kmh:.0f}",
+            str(lap.bottoming_events),
+            dive,
+            squat,
+        )
+    console.print(table)
+
+    if session.laps:
+        best = min(session.laps, key=lambda lap: lap.lap_time_s)
+        console.print(
+            f"best {best.lap_time_s:.3f}s (lap {best.number}); "
+            f"pace variation {session.pace_variation * 100:.2f}%"
+        )
+    for note in session.corner_channel_notes:
+        console.print(f"[yellow]note:[/] {note}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="acautotune",
@@ -374,6 +425,10 @@ def build_parser() -> argparse.ArgumentParser:
     telemetry.add_argument("--file", help="one log to read instead of the folder")
     telemetry.add_argument("--dir", help="where the logs are")
     telemetry.set_defaults(func=cmd_telemetry)
+
+    analyse_cmd = sub.add_parser("analyse", help="per-lap features of a telemetry log")
+    analyse_cmd.add_argument("--file", required=True, help="the log to read")
+    analyse_cmd.set_defaults(func=cmd_analyse)
 
     return parser
 

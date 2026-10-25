@@ -158,24 +158,76 @@ def _shape_of(channel, per_wheel):
       ("multi", n)  -- the no-argument call returned a tuple of n
       ("wheel", n)  -- one value per corner, each of n parts
       ("single", 1) -- one value for the car
+
+    For a per-wheel channel the per-wheel call is asked first, and the
+    no-argument call is only a fallback. That order matters: a channel like
+    the tyre temperatures returns a tuple even when no wheel is named, because
+    an unnamed wheel means the front left. Asking the no-argument question
+    first therefore reports one wheel's three temperatures as if they were
+    the car's three values, and the file ends up with a column per reading
+    instead of a column per corner.
     """
-    value = _get_state(channel)
-    if isinstance(value, (tuple, list)):
-        return ("multi", len(value))
     if per_wheel:
         parts = []
+        asked = 0
         for index in range(4):
             try:
                 part = ac.getCarState(0, channel, index)
             except Exception:
-                part = None
+                continue
+            asked += 1
             if isinstance(part, (tuple, list)):
                 parts.append(len(part))
             else:
                 parts.append(1)
-        if parts and all(p == parts[0] for p in parts):
+        if asked == 4 and parts and all(p == parts[0] for p in parts):
             return ("wheel", parts[0])
+
+    value = _get_state(channel)
+    if isinstance(value, (tuple, list)):
+        return ("multi", len(value))
     return ("single", 1)
+
+
+def _corners_differ(channel):
+    """Whether a per-wheel channel really returns a different value per corner.
+
+    The game answers a per-wheel channel with the default corner's value
+    repeated when no wheel is named, and it does that quietly. A log whose
+    "four" columns are four copies of the front left is worse than a log
+    with no such column, because it looks like data.
+
+    So the corners are compared over a handful of samples, and a channel
+    that does not vary is reported as not per-wheel in the session's
+    settings file.
+    """
+    samples = []
+    for _ in range(8):
+        row = []
+        ok = True
+        for index in range(4):
+            try:
+                value = ac.getCarState(0, channel, index)
+            except Exception:
+                ok = False
+                break
+            if isinstance(value, (tuple, list)):
+                value = value[0] if value else None
+            row.append(value)
+        if not ok:
+            continue
+        if None in row:
+            continue
+        samples.append(row)
+        if len(samples) >= 3:
+            break
+    if len(samples) < 2:
+        return False
+    for row in samples:
+        for index in range(1, 4):
+            if abs(float(row[index]) - float(row[0])) > 1e-9:
+                return True
+    return False
 
 
 def _build_columns():
@@ -223,7 +275,8 @@ def _read_values():
                 except Exception:
                     value = None
                 if isinstance(value, (tuple, list)):
-                    row.append("" if not value else "{0:.4f}".format(float(value[0])))
+                    for part in value:
+                        row.append("" if part is None else "{0:.4f}".format(float(part)))
                 elif value is None:
                     row.append("")
                 else:
@@ -267,6 +320,14 @@ def _open_log(config):
         meta.write("min_height_m={0}\n".format(_min_height()))
         meta.write("sample_hz={0}\n".format(config["sample_hz"]))
         meta.write("columns={0}\n".format(len(columns)))
+        # A per-wheel channel whose corners do not differ is really the
+        # default corner repeated. Say so, rather than let it be read as
+        # four corners of data.
+        for label, channel, per_wheel in _state["channels"]:
+            if per_wheel != "wheel":
+                continue
+            if not _corners_differ(channel):
+                meta.write("not_per_wheel={0}\n".format(label))
         meta.close()
     except OSError:
         pass
