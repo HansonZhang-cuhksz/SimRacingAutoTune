@@ -19,9 +19,9 @@ from rich.table import Table
 
 from .ac.cars import classify_cars, list_cars_with_physics, read_car
 from .ac.setups import (
+    describe_change,
     list_setups,
     nudge,
-    physical_value,
     read_setup,
     write_setup,
 )
@@ -181,12 +181,9 @@ def cmd_nudge(args: argparse.Namespace) -> int:
         return 1
 
     parameter = spec.parameter(args.key)
-    before = physical_value(spec, setup, args.key)
-    after = physical_value(spec, changed, args.key)
-    console.print(
-        f"{args.key}: {before:g} -> {after:g} "
-        f"({'click index' if parameter.stores_click_index else 'physical value'})"
-    )
+    before = setup.get(parameter.key)
+    after = changed.get(parameter.key)
+    console.print(describe_change(spec, parameter, before, after))
 
     if not args.save:
         console.print("[dim]dry run; pass --save to write a new setup file[/]")
