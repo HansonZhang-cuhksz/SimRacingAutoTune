@@ -322,3 +322,28 @@ correction -- the qualifying laps got tighter from one stint to the next
 while the peak got slower, which says the driver improved and the car did
 not. The atlas records both halves; the correction is the part that was
 missing from the claim.
+
+### What the change was worth, and the memory that keeps it
+
+The verification now says what a change was worth as well as whether it
+worked, because the lap time and the pace are read together rather than
+apart. A peak that got slower while the laps got tighter is either a car
+that got slower or a driver who got more careful, and the tool says both
+of the possibilities instead of choosing one.
+
+    ARB_FRONT 4 -> 1 (softer)
+      understeer_ratio:  1.2100 -> 1.1753  (falls, not far enough to say)
+      front_roll_share:  0.5813 -> 0.5484  (falls, as predicted)
+    confirmed: the measures that moved did so as predicted; understeer_ratio
+    did not move far enough to say
+      worth: the best lap went +0.641 s and the spread of the laps changed
+      +3.08 %
+      the peak got slower while the laps got tighter: either the car got
+      slower or the driver got more careful. A reference driver would tell
+      the two apart
+
+Every response is written to the atlas, per car and track, with the
+measures, the lap times, the pace and the verdict. The store is append-only
+and written atomically, because a falsified response is still evidence:
+it is the record of a hypothesis that did not survive contact with the
+track, and the next prescription has to be able to see it.

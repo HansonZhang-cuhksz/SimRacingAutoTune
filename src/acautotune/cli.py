@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from rich.console import Console
@@ -646,6 +647,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
     before = measure(before_log, analyse(before_log))
     after = measure(after_log, analyse(after_log))
+    before_session = analyse(before_log)
+    after_session = analyse(after_log)
 
     parameter = spec.parameters.get(args.parameter.upper())
     if parameter is None:
@@ -694,6 +697,58 @@ def cmd_verify(args: argparse.Namespace) -> int:
         )
     colour = {"confirmed": "green", "falsified": "red"}.get(result.verdict, "yellow")
     console.print(f"[{colour}]{result.verdict}[/]: {result.reason}")
+
+    # What the car did is kept, because the next prescription has to be able
+    # to see it: the same change on the same car has to be judged against
+    # what the last time round it actually did.
+    from .diagnosis.atlas import Atlas, Measure, Response
+
+    atlas_path = (
+        Path(__file__).resolve().parents[2]
+        / "var"
+        / "atlas"
+        / f"{args.car}__{args.at or 'unknown'}.json"
+    )
+    atlas = Atlas.load(atlas_path)
+    atlas.record(
+        Response(
+            car_id=args.car,
+            track_id=args.at or "unknown",
+            parameter=args.parameter.upper(),
+            before=args.before,
+            after=args.to,
+            measured_at=datetime.now().isoformat(timespec="seconds"),
+            measures=tuple(
+                Measure(name=item.measure, before=item.before, after=item.after)
+                for item in result.measurements
+            ),
+            lap_time_before_s=before_session.best_lap_s,
+            lap_time_after_s=after_session.best_lap_s,
+            pace_before=before.pace_variation,
+            pace_after=after.pace_variation,
+            verdict=result.verdict,
+        )
+    )
+    console.print(f"[dim]recorded in {atlas_path}[/]")
+
+    # What the change was worth. The lap time belongs to the driver and the
+    # pace belongs to the driver too, so the two are read together: a peak
+    # that got slower while the laps got tighter is either a car that got
+    # slower or a driver that got more careful, and a reference driver is
+    # what would tell the two apart.
+    if before_session.best_lap_s is not None and after_session.best_lap_s is not None:
+        slower = after_session.best_lap_s - before_session.best_lap_s
+        tighter = before.pace_variation - after.pace_variation
+        console.print(
+            f"  worth: the best lap went {slower:+.3f} s and the spread of the laps "
+            f"changed {tighter * 100:+.2f} %"
+        )
+        if slower > 0.05 and tighter > 0:
+            console.print(
+                "  [yellow]the peak got slower while the laps got tighter: either the "
+                "car got slower or the driver got more careful. A reference driver "
+                "would tell the two apart[/]"
+            )
     return 0
 
 
@@ -787,6 +842,9 @@ def build_parser() -> argparse.ArgumentParser:
     verify_cmd.add_argument("--parameter", required=True, help="the adjustment changed")
     verify_cmd.add_argument("--before", type=float, required=True, help="the value before")
     verify_cmd.add_argument("--to", type=float, required=True, help="the value after")
+    verify_cmd.add_argument(
+        "--at", help="the track it was driven on, recorded with the response"
+    )
     verify_cmd.set_defaults(func=cmd_verify)
 
     return parser
