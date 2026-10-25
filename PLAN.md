@@ -121,22 +121,54 @@ Exit gate: a full session recorded live matches the file-based path within toler
 
 ## Current status
 
+Measured against the goal, not against the activity. The program reads the
+game's files, logs and measures a session, and holds a mechanic's rule book.
+It cannot yet turn a log into a change, or a change into a verified result.
+
 | Phase | State | Note |
 |---|---|---|
-| P0 | **nearly done** | Path discovery, the packed-archive reader, the INI reader, the car model, the setup reader/writer, the track model, the lap-time readers, the telemetry ingest and the in-game bridge are landed and tested against the real installation. What remains is the response-feature extractor, which needs a real telemetry log to calibrate. |
-| P1 | **in progress** | The causal knowledge base: typed rules with the ordering discipline and per-car filtering, being built now. |
-| P1 | not started | Rule schema drafted in `docs/MECHANIC_ASSISTANT_DESIGN.md`. |
-| P2 | not started | |
-| P3 | not started | |
+| P0 | **partly done** | The data layer is landed and tested against the real installation: path discovery, the packed-archive reader, the INI reader, the car model, the setup reader/writer, the track model, the lap-time readers, the telemetry ingest and the in-game bridge. Of the response features, the lap accounting, the g figures, the dive and squat, the bottoming, the contacts and the kerb strikes are done. The episode counts the exit gate asks for -- understeer, oversteer and lockup episodes, the thermal state, the damper histograms -- are not, and the exit gate is not met. |
+| P1 | **partly done** | The rule schema, 24 seed rules with mechanisms, expected signatures, counter-effects and falsifiers, the strict loader and the ordering gate are landed. The per-car applicability the exit gate asks for is not: no rule is filtered to what the car has, and no candidate is resolved to a signed change in that car's own units. |
+| P2 | not started | The conversation layer. |
+| P3 | not started | The verification loop. |
 | P4 | not started | |
-| P5 | not started | |
+| P5 | not started | The lap-time surrogate and the search. |
 | P6 | not started | |
+
+### The loop, and where it is broken
+
+The goal is one loop: **diagnose → prescribe one change → drive → verify the
+prediction → remember the response.** Where it stands:
+
+| Step | State |
+|---|---|
+| Measure the session | **done** -- the game's own lap counter decides which laps count, the g figures are sustained peaks, the contacts, the kerb strikes and the wheel lifts are counted, and the pace variation is measured. |
+| Diagnose from the measurement | **missing** -- nothing in the program decides that a car understeers. The rules are keyed on a symptom class that a human states in words. This is the largest single gap. |
+| Prescribe a change | **missing** -- a rule names a parameter and a coarse verb, and the verb's direction depends on the parameter and the car. Nothing resolves it into a signed click, and for several parameters the unit is still unresolved (`ADR-0005`). |
+| Write the change | **done** -- one parameter moves by one click, in the driver's own units, refused if it falls outside the range the car declares. |
+| Predict a signature | **missing** -- the rules' `expected` text is prose. Nothing measures it. |
+| Verify against the measurement | **missing** -- and this is what makes the program unable to learn, and unable to optimise. |
+| Remember the response | **missing** -- nothing is stored per car. |
+
+Two stints were compared by hand in October 2026: read the log, measure the
+roll moment, conclude that the front anti-roll bar had gone from mark 4 to
+mark 1, and say what it cost. That is the loop above, run by hand. Making the
+program do it is the work that is left.
+
+### An order that was changed
+
+The conversation layer was to come before the verification loop. It no longer
+does. The deliverable is a program that finds a setup, and a conversation is
+an interface to a program, not the program. A chat that advises a change it
+cannot check is the spreadsheet failure the goal rules out. The loop comes
+first; the conversation is bolted onto it afterwards.
 
 ## Known open questions
 
 | # | Question | Blocks | Resolution path |
 |---|---|---|---|
-| Q1 | Can an Assetto Corsa session be started and laps restarted unattended? | Full automation of the evaluation loop | No source found. Until answered, every measurement path assumes a human starts the session and drives the reference corners. |
+| Q1 | Can an Assetto Corsa session be started and laps restarted unattended? | Full automation of the evaluation loop, and the optimizer | No source found. Until answered, every measurement path assumes a human starts the session and drives the reference corners. |
 | Q2 | Does the local AC install ship a telemetry app whose export format we can rely on, or must we define our own? | P0 ingest | **Answered 2026-10-25.** It ships neither a telemetry logger nor a shared-memory reader -- only the tutorial apps `Chat`, `gMeter` and `CarStatus`. The game's own Python API (`acsys.CS`, 73 channels) is the route for physics data, and we write the in-game app. Lap-level data is already on disk in `Progress/Sessions/` and `personalbest.ini`. |
-| Q3 | Which car and track should be the reference case for calibrating the surrogate? | P5 | A stock GT3 at a track with known corner names. Needs the user only to confirm a car they will drive. |
+| Q3 | Which car and track should be the reference case for calibrating the surrogate? | P5 | **Answered in practice 2026-10-25.** The driver is using a BMW Z4 GT3 at Magione on Slick Soft at 16 psi cold, and two paired stints on it are already on disk. A stock GT3 at a track with known corner names. |
 | Q4 | Is `data.acd` present for the cars on this install, and is the unpacking key reproducible? | P0 car model | **Answered 2026-10-25.** 98 of the 182 car folders carry a `data.acd`; all 98 decode with a key derived from the car's folder name. The other 84 are DLC/UI stubs with no physics and are reported as stubs rather than failures. |
+| Q5 | What unit does the game store a setup value in when it differs from the unit the car declares? | Every prescription that touches alignment or the dampers | **Open.** The camber, the engine limiter and the fast dampers are outside the ranges the Z4 GT3 declares, and the camber is shown to be tenths of a degree by three independent sources (`ADR-0005`). The rule has to be derived from the car's own files; a list of parameter names written for one car is not allowed. |
