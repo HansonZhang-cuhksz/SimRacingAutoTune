@@ -191,7 +191,7 @@ def test_more_on_a_negative_range_moves_toward_the_minimum(z4, saved) -> None:
 
 
 def test_less_on_a_positive_range_moves_toward_the_minimum(z4, saved) -> None:
-    resolution = resolve(z4, saved, _candidate("PRESSURE_LR", "less", 0.5))
+    resolution = resolve(z4, saved, _candidate("WING_2", "less", 0.5))
 
     assert resolution.made
     assert resolution.change.after_stored < resolution.change.before_stored
@@ -199,10 +199,18 @@ def test_less_on_a_positive_range_moves_toward_the_minimum(z4, saved) -> None:
 
 def test_an_amount_smaller_than_a_step_still_moves_one_step(z4, saved) -> None:
     """The game's own slider moves in whole steps."""
-    resolution = resolve(z4, saved, _candidate("PRESSURE_LR", "less", 0.5))
+    resolution = resolve(z4, saved, _candidate("WING_2", "less", 0.5))
 
     assert resolution.made
     assert resolution.change.before_stored - resolution.change.after_stored == 1
+
+
+def test_a_pressure_below_the_cars_own_cold_pressure_is_refused(z4, saved) -> None:
+    """The car declares the cold pressure it is set up with."""
+    resolution = resolve(z4, saved, _candidate("PRESSURE_LR", "less", 0.5))
+
+    assert not resolution.made
+    assert "cold" in resolution.reason
 
 
 def test_a_parameter_the_car_does_not_have_is_refused(z4, saved) -> None:
@@ -226,11 +234,11 @@ def test_the_plan_takes_the_first_candidate_it_can_make(z4, saved) -> None:
         saved,
         (
             _candidate("TRACTION_CONTROL", "more", 1.0),
-            _candidate("PRESSURE_LR", "less", 0.5),
+            _candidate("WING_2", "more", 1.0),
         ),
     )
 
     assert change is not None
-    assert change.parameter == "PRESSURE_LR"
+    assert change.parameter == "WING_2"
     assert len(resolutions) == 2
     assert resolutions[0].made is False

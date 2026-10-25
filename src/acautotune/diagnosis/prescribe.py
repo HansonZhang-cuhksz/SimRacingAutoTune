@@ -113,6 +113,24 @@ def _snap_clicks(parameter: SetupParameter, current: float, steps: float) -> flo
     return float(index)
 
 
+def _pressure_floor(spec: CarSpec, key: str) -> float | None:
+    """The cold pressure the car is set up with, for that axle.
+
+    The car declares it in its own tyres file, as the pressure the tyre is
+    meant to run at when it is cold. A setting below that is off the car's
+    own recommendation, and the tool does not write one.
+    """
+    if not key.startswith("PRESSURE") or not spec.compounds:
+        return None
+    compound = spec.compounds[0]
+    axle = key[-1].upper()
+    if axle == "F":
+        return compound.static_pressure_front
+    if axle == "R":
+        return compound.static_pressure_rear
+    return None
+
+
 def resolve(
     spec: CarSpec, setup: SetupValues, candidate: Candidate
 ) -> Resolution:
@@ -172,6 +190,16 @@ def resolve(
         return Resolution(
             candidate=candidate,
             reason=f"{parameter.key} is already at the value this rule asks for",
+        )
+
+    floor = _pressure_floor(spec, parameter.key)
+    if floor is not None and after < floor:
+        return Resolution(
+            candidate=candidate,
+            reason=(
+                f"{parameter.key} would fall to {after:g} psi, below the "
+                f"{floor:g} psi the car is set up with when cold"
+            ),
         )
 
     return Resolution(

@@ -511,7 +511,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
         console.print(f"  [yellow]{diagnosis.reason}[/]")
 
     book = Playbook(default_rules())
-    proposals: list[tuple[int, int, object, object]] = []
+    proposals: list[tuple[int, float, int, object, object]] = []
     for symptom in diagnosis.symptoms:
         prescription = book.prescribe(
             Complaint(
@@ -532,18 +532,25 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
                 console.print(f"    - {requirement}")
         for candidate in prescription.candidates:
             proposals.append(
-                (book.order_key(candidate.parameter), prescription.order, prescription, candidate)
+                (
+                    book.order_key(candidate.parameter),
+                    -symptom.confidence,
+                    prescription.order,
+                    prescription,
+                    candidate,
+                )
             )
 
     # The discipline in requirement R4 is a gate on the parameters, not a
     # preference, and it applies across every symptom that was found: the
-    # first change is the earliest one in the order of the parameters.
-    proposals.sort(key=lambda item: (item[0], item[1]))
+    # first change is the earliest one in the order of the parameters. Within
+    # a stage, the stronger finding goes first.
+    proposals.sort(key=lambda item: (item[0], item[1], item[2]))
 
     change = None
     chosen = None
     resolutions = []
-    for _stage, _order, prescription, candidate in proposals:
+    for _stage, _confidence, _order, prescription, candidate in proposals:
         resolution = resolve(spec, setup, candidate)
         resolutions.append((resolution, prescription))
         if resolution.made:

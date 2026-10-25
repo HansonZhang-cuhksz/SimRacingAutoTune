@@ -111,11 +111,19 @@ class SetupParameter:
 
 @dataclass(frozen=True)
 class Compound:
-    """One tyre compound the car offers."""
+    """One tyre compound the car offers.
+
+    `static_pressure` is the cold pressure the car is set up with, and
+    `ideal_pressure` is the pressure it wants once the tyre is hot. A cold
+    setting below the static pressure is off the car's own recommendation,
+    so the tool refuses to write one.
+    """
 
     name: str
     ideal_pressure_front: float | None
     ideal_pressure_rear: float | None
+    static_pressure_front: float | None = None
+    static_pressure_rear: float | None = None
 
 
 @dataclass(frozen=True)
@@ -270,6 +278,8 @@ def _compounds_from_tyres_ini(text: str) -> tuple[Compound, ...]:
                 name=(front or rear).get("NAME", f"compound {index}") or f"compound {index}",
                 ideal_pressure_front=front.get_float("PRESSURE_IDEAL") if front else None,
                 ideal_pressure_rear=rear.get_float("PRESSURE_IDEAL") if rear else None,
+                static_pressure_front=front.get_float("PRESSURE_STATIC") if front else None,
+                static_pressure_rear=rear.get_float("PRESSURE_STATIC") if rear else None,
             )
         )
         index += 1

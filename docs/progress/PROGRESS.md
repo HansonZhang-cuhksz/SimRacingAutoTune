@@ -221,3 +221,32 @@ A kerb strike also throws the wheel loads around far more than any adjustment do
 - The rules' `expected` text is still prose. Nothing measures it, so a prescription cannot yet be confirmed or falsified, and the program cannot learn from what a change did. That is the next piece.
 - The setup in force is still not recorded with the log, so a prescription is made from whatever setup is on disk.
 - The alignment parameters are still not writable, because the unit the game stores them in is not settled (`ADR-0005`).
+
+### The prescription, corrected twice
+
+Two guards went in after the first version of the engine had been run on
+the real logs, and both changed the answer.
+
+**A pressure below the car's own cold pressure is refused.** The car
+declares in its tyres file the pressure it is set up with when the tyre is
+cold -- 16 psi for the Z4 GT3 -- and a rule that asks for a softer tyre
+must not take it below that. The understeer rule's first candidate was
+`PRESSURE_LR` less, and it was refused on exactly that ground.
+
+**Within a stage of the tuning order, the stronger finding goes first.**
+The ride height and the spring rate are both in the springs-and-ride-height
+stage, so the order between them is decided by how strongly each finding
+is held: the understeer is agreed by 18 of 21 laps and the ride is two
+events in 21.
+
+With both in place the prescription for the second stint is the front
+spring softer by one step, 170 to 160 N/mm, which is the rule's own
+mechanism -- more front mechanical grip across the whole speed range -- with
+the cost stated: the car rolls more in the corners, which costs front grip
+and brings back understeer at the fast corners.
+
+**The anti-roll bar question is now closed by measurement.** The softer
+front bar took the front axle's slip against the rear's from 1.199 down to
+1.140 and moved the front's share of the body's roll moment from 0.581 to
+0.548, which is what the rule says it does. The 0.64 s it cost at the peak
+is the rule's own stated cost: the car becomes more nervous on turn-in.
