@@ -175,8 +175,8 @@ def cmd_setups(args: argparse.Namespace) -> int:
                 f"{parameter.minimum:g}..{parameter.maximum:g} step {parameter.step:g}"
             )
         console.print(
-            "[dim]a value the car declares nowhere is a setup the game may not "
-            "accept; see docs/decisions/ADR-0005-camber-units.md[/]"
+            "[dim]the stored number is the one the game reads; the declared range "
+            "does not always describe it. See docs/decisions/ADR-0005-stored-units.md[/]"
         )
     return 0
 
