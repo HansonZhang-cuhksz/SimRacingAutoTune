@@ -130,19 +130,30 @@ def read_log(path: Path) -> TelemetryLog:
         columns = [name.strip() for name in header]
         rows: list[list[float | None]] = []
         width = len(columns)
+        short_line = 0
+        short_width = 0
         for number, record in enumerate(reader, start=2):
             if not record:
-                continue
-            if len(record) != width:
-                # A row that does not match the header means the file is
-                # mislabelled, and every column after the break belongs to
-                # the wrong name. Reading it anyway would produce confident
-                # nonsense, so it is refused instead.
+                # A blank line ends the file. The writer does not produce
+                # one in the middle of a log.
+                break
+            if short_line:
+                # A row that does not match the header, with more rows after
+                # it, means the file is mislabelled: the header and the
+                # writer disagreed, and every column after the break names
+                # the wrong thing. Reading it anyway would produce
+                # confident nonsense, so it is refused.
                 raise TelemetryError(
-                    f"{path.name} line {number} has {len(record)} values but the header "
-                    f"names {width}. The file is mislabelled; repair it with "
+                    f"{path.name} line {short_line} has {short_width} values but the "
+                    f"header names {width}. The file is mislabelled; repair it with "
                     f"scripts/repair_log_headers.py before reading it."
                 )
+            if len(record) != width:
+                # The one row that may be short is the last one: a log that
+                # is still being written can be caught part way through a
+                # line. It is dropped when the file ends.
+                short_line, short_width = number, len(record)
+                continue
             values: list[float | None] = []
             for cell in record:
                 cell = cell.strip()

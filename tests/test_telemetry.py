@@ -72,6 +72,29 @@ def test_a_missing_file_is_an_error(tmp_path: Path) -> None:
         read_log(tmp_path / "nope.csv")
 
 
+def test_a_mislabelled_file_is_refused(tmp_path: Path) -> None:
+    """A row that does not match the header means the file cannot be read."""
+    path = tmp_path / "ac-broken.csv"
+    path.write_text(
+        "time_s,speed_kmh,gas\n0.000,100.0,0.5\n0.020,101.0\n0.040,102.0,0.5\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(TelemetryError, match="mislabelled"):
+        read_log(path)
+
+
+def test_the_last_line_of_a_log_still_being_written_is_dropped(tmp_path: Path) -> None:
+    """A log that is growing can be caught part way through a line."""
+    path = tmp_path / "ac-live.csv"
+    path.write_text(
+        "time_s,speed_kmh,gas\n0.000,100.0,0.5\n0.020,101.0,0.5\n0.040,102.0",
+        encoding="utf-8",
+    )
+    log = read_log(path)
+    assert len(log.rows) == 2
+    assert log.column("speed_kmh") == [100.0, 101.0]
+
+
 def test_lists_the_logs_in_a_folder(tmp_path: Path) -> None:
     _write_log(tmp_path)
     (tmp_path / "ac-20260102-120000.csv").write_text("time_s\n0.0\n", encoding="utf-8")

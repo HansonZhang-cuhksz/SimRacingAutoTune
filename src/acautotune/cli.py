@@ -150,18 +150,34 @@ def cmd_setups(args: argparse.Namespace) -> int:
     spec = read_car(paths.install_root, args.car)
     console.print(f"[bold]{path.name}[/]  ({len(setup.values)} adjustments)")
     table = Table("parameter", "stored", "physical", "unit")
+    problems: list[tuple[str, float, object]] = []
     for key in sorted(setup.values):
         parameter = spec.parameters.get(key)
         if parameter is None:
             table.add_row(key, f"{setup.values[key]:g}", "-", "not declared")
             continue
+        stored = setup.values[key]
         table.add_row(
             key,
-            f"{setup.values[key]:g}",
-            f"{parameter.to_physical(setup.values[key]):g}",
+            f"{stored:g}",
+            f"{parameter.to_physical(stored):g}",
             "index" if parameter.stores_click_index else "value",
         )
+        if not parameter.is_legal(stored):
+            problems.append((key, stored, parameter))
     console.print(table)
+
+    if problems:
+        console.print("[yellow]these values are outside the range the car declares:[/]")
+        for key, stored, parameter in problems:
+            console.print(
+                f"  {key} = {stored:g}, declared "
+                f"{parameter.minimum:g}..{parameter.maximum:g} step {parameter.step:g}"
+            )
+        console.print(
+            "[dim]a value the car declares nowhere is a setup the game may not "
+            "accept; see docs/decisions/ADR-0005-camber-units.md[/]"
+        )
     return 0
 
 

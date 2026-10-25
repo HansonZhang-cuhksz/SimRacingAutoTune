@@ -37,10 +37,16 @@ def saved(z4):
 
 
 def test_reads_the_adjustments_of_a_real_setup(saved) -> None:
-    assert saved.get("PRESSURE_LF") == 16
-    assert saved.get("ARB_FRONT") == 4
-    assert saved.get("SPRING_RATE_LF") == 170
+    """The values are the driver's, so the shape is checked, not the numbers.
+
+    The driver changes the setup between sessions -- that is what the tool
+    is for -- so a test that asserts a particular mark breaks the moment
+    the tool is used for what it is for.
+    """
     assert saved.model == "bmw_z4_gt3"
+    assert saved.get("PRESSURE_LF") is not None
+    assert saved.get("ARB_FRONT") is not None
+    assert saved.get("SPRING_RATE_LF") is not None
 
 
 def test_keeps_metadata_separate_from_adjustments(saved) -> None:
@@ -78,14 +84,20 @@ def test_a_value_outside_the_declared_range_is_refused(z4, saved) -> None:
 
 
 def test_one_click_moves_a_click_index_parameter_by_one_click(z4, saved) -> None:
+    parameter = z4.parameter("ARB_FRONT")
+    current = saved.get("ARB_FRONT")
     changed = nudge(z4, saved, "ARB_FRONT", 1)
-    assert changed.get("ARB_FRONT") == 5
-    assert physical_value(z4, changed, "ARB_FRONT") == pytest.approx(64000)
+    assert changed.get("ARB_FRONT") == current + 1
+    assert physical_value(z4, changed, "ARB_FRONT") == pytest.approx(
+        parameter.minimum + (current + 1) * parameter.step
+    )
 
 
 def test_one_click_moves_a_physical_parameter_by_one_step(z4, saved) -> None:
+    parameter = z4.parameter("PRESSURE_LF")
+    current = saved.get("PRESSURE_LF")
     changed = nudge(z4, saved, "PRESSURE_LF", 1)
-    assert changed.get("PRESSURE_LF") == 17
+    assert changed.get("PRESSURE_LF") == pytest.approx(current + parameter.step)
 
 
 def test_a_parameter_the_car_does_not_declare_cannot_be_changed(z4, saved) -> None:
