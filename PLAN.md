@@ -78,6 +78,7 @@ Exit gate: on a scripted complaint set, the first prescribed change matches an e
 **Goal:** a prescription becomes a tested hypothesis.
 
 Work:
+- **The reference driver** (`ADR-0006`): the Custom Shaders Patch's custom-AI interface, which lets an external program drive the car and read its state, following the AI racing line the tool already reads. It is what makes the loop runnable without a person at the wheel.
 - Write the single change into a new setup file in the user's setups folder, named for its intent.
 - Reference-corner selection per complaint.
 - Compare the predicted signature against what the car did; confirm or falsify and re-diagnose.
@@ -130,7 +131,7 @@ It cannot yet turn a log into a change, or a change into a verified result.
 | P0 | **partly done** | The data layer is landed and tested against the real installation: path discovery, the packed-archive reader, the INI reader, the car model, the setup reader/writer, the track model, the lap-time readers, the telemetry ingest and the in-game bridge. The response features cover the lap accounting, the g figures, the dive and squat, the bottoming, the contacts, the kerb strikes, the wheel lifts, and the steady-state balance. The exit gate's thermal state and damper histograms are not built, and the gate is not met. |
 | P1 | **partly done** | The rule schema, 24 seed rules with mechanisms, expected signatures, counter-effects and falsifiers, the strict loader and the ordering gate are landed. The rules now name the adjustments the cars themselves declare, after an audit found that 20 of the 51 candidates named something no car has. The per-car filtering and the resolution of a candidate into a signed change are landed. The exit gate asks for 25 complaints, there are 24, and the plans are not yet checked against a mechanic. |
 | P2 | not started | The conversation layer. |
-| P3 | not started | The verification loop. |
+| P3 | **partly done** | The prediction a rule makes can now be written down as a signature, the measures it names are checked against a second session, and every response is kept in an atlas per car and track. The reference driver, which is what makes the loop runnable without a person at the wheel, is not built. |
 | P4 | not started | |
 | P5 | not started | The lap-time surrogate and the search. |
 | P6 | not started | |
@@ -171,8 +172,8 @@ first; the conversation is bolted onto it afterwards.
 
 | # | Question | Blocks | Resolution path |
 |---|---|---|---|
-| Q1 | Can an Assetto Corsa session be started and laps restarted unattended? | Full automation of the evaluation loop, and the optimizer | No source found. Until answered, every measurement path assumes a human starts the session and drives the reference corners. |
+| Q1 | Can an Assetto Corsa session be started and laps restarted unattended? | Full automation of the evaluation loop, and the optimizer | **Answered 2026-10-25** (`ADR-0006`). The Custom Shaders Patch, already installed here with `[CUSTOM_AI] ENABLED=1`, lets an external program drive a car and read its state, and publishes `restart_session`, `pause` and `time_scale` for the session itself. The tool writes the controls and follows the AI racing line it already reads. The one thing left is a per-track permission in the game's own `surfaces.ini`, which the tool cannot grant itself. |
 | Q2 | Does the local AC install ship a telemetry app whose export format we can rely on, or must we define our own? | P0 ingest | **Answered 2026-10-25.** It ships neither a telemetry logger nor a shared-memory reader -- only the tutorial apps `Chat`, `gMeter` and `CarStatus`. The game's own Python API (`acsys.CS`, 73 channels) is the route for physics data, and we write the in-game app. Lap-level data is already on disk in `Progress/Sessions/` and `personalbest.ini`. |
 | Q3 | Which car and track should be the reference case for calibrating the surrogate? | P5 | **Answered in practice 2026-10-25.** The driver is using a BMW Z4 GT3 at Magione on Slick Soft at 16 psi cold, and two paired stints on it are already on disk. A stock GT3 at a track with known corner names. |
 | Q4 | Is `data.acd` present for the cars on this install, and is the unpacking key reproducible? | P0 car model | **Answered 2026-10-25.** 98 of the 182 car folders carry a `data.acd`; all 98 decode with a key derived from the car's folder name. The other 84 are DLC/UI stubs with no physics and are reported as stubs rather than failures. |
-| Q5 | What unit does the game store a setup value in when it differs from the unit the car declares? | Every prescription that touches alignment or the dampers | **Open.** The camber, the engine limiter and the fast dampers are outside the ranges the Z4 GT3 declares, and the camber is shown to be tenths of a degree by three independent sources (`ADR-0005`). The rule has to be derived from the car's own files; a list of parameter names written for one car is not allowed. |
+| Q5 | What unit does the game store a setup value in when it differs from the unit the car declares? | Every prescription that touches alignment or the dampers | **Open.** The camber, the engine limiter and the fast dampers are outside the ranges the Z4 GT3 declares, and the camber is shown to be tenths of a degree by three independent sources (`ADR-0005`). The rule has to be derived from the car's own files; a list of parameter names written for one car is not allowed. The reference driver's state file carries the camber in radians (`ADR-0006`), which settles it by measurement rather than by inference. |

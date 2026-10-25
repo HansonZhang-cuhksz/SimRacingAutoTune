@@ -347,3 +347,38 @@ measures, the lap times, the pace and the verdict. The store is append-only
 and written atomically, because a falsified response is still evidence:
 it is the record of a hypothesis that did not survive contact with the
 track, and the next prescription has to be able to see it.
+
+### The reference driver, found on the machine that was already there
+
+The plan's question Q1 -- can a session be started and laps restarted
+unattended -- was answered by looking in the installation rather than by
+guessing. The Custom Shaders Patch is installed here, and its
+`new_behaviour.ini` already carries `[CUSTOM_AI] ENABLED=1`.
+
+The patch lets an external program drive a car: the program creates
+`AcTools.CSP.NewBehaviour.CustomAI.CarControls0.v0` and fills in the
+throttle, the brake, the steering and the gear requests, and the patch
+swaps that car's controller for one fed from the file. It publishes the
+car's state in `AcTools.CSP.NewBehaviour.CustomAI.Car0.v0` -- the
+velocity, the accelerations, the position, the gear, the lap time, the
+best lap time, the position on the AI spline, and per wheel the contact
+point, the contact normal, the load, the pressure, the core temperature,
+the camber in radians and the slip angle in degrees. It also publishes
+`SimState.v1`, which carries `pause`, `restart_session`,
+`disable_collisions` and `time_scale`.
+
+So the reference driver is the tool itself, following the AI racing line
+it already reads from `ai/fast_lane.ai`, and the experiments stop costing
+the driver half an hour each. The patch's state also settles two things
+the telemetry could not: the camber comes with a unit, and so does the slip
+angle.
+
+What is left is one line in the game's own files, per track: Magione's
+`surfaces.ini` needs `[_EXTRA_PERMISSIONS] ALLOW_CUSTOM_AI_MANIPULATION=1`
+and extended physics. The tool is not allowed to write there, so it is the
+one thing on the list that the user has to do.
+
+The game's own AI is not the reference driver. It is a traffic driver: the
+`AI_FLOOD` extension puts AI cars on the spline around the player in Track
+Day, and the `AI=auto` switch that lets the AI take a slot over belongs to
+the dedicated server. Neither drives the player's car in a local session.
