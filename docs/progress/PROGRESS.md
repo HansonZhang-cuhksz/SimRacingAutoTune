@@ -197,3 +197,27 @@ A kerb strike also throws the wheel loads around far more than any adjustment do
 
 - Q3: the reference case for calibrating the surrogate. The recommendation stands: BMW Z4 GT3 at Magione, Slick Soft, 16 psi cold.
 - The setup in force is still not recorded with the log, and the anti-roll bar measurement is the only way the log can say which one it was.
+
+---
+
+## 2026-10-25 — The program diagnoses and prescribes
+
+### Landed
+
+- **The car-versus-driver gate, in code** (`diagnosis/classify.py`). The test is what happens to a symptom when the pace goes up: a car that pushes pushes harder the more it is pushed, so its symptom is strongest on the quick laps, and a symptom that is strongest on the slow laps belongs to the driving. Both halves use the median, because a lap that went wrong is worth a lot to the mean and nothing to the median. Below four laps, or with no pace variation, the answer is "cannot tell".
+- **The steady-state measurement** (`telemetry/balance.py`): the front axle's slip against the rear axle's, the body's roll moment split between the axles, the braking load split, and the rear's slip on the power. Ratios and differences only, because the game's slip channel has no unit this tool knows.
+- **The resolver** (`diagnosis/prescribe.py`): a rule's candidate becomes one signed change in one car's own units. The direction comes from the car's own declaration rather than a list of names -- `softer` and `lower` move toward the declared minimum, `more` and `less` move toward the end of the range that is further from zero, which is what makes "more camber" on a negative camber range a more negative value. The amount is a click for a click-index parameter and the declared unit for a physical one. A candidate for an adjustment the car does not have is dropped, and a parameter whose stored value falls outside the range the car declares is refused, because its unit is not settled.
+- **The `diagnose` command**: read a log, say what the car is doing, say which of it is the car's and which is the driving's, and write out the one change the tuning order asks for. It found the understeer in both stints, and the ride in the second one, and it prescribed the rear pressure in both.
+
+### Findings
+
+- **The rule book named adjustments no car has.** An audit of all 51 candidates found 20 naming a parameter no car declares: `WING_REAR` where the car has `WING_2`, `BRAKE_BIAS` where it has `FRONT_BIAS`, `DAMP_LF` and `DAMP_LR` where the car has four damper types per axle, `ROD_LENGTH_FL` where it has `ROD_LENGTH_LF`, `PRESSURE_RL` where it has `PRESSURE_LR`, a traction control the cars do not have, and a diff preload only six cars have. Every one of them is now an adjustment a car actually declares, and the car without it simply drops that candidate.
+- **Two rule texts described the opposite of the change they named.** A stiffer rear anti-roll bar was described with a softer bar's sentence, and a softer front spring was said to make the car sit higher when it makes it sit lower. The spring now uses the wording the rule book already uses for the same change elsewhere.
+- **The measured balance moves the way the physics says it should.** The front axle's share of the body's roll moment was 0.581 with the front bar at mark 4 and 0.548 with it at mark 1, and the front's slip against the rear's fell from 1.199 to 1.140. Both stints are diagnosed as understeering, the first with 22 of 24 laps agreeing and the second with 18 of 21.
+- **A log without ride-height channels used to crash the feature layer.** It does not any more.
+
+### Still open
+
+- The rules' `expected` text is still prose. Nothing measures it, so a prescription cannot yet be confirmed or falsified, and the program cannot learn from what a change did. That is the next piece.
+- The setup in force is still not recorded with the log, so a prescription is made from whatever setup is on disk.
+- The alignment parameters are still not writable, because the unit the game stores them in is not settled (`ADR-0005`).

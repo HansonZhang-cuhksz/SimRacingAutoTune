@@ -10,7 +10,7 @@ mechanism: >
   bump. The suspension is either too stiff for the travel it has, or the car
   is set too low for the kerbs and crests on the circuit.
 candidates:
-  - parameter: ROD_LENGTH_FL
+  - parameter: ROD_LENGTH_LF
     change: more
     amount: 1
     expected: >
@@ -36,7 +36,7 @@ falsifier: >
 prerequisites:
   - pressures in the window for this car
   - the bottoming-out is reproducible on the same bump
-  - the car declares a ride height or spring rate parameter this car declares
+  - the car declares a ride height or a spring rate to change
 order: 2
 keywords:
   - bottoms out

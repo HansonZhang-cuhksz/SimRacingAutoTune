@@ -10,7 +10,7 @@ mechanism: >
   and the car over-rotates in one hit. This is an over-rotation with a
   mechanical trigger, not a balance problem.
 candidates:
-  - parameter: ROD_LENGTH_RL
+  - parameter: ROD_LENGTH_LR
     change: more
     amount: 1
     expected: >
@@ -28,12 +28,13 @@ candidates:
     counter_effect: >
       The rear rolls more in the corners, which costs rear grip and can
       bring back understeer at the fast corners.
-  - parameter: DAMP_LR
+  - parameter: DAMP_REBOUND_LR
     change: softer
     amount: 1
     expected: >
-      The rear axle is controlled as it drops back onto the track after the
-      kerb, so the car does not snap sideways on the rebound.
+      A softer rear rebound damping controls the rear axle as it drops back
+      onto the track after the kerb, so the car does not snap sideways on the
+      rebound.
     counter_effect: >
       The rear takes longer to settle after the bump, and the car can feel
       vague for a corner.

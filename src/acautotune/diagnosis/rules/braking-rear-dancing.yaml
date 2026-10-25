@@ -10,12 +10,13 @@ mechanism: >
   and firm rear damping, so the axle hunts instead of settling, and the car
   weaves under braking.
 candidates:
-  - parameter: DAMP_LR
+  - parameter: DAMP_REBOUND_LR
     change: softer
     amount: 1
     expected: >
-      The rear axle settles instead of hunting, the rear slip angle stops
-      oscillating, and the car stops dancing under braking.
+      A softer rear rebound damping lets the rear axle settle instead of
+      hunting, the rear slip angle stops oscillating, and the car stops
+      dancing under braking.
     counter_effect: >
       The rear takes longer to settle and the car can feel vague after a
       hard stop.
@@ -28,7 +29,7 @@ candidates:
     counter_effect: >
       The rear becomes more nervous on turn-in and the car may step out
       earlier than intended.
-  - parameter: BRAKE_BIAS
+  - parameter: FRONT_BIAS
     change: lower
     amount: 1
     expected: >

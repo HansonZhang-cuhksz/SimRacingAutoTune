@@ -23,17 +23,19 @@ candidates:
     change: stiffer
     amount: 1
     expected: >
-      Less rear lateral load transfer means the rear tyres work closer
-      together, and the car stops rotating on the power.
+      A stiffer rear anti-roll bar means less rear roll and less rear lateral
+      load transfer, so the rear tyres work closer together, and the car
+      stops rotating on the power.
     counter_effect: >
       The rear is harsher over the kerbs and the car feels less compliant in
       the slow corners.
-  - parameter: DAMP_LR
+  - parameter: DAMP_BUMP_LR
     change: stiffer
     amount: 1
     expected: >
-      The rear axle is held down as the torque arrives and the rear tyres
-      keep their load, so the car does not rotate on exit.
+      A stiffer rear bump damping holds the rear axle down as the torque
+      arrives and the rear tyres keep their load, so the car does not rotate
+      on exit.
     counter_effect: >
       The car is harsh over the exit kerbs and less willing to absorb a
       bump.

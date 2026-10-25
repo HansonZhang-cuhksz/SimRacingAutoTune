@@ -20,7 +20,7 @@ candidates:
     counter_effect: >
       The front runs hotter and wears faster, and the car can feel nervous
       on the first corner after a long straight.
-  - parameter: BRAKE_BIAS
+  - parameter: FRONT_BIAS
     change: lower
     amount: 1
     expected: >

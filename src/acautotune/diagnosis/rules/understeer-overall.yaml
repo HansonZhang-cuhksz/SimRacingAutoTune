@@ -11,7 +11,7 @@ mechanism: >
   This is the general rule; a rule that names a speed and a phase will
   answer more precisely.
 candidates:
-  - parameter: WING_REAR
+  - parameter: WING_2
     change: more
     amount: 1
     expected: >
@@ -29,7 +29,7 @@ candidates:
     counter_effect: >
       The car becomes more nervous on turn-in and the front takes longer to
       settle after a direction change.
-  - parameter: PRESSURE_RL
+  - parameter: PRESSURE_LR
     change: less
     amount: 0.5
     expected: >
@@ -45,8 +45,8 @@ candidates:
       More front mechanical grip across the whole speed range, so the
       understeer falls at every corner.
     counter_effect: >
-      The car sits higher, the centre of gravity rises, and the car is less
-      stable in fast transitions.
+      The car rolls more in the corners, which costs front grip and brings
+      back understeer.
 falsifier: >
   If the understeer does not fall after the front anti-roll bar change, the
   balance is not set by roll stiffness -- go back to tyre pressures and

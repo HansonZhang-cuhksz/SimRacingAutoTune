@@ -19,7 +19,7 @@ candidates:
     counter_effect: >
       The rear runs hotter and the rear end becomes less stable on the
       throttle.
-  - parameter: BRAKE_BIAS
+  - parameter: FRONT_BIAS
     change: higher
     amount: 1
     expected: >

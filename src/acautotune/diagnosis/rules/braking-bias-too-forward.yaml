@@ -10,7 +10,7 @@ mechanism: >
   reach their limit before the rear does -- the balance of the car under
   braking is not the balance of the car on the throttle.
 candidates:
-  - parameter: BRAKE_BIAS
+  - parameter: FRONT_BIAS
     change: lower
     amount: 1
     expected: >

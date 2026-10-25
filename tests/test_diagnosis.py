@@ -195,10 +195,10 @@ def test_apply_order_overrides_the_order_a_rule_listed_its_changes_in(rules) -> 
     rule = next(rule for rule in rules if rule.id == "understeer-overall")
 
     listed = [candidate.parameter for candidate in rule.candidates]
-    assert listed.index("WING_REAR") < listed.index("PRESSURE_RL")
+    assert listed.index("WING_2") < listed.index("PRESSURE_LR")
 
     ordered = [candidate.parameter for candidate in Playbook(()).apply_order(rule.candidates)]
-    assert ordered.index("PRESSURE_RL") < ordered.index("WING_REAR")
+    assert ordered.index("PRESSURE_LR") < ordered.index("WING_2")
 
 
 # --- matching a complaint --------------------------------------------------

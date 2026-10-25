@@ -80,12 +80,19 @@ class Complaint:
     `context` is free-form -- "at the hairpin", "after five laps", "the rear
     is dancing" -- and is used only to make a match more specific, never to
     exclude one.
+
+    `persists` says whether the symptom survives across laps. A symptom
+    that comes and goes follows the driving rather than the car, and the
+    rules that say so carry no candidates, because the honest answer for
+    those is a change of technique. When a complaint names it, only the
+    rules that agree apply.
     """
 
     symptom_class: str
     phase: str = "any"
     speed_regime: str = "any"
     context: tuple[str, ...] = ()
+    persists: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -102,6 +109,7 @@ class Prescription:
     candidates: tuple[Candidate, ...]
     falsifier: str
     prerequisites: tuple[str, ...]
+    order: int = 6
 
     @property
     def first_change(self) -> Candidate | None:
@@ -144,6 +152,7 @@ class Playbook:
             if rule.symptom_class == wanted_class
             and self._applies(rule.phase, wanted_phase)
             and self._applies(rule.speed_regime, wanted_speed)
+            and self._persists(rule, complaint.persists)
         ]
         matched.sort(key=lambda rule: self._match_key(rule, wanted_phase, wanted_speed, context))
         return tuple(matched)
@@ -161,6 +170,7 @@ class Playbook:
             candidates=self.apply_order(rule.candidates),
             falsifier=rule.falsifier,
             prerequisites=rule.prerequisites,
+            order=rule.order,
         )
 
     def order_key(self, parameter: str) -> int:
@@ -179,6 +189,19 @@ class Playbook:
         that leaves the phase open ("any") fits whatever was asked.
         """
         return wanted == "any" or rule_value == "any" or rule_value == wanted
+
+    @staticmethod
+    def _persists(rule: Rule, wanted: bool | None) -> bool:
+        """Whether a rule agrees about whether the symptom survives.
+
+        A complaint that says the symptom comes and goes is answered by the
+        rules that say the same, and by no others: a rule that prescribes a
+        setup change for a symptom that follows the driving is sending the
+        driver to change a setup that was never the problem.
+        """
+        if wanted is None or rule.persists is None:
+            return True
+        return bool(rule.persists) == bool(wanted)
 
     @staticmethod
     def _match_key(rule: Rule, wanted_phase: str, wanted_speed: str, context: str) -> tuple:

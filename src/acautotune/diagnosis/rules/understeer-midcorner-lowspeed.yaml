@@ -16,8 +16,8 @@ candidates:
       More front mechanical grip at low speed: the understeer episodes per lap
       fall and the car rotates earlier into the corner.
     counter_effect: >
-      The car sits higher over the kerbs and may bottom out on the exit kerbs
-      at Monza and Spa.
+      The car sits lower on the road and takes more travel over the kerbs, so
+      it may bottom out on the exit kerbs at Monza and Spa.
   - parameter: ARB_FRONT
     change: softer
     amount: 1

@@ -10,12 +10,13 @@ mechanism: >
   rear extension is set by the rear springs, the rear anti-roll bar and the
   rear rebound damping.
 candidates:
-  - parameter: DAMP_LR
+  - parameter: DAMP_REBOUND_LR
     change: softer
     amount: 1
     expected: >
-      The rear axle extends more slowly on the lift, the rear tyres keep
-      their load, and the snap on lifting disappears.
+      A softer rear rebound damping lets the rear axle extend more slowly on
+      the lift, the rear tyres keep their load, and the snap on lifting
+      disappears.
     counter_effect: >
       The rear settles more slowly after a bump, and the car can feel vague
       for a corner.

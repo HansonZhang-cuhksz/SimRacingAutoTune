@@ -444,6 +444,150 @@ def cmd_analyse(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_diagnose(args: argparse.Namespace) -> int:
+    """Diagnose a session and prescribe one change."""
+    from .diagnosis.classify import diagnose
+    from .diagnosis.playbook import Complaint, Playbook
+    from .diagnosis.prescribe import resolve
+    from .diagnosis.rules import default_rules
+    from .telemetry.balance import measure
+    from .telemetry.features import analyse
+    from .telemetry.ingest import read_log
+
+    paths = _paths(args)
+    spec = read_car(paths.install_root, args.car)
+
+    try:
+        log = read_log(Path(args.file))
+    except Exception as error:
+        console.print(f"[red]{error}[/]")
+        return 1
+
+    track = args.track or "generic"
+    source = list_setups(paths.setups_root, args.car, track)
+    if not source:
+        console.print(f"[red]no setup saved for {args.car} at {track}[/]")
+        return 1
+    if args.setup:
+        named = [path for path in source if path.stem.lower() == args.setup.lower()]
+        if not named:
+            console.print(
+                f"[red]no setup named {args.setup!r} for {args.car} at {track}[/]"
+            )
+            return 1
+        source = named
+    setup = read_setup(source[0])
+
+    session = analyse(log)
+    report = measure(log, session)
+
+    bias = None
+    bias_parameter = spec.find_by_name("brake", "bias")
+    if bias_parameter is not None:
+        value = setup.get(bias_parameter.key)
+        bias = float(value) if value is not None else None
+
+    diagnosis = diagnose(report, session, declared_brake_bias=bias)
+
+    console.print(
+        f"[bold]{Path(args.file).name}[/]  {len(report.laps)} laps the game counted, "
+        f"pace variation {report.pace_variation * 100:.2f} %"
+    )
+    for name, value in diagnosis.measurements:
+        console.print(f"  {name} = {value:.4f}")
+
+    if not diagnosis.symptoms:
+        console.print(f"[yellow]nothing to change:[/] {diagnosis.reason}")
+        return 0
+
+    for symptom in diagnosis.symptoms:
+        console.print(
+            f"[bold]the car:[/] {symptom.symptom_class} "
+            f"(confidence {symptom.confidence * 100:.0f} %)"
+        )
+        for line in symptom.evidence:
+            console.print(f"  {line}")
+    if diagnosis.reason:
+        console.print(f"  [yellow]{diagnosis.reason}[/]")
+
+    book = Playbook(default_rules())
+    proposals: list[tuple[int, int, object, object]] = []
+    for symptom in diagnosis.symptoms:
+        prescription = book.prescribe(
+            Complaint(
+                symptom_class=symptom.symptom_class,
+                phase=symptom.phase,
+                speed_regime=symptom.speed_regime,
+                persists=symptom.persists,
+            )
+        )
+        if prescription is None:
+            console.print(f"[yellow]no rule covers {symptom.symptom_class} yet[/]")
+            continue
+        console.print(f"[bold]rule:[/] {prescription.rule_id}")
+        console.print(f"  {prescription.mechanism}")
+        if prescription.prerequisites:
+            console.print("  [dim]this rule needs:[/]")
+            for requirement in prescription.prerequisites:
+                console.print(f"    - {requirement}")
+        for candidate in prescription.candidates:
+            proposals.append(
+                (book.order_key(candidate.parameter), prescription.order, prescription, candidate)
+            )
+
+    # The discipline in requirement R4 is a gate on the parameters, not a
+    # preference, and it applies across every symptom that was found: the
+    # first change is the earliest one in the order of the parameters.
+    proposals.sort(key=lambda item: (item[0], item[1]))
+
+    change = None
+    chosen = None
+    resolutions = []
+    for _stage, _order, prescription, candidate in proposals:
+        resolution = resolve(spec, setup, candidate)
+        resolutions.append((resolution, prescription))
+        if resolution.made:
+            change = resolution.change
+            chosen = prescription
+            break
+
+    if change is None or chosen is None:
+        console.print("[yellow]no change can be made on this car:[/]")
+        for resolution, _prescription in resolutions:
+            console.print(f"  {resolution.candidate.parameter}: {resolution.reason}")
+        return 0
+
+    parameter = spec.parameter(change.parameter)
+    console.print(
+        f"[bold]the change to make now:[/] "
+        f"{describe_change(spec, parameter, change.before_stored, change.after_stored)}"
+    )
+    console.print(f"  expected: {change.expected}")
+    console.print(f"  the cost: {change.counter_effect}")
+    console.print(f"  if it does not work: {chosen.falsifier}")
+
+    skipped = [(r, p) for r, p in resolutions if not r.made]
+    if skipped:
+        console.print("[dim]not chosen:[/]")
+        for resolution, _prescription in skipped:
+            console.print(
+                f"  {resolution.candidate.parameter} "
+                f"{resolution.candidate.change} {resolution.candidate.amount:g}: "
+                f"{resolution.reason}"
+            )
+
+    if not args.save:
+        console.print("[dim]dry run; pass --save to write a new setup file[/]")
+        return 0
+
+    changed = setup.with_value(change.parameter, change.after_stored)
+    name = f"{args.car}_{track}_{change.parameter.lower()}_{change.before_stored:g}_to_{change.after_stored:g}"
+    target = paths.setups_root / args.car / track / f"{name}.ini"
+    write_setup(target, changed)
+    console.print(f"[green]written[/] {target}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="acautotune",
@@ -503,6 +647,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="only count laps faster than this, written as 1:14 or as 74 seconds",
     )
     analyse_cmd.set_defaults(func=cmd_analyse)
+
+    diagnose_cmd = sub.add_parser(
+        "diagnose", help="diagnose a session and prescribe one change"
+    )
+    diagnose_cmd.add_argument("--file", required=True, help="the telemetry log to read")
+    diagnose_cmd.add_argument("--car", required=True, help="the car that was driven")
+    diagnose_cmd.add_argument(
+        "--track", default="generic", help="the track the setup is filed under"
+    )
+    diagnose_cmd.add_argument(
+        "--setup", help="the setup to prescribe from, by name; the first one otherwise"
+    )
+    diagnose_cmd.add_argument(
+        "--save", action="store_true", help="write the change into a new setup file"
+    )
+    diagnose_cmd.set_defaults(func=cmd_diagnose)
 
     return parser
 

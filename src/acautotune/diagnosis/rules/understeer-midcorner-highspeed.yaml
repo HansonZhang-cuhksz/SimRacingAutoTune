@@ -9,7 +9,7 @@ mechanism: >
   wing is not carrying enough load and the rear tyres are working past their
   peak. The car is balanced at low speed and pushes at the fast corners.
 candidates:
-  - parameter: WING_REAR
+  - parameter: WING_2
     change: more
     amount: 1
     expected: >

@@ -10,7 +10,7 @@ mechanism: >
   bumps and loses the grip it should be carrying. A car that is too high also
   rolls further before the suspension takes up the load.
 candidates:
-  - parameter: ROD_LENGTH_FL
+  - parameter: ROD_LENGTH_LF
     change: lower
     amount: 1
     expected: >

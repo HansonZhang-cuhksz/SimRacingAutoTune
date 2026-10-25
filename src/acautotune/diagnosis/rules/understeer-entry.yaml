@@ -12,7 +12,7 @@ mechanism: >
 candidates:
   - parameter: TOE_OUT_LF
     change: less
-    amount: 0.5
+    amount: 5
     expected: >
       Less front toe-out: the front tyres point into the corner instead of
       scrubbing, the front slip angle at turn-in falls, and the car takes the
@@ -20,7 +20,7 @@ candidates:
     counter_effect: >
       Less toe-out costs a little straight-line stability, and the car may
       feel less settled at very high speed.
-  - parameter: DAMP_LF
+  - parameter: DAMP_BUMP_LF
     change: softer
     amount: 1
     expected: >

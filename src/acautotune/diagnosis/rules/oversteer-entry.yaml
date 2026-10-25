@@ -28,12 +28,12 @@ candidates:
     counter_effect: >
       The rear becomes less compliant over the kerbs, and the car can feel
       harsh in the slow corners.
-  - parameter: DAMP_LR
+  - parameter: DAMP_FAST_BUMP_LR
     change: stiffer
     amount: 1
     expected: >
-      The rear axle settles faster on turn-in and the rear grip that is lost
-      to roll is recovered.
+      A stiffer rear fast bump damping makes the rear axle settle faster on
+      turn-in and the rear grip that is lost to roll is recovered.
     counter_effect: >
       The car is harsher over the kerbs and less willing to absorb a bump
       mid-corner.

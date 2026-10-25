@@ -10,12 +10,13 @@ mechanism: >
   either rolling too much under lateral load or is not being held down by the
   damping while the torque arrives.
 candidates:
-  - parameter: DAMP_LR
+  - parameter: DAMP_BUMP_LR
     change: stiffer
     amount: 1
     expected: >
-      The rear axle is held down as the torque arrives, the rear slip angle
-      at corner exit falls, and the oversteer on power disappears.
+      A stiffer rear bump damping holds the rear axle down as the torque
+      arrives, the rear slip angle at corner exit falls, and the oversteer on
+      power disappears.
     counter_effect: >
       The rear takes the kerbs harder and the car can feel harsh over the
       exit kerbs.
@@ -23,21 +24,12 @@ candidates:
     change: stiffer
     amount: 1
     expected: >
-      Less rear roll stiffness means less lateral load transfer to the
-      outside rear tyre, so the rear keeps more grip when the throttle comes
-      in and the oversteer falls.
+      A stiffer rear anti-roll bar means less rear roll and less rear lateral
+      load transfer, so the rear tyres work closer together, the rear keeps
+      more grip when the throttle comes in, and the oversteer falls.
     counter_effect: >
       The rear becomes less compliant over the kerbs and the car is harsher
       in slow transitions.
-  - parameter: TRACTION_CONTROL
-    change: more
-    amount: 1
-    expected: >
-      Less rear wheel slip on exit: the oversteer on power disappears and the
-      car leaves the corner cleanly.
-    counter_effect: >
-      This masks the cause rather than removing it, and it costs exit
-      traction. It is the last thing to try, not the first.
 falsifier: >
   If the oversteer on power survives a stiffer rear damper, the rear is not
   rolling -- the cause is elsewhere. Check the differential preload and the

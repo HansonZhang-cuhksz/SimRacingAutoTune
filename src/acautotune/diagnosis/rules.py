@@ -27,8 +27,11 @@ depends on the parameter and on the car, so the direction is spelled out in
 the candidate's own `expected` text, where the mechanic reads it.
 
 The `amount` is in the parameter's own unit -- one click for a click-index
-parameter, the parameter's declared step for a physical one. It is never a
-percentage of the range, because the range differs from car to car.
+parameter, the parameter's declared unit for a physical one. It is never a
+percentage of the range, because the range differs from car to car. A
+candidate may say `amount_unit: physical` to ask for the amount in the
+declared unit of a parameter that stores a click index; without it, the
+amount of a click-index parameter counts clicks.
 """
 
 from __future__ import annotations
@@ -62,6 +65,9 @@ SPEED_REGIMES = ("low", "medium", "high", "any")
 
 #: The verbs a candidate may use to describe a change.
 CHANGE_VERBS = ("softer", "stiffer", "more", "less", "higher", "lower", "any")
+
+#: The units an amount may be given in.
+AMOUNT_UNITS = ("click", "physical")
 
 # The stages of the global tuning discipline.
 ORDER_PRESSURES = 1
@@ -104,6 +110,7 @@ class Candidate:
     amount: float | None = None
     expected: str = ""
     counter_effect: str = ""
+    amount_unit: str = "click"
 
 
 @dataclass(frozen=True)
@@ -244,6 +251,13 @@ def _load_candidate(path: Path, index: int, entry: object) -> Candidate:
     if amount is not None and not isinstance(amount, int | float):
         raise RuleError(f"{path.name}: field '{where}.amount' must be a number")
 
+    amount_unit = _choice(
+        path,
+        entry.get("amount_unit", "click"),
+        AMOUNT_UNITS,
+        f"{where}.amount_unit",
+    )
+
     expected = _text(path, entry["expected"], f"{where}.expected")
     counter_effect = _text(path, entry["counter_effect"], f"{where}.counter_effect")
 
@@ -253,6 +267,7 @@ def _load_candidate(path: Path, index: int, entry: object) -> Candidate:
         amount=float(amount) if amount is not None else None,
         expected=expected,
         counter_effect=counter_effect,
+        amount_unit=amount_unit,
     )
 
 

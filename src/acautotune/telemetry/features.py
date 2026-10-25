@@ -48,6 +48,8 @@ class Lap:
     number: int
     start_s: float
     end_s: float
+    start_row: int
+    end_row: int
     lap_time_s: float
     measured_lap_time_s: float
     official_lap_time_s: float | None
@@ -195,6 +197,22 @@ def select_laps(session: SessionAnalysis, faster_than_s: float | None = None) ->
 
 def _values(log: TelemetryLog, name: str) -> list[float | None]:
     return log.column(name) if log.has(name) else []
+
+
+def corner_columns(log: TelemetryLog, base: str) -> list[str]:
+    """The four columns of a corner channel, in front-left order.
+
+    A log written by the current bridge names the corners; a log written by
+    an earlier one, and repaired afterwards, numbers them. Both describe
+    the same four corners in the same order -- the front pair first, and
+    within a pair the left one -- so the rest of the code can treat them
+    alike.
+    """
+    for names in (("FL", "FR", "RL", "RR"), ("0", "1", "2", "3")):
+        columns = [f"{base}_{name}" for name in names]
+        if all(log.has(column) for column in columns):
+            return columns
+    return []
 
 
 def _corner_groups(log: TelemetryLog) -> list[tuple[str, list[str]]]:
@@ -570,7 +588,7 @@ def analyse(log: TelemetryLog) -> SessionAnalysis:
         # statement worth making, whatever the absolute datum turns out to be.
         dive = squat = None
         braking_rows = [i for i, b in enumerate(brake) if b is not None and float(b) > 0.4]
-        if braking_rows:
+        if braking_rows and front and rear:
             front_braking = [front[i] for i in braking_rows if front[i] is not None]
             rear_braking = [rear[i] for i in braking_rows if rear[i] is not None]
             if front_braking and rear_braking:
@@ -596,6 +614,8 @@ def analyse(log: TelemetryLog) -> SessionAnalysis:
                 number=number,
                 start_s=float(start_time),
                 end_s=float(end_time),
+                start_row=start,
+                end_row=end,
                 lap_time_s=official if official is not None else measured,
                 measured_lap_time_s=measured,
                 official_lap_time_s=official,

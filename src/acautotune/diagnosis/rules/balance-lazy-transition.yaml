@@ -10,12 +10,13 @@ mechanism: >
   responds. The front roll couple is too soft for the springs it works
   against, so the front tyres are not loaded quickly enough to bite.
 candidates:
-  - parameter: DAMP_LF
+  - parameter: DAMP_FAST_BUMP_LF
     change: stiffer
     amount: 1
     expected: >
-      The front responds faster to a change of direction, the front slip
-      angle at turn-in falls, and the car stops feeling lazy.
+      A stiffer front fast bump damping makes the front respond faster to a
+      change of direction, the front slip angle at turn-in falls, and the car
+      stops feeling lazy.
     counter_effect: >
       The front is harsher over the bumps and the car can skate more over
       the kerbs.

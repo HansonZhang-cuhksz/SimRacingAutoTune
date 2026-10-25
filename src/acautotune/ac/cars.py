@@ -132,6 +132,20 @@ class CarSpec:
     def parameter_keys(self) -> tuple[str, ...]:
         return tuple(self.parameters)
 
+    def find_by_name(self, *words: str) -> SetupParameter | None:
+        """The adjustment whose name on the setup screen contains these words.
+
+        The key a car uses for an adjustment is not the same on every car
+        -- the brake bias is ``FRONT_BIAS`` on some and something else on
+        others -- but the name the driver reads is much closer to one, and
+        it is what the rule book is written in.
+        """
+        for parameter in self.parameters.values():
+            name = parameter.name.lower()
+            if all(word.lower() in name for word in words):
+                return parameter
+        return None
+
     def parameter(self, key: str) -> SetupParameter:
         try:
             return self.parameters[key.upper()]

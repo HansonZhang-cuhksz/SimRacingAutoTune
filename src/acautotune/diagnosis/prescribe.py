@@ -1,0 +1,208 @@
+"""Turning a rule's candidate into one change in one car's setup.
+
+A rule says something like "ARB_FRONT, softer, one". That is a
+mechanic's sentence, not a value: which way "softer" moves the stored
+number depends on the parameter and on the car, and how far it moves
+depends on whether the car stores a mark or a number.
+
+The direction is taken from the car's own declaration rather than from a
+list of parameter names, because the set of adjustments differs from car
+to car and a list written for one car is wrong for the next:
+
+* ``softer`` and ``lower`` move the value toward the declared minimum,
+  ``stiffer`` and ``higher`` toward the declared maximum;
+* ``more`` and ``less`` are about the magnitude of the quantity, and the
+  declared range says which end of it is the bigger one. A camber range of
+  −5…−0.5 degrees is entirely negative, so "more camber" is toward the
+  minimum, which is the more negative value.
+
+The amount is in the parameter's own unit: a click-index parameter stores
+a mark and the amount counts marks, a physical parameter stores a number
+and the amount is in the declared unit.
+
+Two things are refused rather than guessed. A value that falls outside
+the range the car declares means the tool does not know what unit that
+parameter is stored in, and a change it cannot write in the right unit is
+worse than no change at all. And a candidate for an adjustment the car
+does not have is not a candidate for this car.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from ..ac.cars import CarSpec, SetupParameter
+from ..ac.setups import SetupValues
+from .rules import Candidate
+
+
+@dataclass(frozen=True)
+class Change:
+    """One setup change, resolved for one car."""
+
+    parameter: str
+    direction: str
+    before_stored: float
+    after_stored: float
+    amount: float
+    expected: str
+    counter_effect: str
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class Resolution:
+    """What became of one candidate."""
+
+    candidate: Candidate
+    change: Change | None = None
+    reason: str = ""
+
+    @property
+    def made(self) -> bool:
+        return self.change is not None
+
+
+def _direction(parameter: SetupParameter, verb: str) -> int:
+    """Which way the stored value has to move for this verb: +1 or -1."""
+    if verb in ("softer", "lower"):
+        return -1
+    if verb in ("stiffer", "higher"):
+        return 1
+    # "more" and "less" are about the size of the quantity, and the
+    # declared range says which end of it is the bigger one.
+    low_is_bigger = abs(parameter.minimum) > abs(parameter.maximum)
+    if verb == "more":
+        return -1 if low_is_bigger else 1
+    return 1 if low_is_bigger else -1
+
+
+def _snap_physical(
+    parameter: SetupParameter, current: float, target: float, direction: int
+) -> float | None:
+    """The value on the declared grid the change lands on.
+
+    The game's own slider moves in whole steps, so a change that asks for
+    less than a step still moves one step, in the direction asked for. It
+    never lands back where it started: a change that changes nothing is
+    not a change.
+    """
+    if parameter.step <= 0:
+        return None
+    current_index = (current - parameter.minimum) / parameter.step
+    index = round((target - parameter.minimum) / parameter.step)
+    if direction > 0 and index <= current_index:
+        index = math.floor(current_index) + 1
+    elif direction < 0 and index >= current_index:
+        index = math.ceil(current_index) - 1
+    value = parameter.minimum + index * parameter.step
+    if not parameter.physical_is_legal(value):
+        return None
+    return value
+
+
+def _snap_clicks(parameter: SetupParameter, current: float, steps: float) -> float | None:
+    """The click index the change lands on."""
+    target = current + steps
+    if target < 0:
+        return None
+    index = math.floor(target + 0.5)
+    if index >= parameter.click_count:
+        return None
+    return float(index)
+
+
+def resolve(
+    spec: CarSpec, setup: SetupValues, candidate: Candidate
+) -> Resolution:
+    """Turn one candidate into one change, or say why it cannot be made."""
+    parameter = spec.parameters.get(candidate.parameter.upper())
+    if parameter is None:
+        return Resolution(
+            candidate=candidate,
+            reason=f"{spec.car_id} does not have {candidate.parameter}",
+        )
+
+    current = setup.get(parameter.key)
+    if current is None:
+        return Resolution(
+            candidate=candidate,
+            reason=f"{parameter.key} is not set in this setup",
+        )
+
+    if not parameter.is_legal(current):
+        # The stored value is outside the range the car declares, so the
+        # unit the parameter is stored in is not the one that was declared.
+        # Nothing can be written until that is settled.
+        return Resolution(
+            candidate=candidate,
+            reason=(
+                f"{parameter.key} holds {current:g}, outside the range "
+                f"{spec.car_id} declares ({parameter.minimum:g}..{parameter.maximum:g}); "
+                "the unit it is stored in is not settled, so it is not changed"
+            ),
+        )
+
+    direction = _direction(parameter, candidate.change)
+    amount = candidate.amount if candidate.amount is not None else 1.0
+
+    if parameter.stores_click_index:
+        if candidate.amount_unit == "physical":
+            if parameter.step <= 0:
+                return Resolution(candidate=candidate, reason="the step is not usable")
+            steps = amount / parameter.step
+        else:
+            steps = amount
+        if abs(steps) < 1.0:
+            steps = math.copysign(1.0, steps)
+        after = _snap_clicks(parameter, current, direction * steps)
+    else:
+        after = _snap_physical(parameter, current, current + direction * amount, direction)
+
+    if after is None:
+        return Resolution(
+            candidate=candidate,
+            reason=(
+                f"{parameter.key} is at the end of its range; the change would land "
+                f"outside {parameter.minimum:g}..{parameter.maximum:g}"
+            ),
+        )
+    if after == current:
+        return Resolution(
+            candidate=candidate,
+            reason=f"{parameter.key} is already at the value this rule asks for",
+        )
+
+    return Resolution(
+        candidate=candidate,
+        change=Change(
+            parameter=parameter.key,
+            direction=candidate.change,
+            before_stored=current,
+            after_stored=after,
+            amount=abs(after - current),
+            expected=candidate.expected,
+            counter_effect=candidate.counter_effect,
+        ),
+    )
+
+
+def resolve_plan(
+    spec: CarSpec,
+    setup: SetupValues,
+    candidates: tuple[Candidate, ...],
+) -> tuple[Change | None, tuple[Resolution, ...]]:
+    """The first change to make, and what became of every candidate.
+
+    The candidates arrive in the global tuning order, so the first one
+    that can be made is the one to make: the discipline in requirement R4
+    is a gate and not a preference.
+    """
+    resolutions: list[Resolution] = []
+    for candidate in candidates:
+        resolution = resolve(spec, setup, candidate)
+        resolutions.append(resolution)
+        if resolution.made:
+            return resolution.change, tuple(resolutions)
+    return None, tuple(resolutions)
