@@ -57,6 +57,8 @@ class Lap:
     max_lat_g: float
     max_brake_g: float
     impact_events: int
+    wheel_lift_events: int
+    kerb_events: int
     mean_speed_kmh: float
     full_throttle_s: float
     braking_s: float
@@ -363,6 +365,66 @@ contact worth telling the driver about is worth a false positive and a
 false alarm is not.
 """
 
+WHEEL_OFF_ROAD_N = 150.0
+"""The load below which a corner is not touching the road.
+
+The car weighs about 17 000 N over four wheels, so a corner carrying less
+than 150 N is carrying under one percent of what it should. That is a
+wheel in the air, which on a circuit with wide kerbs means the car was
+thrown off the kerb rather than driven over it. The samples around one of
+these say more about how the driver treats a kerb than about the car, and
+they move the wheel loads far more than any adjustment does, so the
+diagnosis has to be able to see them and set them aside.
+"""
+
+KERB_G = 1.5
+"""Vertical acceleration beyond this is a kerb or a bump.
+
+The car is flat on the road most of the time. A kerb strike throws it
+upward and the vertical channel records it directly.
+"""
+
+
+def _wheel_lift_events(loads: list[list[float | None]]) -> int:
+    """How many times a corner left the ground.
+
+    One kerb strike is one event, not hundreds of samples, so a run of
+    consecutive samples with a corner in the air counts once.
+    """
+    if not loads:
+        return 0
+    rows = len(loads[0])
+    episodes = 0
+    inside = False
+    for row in range(rows):
+        lifted = any(
+            loads[corner][row] is not None
+            and float(loads[corner][row]) < WHEEL_OFF_ROAD_N
+            for corner in range(len(loads))
+        )
+        if lifted:
+            if not inside:
+                episodes += 1
+                inside = True
+        else:
+            inside = False
+    return episodes
+
+
+def _kerb_events(vertical: list[float | None]) -> int:
+    """How many kerb strikes, as runs of samples beyond the limit."""
+    episodes = 0
+    inside = False
+    for value in vertical:
+        over = value is not None and abs(float(value)) > KERB_G
+        if over:
+            if not inside:
+                episodes += 1
+                inside = True
+        else:
+            inside = False
+    return episodes
+
 
 def _sustained_peak(
     values: list[float | None], minimum_run: int, absolute: bool = False
@@ -424,6 +486,8 @@ def analyse(log: TelemetryLog) -> SessionAnalysis:
     lap_counts = _values(log, "lap_count")
     last_laps = _values(log, "last_lap_ms")
     invalidations = _values(log, "lap_invalidated")
+    loads = [_values(log, f"load_{corner}") for corner in range(4)]
+    loads = [column for column in loads if column]
 
     # A lap only counts if the log began near the start line, otherwise the
     # first one is the remainder of a lap that started before the log did.
@@ -541,6 +605,10 @@ def analyse(log: TelemetryLog) -> SessionAnalysis:
                 max_lat_g=_sustained_peak(lat, run, absolute=True) or 0.0,
                 max_brake_g=_sustained_peak(lon, run, absolute=True) or 0.0,
                 impact_events=_count_impacts(lat, lon, IMPACT_G),
+                wheel_lift_events=_wheel_lift_events(
+                    [column[start:end] for column in loads]
+                ),
+                kerb_events=_kerb_events(_slice(log, start, end, "acc_g_1")),
                 mean_speed_kmh=_stat(speed, "mean") or 0.0,
                 full_throttle_s=full_throttle / max(log.sample_hz, 1.0),
                 braking_s=braking / max(log.sample_hz, 1.0),

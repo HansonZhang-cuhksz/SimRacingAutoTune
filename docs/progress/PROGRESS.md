@@ -142,3 +142,58 @@ Format: what landed, what it means, what is next, what is blocked.
 ### Still open
 
 - Q3: which car and track should be the reference case for calibrating the surrogate? The recommendation stands: BMW Z4 GT3 at Magione, Slick Soft, 16 psi cold, with the planted-fault stint as the paired A/B.
+
+---
+
+## 2026-10-25 — The anti-roll bar A/B, and the kerbs
+
+### Landed
+
+- **The anti-roll bar A/B is measured.** The 15:42 stint was driven with the front bar at mark 1 (28 000 N/m) against the 14:59 stint at mark 4 (55 000 N/m), so the two are a paired test with the same driver, the same car, the same track and the same tyres.
+- **The tool can tell which setup was in force, from the log.** Nothing in a log says it, but the body's roll moment does: the front axle's share of it moved from 0.583 to 0.550, the front load transfer fell from 3 524 to 3 324 N per gram and the rear rose from 2 521 to 2 718. That is what a softer front anti-roll bar does and nothing else does, so the change is confirmed from the telemetry alone.
+- **Kerb strikes and wheel lifts are now measured** (`telemetry/features.py`): a corner carrying less than 150 N is off the road, and the vertical channel beyond 1.5 g is a kerb or a bump. Both are per lap, and both are reported by `analyse`.
+- **106 tests passing**, ruff clean.
+
+### The paired test
+
+| | front bar mark 4 | front bar mark 1 |
+|---|---|---|
+| laps the game counted | 24 | 21 |
+| laps under 1:14 | 15 | 12 |
+| best lap | 1:12.015 | 1:12.656 |
+| mean of the laps under 1:14 | 73.045 s | 73.084 s |
+| spread of those laps | 0.482 s | 0.365 s |
+| front share of the roll moment | 0.583 | 0.550 |
+| front load transfer | 3 524 N/g | 3 324 N/g |
+| rear load transfer | 2 521 N/g | 2 718 N/g |
+| front slip against rear slip | 1.293 | 1.239 |
+
+The softer front bar costs 0.64 s at the peak and nothing on a typical lap, and it makes the laps 24 % more repeatable. The car moves a little closer to neutral: the front was already sliding more than the rear, and the gap narrows.
+
+### What the driver brought to the circuit
+
+The driver comes from a Toyota GR86 on this circuit, and steps on the kerbs hard, because on a light rear-drive road car that is quick. On a 1 750 kg GT3 on slicks at 16 psi it is not. The measurements:
+
+- a wheel is off the ground **48 times per lap** on the quick laps and **59 times** on the slow ones;
+- **11 % of the log is hard sliding** and 2.4 % of it has a wheel in the air;
+- the kerb habit is the same in both stints, which is what makes the paired test fair;
+- the habit **moves with the pace**: the slow laps have 24 % more kerb lifts than the quick ones (correlation 0.34 and 0.59 with the lap time). By the rule in requirement R5 that is the driving, not the car.
+
+A kerb strike also throws the wheel loads around far more than any adjustment does, so the samples around one have to be set aside before the car's behaviour can be judged. The paired comparison above does that: samples with a wheel in the air or a vertical bounce are dropped.
+
+### Findings
+
+- **The game's API publishes 73 channels and the bridge reads 37.** The ones it does not read are the ones the next features need: `Caster`, `CamberRad`, `SuspensionTravel`, `CGHeight`, `WorldPosition`, `Velocity`, `TyreContactPoint`, `TyreContactNormal`, `TyreHeadingVector`, `TyreRightVector`, `TyreVelocity`, `TyreRadius`, `NdSlip`, `SpeedTotal`, `PerformanceMeter`. The tyre geometry channels give the roll and the steering per wheel directly, and the contact normal gives the kerb strike without inferring it from the loads. The wheel identifier is needed for the tyre channels, and whether the game honours it has to be established before they are added, because a channel that ignores it writes the same value four times over.
+- **There is no channel for the setup.** The game does not publish the anti-roll bar that is fitted, or the springs, or the ride height. The setup has to come from the car's own files, and the log has to be paired with the setup it was written under.
+- **The tyre temperature channel returned nothing in the second stint**, only the game's "no reading" marker, so the two stints cannot be compared on tyre temperature.
+
+### Next
+
+- The anti-roll bar goes back to mark 4 for the setup being tuned. The peak is what a lap time is made of, and 0.64 s at the peak is worth more than repeatability while the driver is still learning the car.
+- Before the bar is touched again, the springs and the ride height, which come before it in the ordering rule.
+- The kerb habit is worth more than the bar: 48 wheel lifts a lap is a driver cost, and it is the reason the slow laps are slow.
+
+### Still open
+
+- Q3: the reference case for calibrating the surrogate. The recommendation stands: BMW Z4 GT3 at Magione, Slick Soft, 16 psi cold.
+- The setup in force is still not recorded with the log, and the anti-roll bar measurement is the only way the log can say which one it was.

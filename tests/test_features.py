@@ -231,3 +231,74 @@ def test_a_sustained_load_is_still_reported() -> None:
     assert lap.max_lat_g == pytest.approx(2.4, abs=0.05)
     assert lap.max_brake_g == pytest.approx(2.1, abs=0.05)
     assert lap.impact_events == 0
+
+
+DRIVING_COLUMNS = [
+    "time_s",
+    "spline_position",
+    "acc_g_0",
+    "acc_g_1",
+    "acc_g_2",
+    "speed_kmh",
+    "gas",
+    "brake",
+    "ride_height_m_0",
+    "ride_height_m_1",
+    "slip_angle_0",
+    "slip_angle_1",
+    "slip_angle_2",
+    "slip_angle_3",
+    "load_0",
+    "load_1",
+    "load_2",
+    "load_3",
+]
+
+
+def _driving_rows(count: int, offset: float) -> list[list[float | None]]:
+    """Rows with the load and vertical channels a kerb strike needs."""
+    rows = []
+    for step in range(count):
+        rows.append(
+            [
+                offset + step * 0.02,
+                step / count,
+                1.0,
+                0.0,
+                0.0,
+                120.0,
+                1.0,
+                0.0,
+                0.070,
+                0.070,
+                1.0,
+                1.0,
+                1.0,
+                1.0,
+                4000.0,
+                4000.0,
+                4000.0,
+                4000.0,
+            ]
+        )
+    return rows
+
+
+def test_counts_a_wheel_leaving_the_ground_and_a_kerb_strike() -> None:
+    rows = _driving_rows(100, 0.0)
+    rows += _driving_rows(100, 2.0)
+    for index in range(40, 46):
+        rows[index][14] = 0.0  # the front left is in the air
+        rows[index][3] = 2.0  # and the car is thrown upward
+    session = analyse(_log(rows, DRIVING_COLUMNS))
+    lap = session.laps[0]
+    assert lap.wheel_lift_events == 1
+    assert lap.kerb_events == 1
+
+
+def test_a_lap_with_no_kerbs_has_none() -> None:
+    rows = _driving_rows(100, 0.0)
+    rows += _driving_rows(100, 2.0)
+    session = analyse(_log(rows, DRIVING_COLUMNS))
+    assert session.laps[0].wheel_lift_events == 0
+    assert session.laps[0].kerb_events == 0

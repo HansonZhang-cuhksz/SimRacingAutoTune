@@ -389,9 +389,7 @@ def cmd_analyse(args: argparse.Namespace) -> int:
         )
     console.print(table)
 
-    response = Table(
-        "lap", "lat g", "brake g", "km/h", "hits", "dive mm", "squat mm"
-    )
+    response = Table("lap", "lat g", "brake g", "km/h", "hits", "lift", "kerb", "dive mm", "squat mm")
     for lap in session.valid_laps:
         dive = (
             "-" if lap.dive_under_braking_m is None else f"{lap.dive_under_braking_m * 1000:+.1f}"
@@ -405,6 +403,8 @@ def cmd_analyse(args: argparse.Namespace) -> int:
             f"{lap.max_brake_g:.2f}",
             f"{lap.mean_speed_kmh:.0f}",
             str(lap.impact_events),
+            str(lap.wheel_lift_events),
+            str(lap.kerb_events),
             dive,
             squat,
         )
@@ -427,6 +427,13 @@ def cmd_analyse(args: argparse.Namespace) -> int:
             f"best {selection.best_lap_s:.3f}s; "
             f"pace variation {selection.pace_variation * 100:.2f}% "
             f"over the {selection.count} counted laps"
+        )
+    lifts = sum(lap.wheel_lift_events for lap in session.valid_laps)
+    kerbs = sum(lap.kerb_events for lap in session.valid_laps)
+    if lifts or kerbs:
+        console.print(
+            f"{lifts} kerb strikes with a wheel off the ground and {kerbs} vertical "
+            f"bounces over the counted laps"
         )
     console.print(
         "[dim]time is the game's own lap time; hits are contacts beyond what the "
