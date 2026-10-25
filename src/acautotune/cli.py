@@ -333,6 +333,11 @@ def cmd_telemetry(args: argparse.Namespace) -> int:
             "-" if height is None else f"{height * 1000:.0f} mm",
         )
     console.print(table)
+
+    from .telemetry.bridge import state as bridge_state
+
+    installed = bridge_state(_paths(args).install_root)
+    console.print(f"[dim]{installed.description}[/]")
     return 0
 
 
@@ -448,14 +453,19 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     """Diagnose a session and prescribe one change."""
     from .diagnosis.classify import diagnose
     from .diagnosis.playbook import Complaint, Playbook
-    from .diagnosis.prescribe import resolve
+    from .diagnosis.prescribe import resolve, watched
     from .diagnosis.rules import default_rules
     from .telemetry.balance import measure
+    from .telemetry.bridge import state as bridge_state
     from .telemetry.features import analyse
     from .telemetry.ingest import read_log
 
     paths = _paths(args)
     spec = read_car(paths.install_root, args.car)
+
+    installed = bridge_state(paths.install_root)
+    if not installed.current:
+        console.print(f"[yellow]{installed.description}[/]")
 
     try:
         log = read_log(Path(args.file))
@@ -583,6 +593,27 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
                 f"{resolution.reason}"
             )
 
+    # The instruction to the driver comes from the same code that made the
+    # prescription, so the two cannot disagree. The rule in AGENTS.md is
+    # that there is only ever one standing instruction.
+    console.print("[bold]to run it:[/]")
+    console.print(f"  car      {args.car}")
+    console.print(f"  track    {args.at or track}")
+    console.print(
+        f"  setup    {source[0].name} with {change.parameter} "
+        f"{change.before_stored:g} -> {change.after_stored:g}"
+    )
+    console.print(
+        "  laps     8 to 10; the tool counts the ones the game counted, and "
+        "you do not have to chase a clean one"
+    )
+    console.print(
+        f"  watch    {watched(change)} -- now "
+        f"{report.understeer_ratio:.3f} on the balance and "
+        f"{report.front_roll_share:.3f} on the roll, and the tool will say "
+        "whether they moved"
+    )
+
     if not args.save:
         console.print("[dim]dry run; pass --save to write a new setup file[/]")
         return 0
@@ -665,6 +696,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     diagnose_cmd.add_argument(
         "--setup", help="the setup to prescribe from, by name; the first one otherwise"
+    )
+    diagnose_cmd.add_argument(
+        "--at",
+        help="the track to drive on, named in the instruction; a practice log does "
+        "not carry the track it was written on",
     )
     diagnose_cmd.add_argument(
         "--save", action="store_true", help="write the change into a new setup file"

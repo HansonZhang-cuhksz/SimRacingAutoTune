@@ -250,3 +250,31 @@ front bar took the front axle's slip against the rear's from 1.199 down to
 1.140 and moved the front's share of the body's roll moment from 0.581 to
 0.548, which is what the rule says it does. The 0.64 s it cost at the peak
 is the rule's own stated cost: the car becomes more nervous on turn-in.
+
+### Two mistakes the driver caught, and what was done about them
+
+The driver read the driving instruction as "drive this setup, ARB_FRONT still
+at mark 1", and pointed out that the new telemetry build had never been
+announced as something to install. Both were real, and both had the same
+shape: something the driver had to act on was left in prose instead of
+being produced and checked.
+
+The causes, and the answers:
+
+- **The instruction was written by hand, beside the prescription, and went
+  stale.** It was issued from one session's diagnosis without the other
+  sessions on disk being compared, and when the comparison changed the
+  answer the earlier instruction was not retracted. `AGENTS.md` now carries
+  R12, R13 and R14: one standing instruction, produced by the same code
+  that produced the prescription, checked against every session on disk,
+  with every required step checked in the world and stated with its
+  location and its verification.
+- **The tool never asked what was installed.** The bridge in the game was
+  still the build from 13:11 while the tool had been written against a
+  newer one, and nothing said so. The tool now reads the version out of
+  the copy in `apps/python` and reports it in `telemetry` and `diagnose`,
+  so a stale build is noticed before a log is written rather than after.
+- **The instruction is now the tool's own output.** `diagnose` ends with
+  the block the driver is meant to follow -- car, track, setup and the
+  change, laps, and what to watch, with the values to watch them against.
+  It cannot drift from the prescription, because it is built from it.

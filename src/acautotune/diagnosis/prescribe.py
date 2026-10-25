@@ -64,6 +64,30 @@ class Resolution:
         return self.change is not None
 
 
+#: The families of adjustment, and what each of them is expected to move.
+#:
+#: The names are prefixes because that is the vocabulary every car agrees
+#: on, and the measures are the ones the telemetry can see.
+FAMILIES: tuple[tuple[str, str], ...] = (
+    ("PRESSURE", "the balance"),
+    ("SPRING_RATE", "the balance and how much the car rolls"),
+    ("ROD_LENGTH", "the balance and how often the suspension is at the bottom of its travel"),
+    ("ARB", "the balance and how much the car rolls"),
+    ("DAMP", "the balance and how the axle settles"),
+    ("CAMBER", "the balance"),
+    ("TOE_OUT", "the balance"),
+    ("WING", "the balance"),
+)
+
+
+def watched(change: Change) -> str:
+    """What the tool will look at to see whether the change did what it should."""
+    for prefix, description in FAMILIES:
+        if change.parameter.startswith(prefix):
+            return description
+    return "the balance"
+
+
 def _direction(parameter: SetupParameter, verb: str) -> int:
     """Which way the stored value has to move for this verb: +1 or -1."""
     if verb in ("softer", "lower"):

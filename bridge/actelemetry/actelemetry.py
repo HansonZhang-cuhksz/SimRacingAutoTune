@@ -42,6 +42,14 @@ import time
 import ac
 import acsys
 
+#: The version of this build.
+#:
+#: The tool reads this out of the copy installed in the game and compares it
+#: with the copy it was written against, so that a stale build in the game
+#: is noticed instead of being discovered from a mislabelled log. Keep it
+#: in step with the package the build script ships.
+VERSION = "0.2.0"
+
 CONFIG_FILE = "config.ini"
 DEFAULT_OUTPUT_DIR = os.path.join(
     os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),

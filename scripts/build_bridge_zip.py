@@ -9,6 +9,7 @@ drags that onto Content Manager, which does the installing.
 
 from __future__ import annotations
 
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -16,10 +17,24 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BRIDGE = ROOT / "bridge" / "actelemetry"
 DIST = ROOT / "dist"
-VERSION = "0.2.0"
 
 # The files that make up the app. Anything else in the folder is not shipped.
 SHIPPED = ("actelemetry.py", "config.ini")
+
+_VERSION = re.compile(r"""^VERSION\s*=\s*["']([^"']+)["']""", re.MULTILINE)
+
+
+def _version() -> str:
+    """The version the bridge source declares.
+
+    It is read out of the bridge rather than written here, so the package and
+    the app cannot drift apart.
+    """
+    text = (BRIDGE / "actelemetry.py").read_text(encoding="utf-8")
+    found = _VERSION.search(text)
+    if not found:
+        raise SystemExit("the bridge does not declare a VERSION")
+    return found.group(1)
 
 
 def build() -> Path:
@@ -30,8 +45,9 @@ def build() -> Path:
     if missing:
         raise SystemExit(f"bridge is missing {', '.join(missing)}")
 
+    version = _version()
     DIST.mkdir(parents=True, exist_ok=True)
-    target = DIST / f"ac-telemetry-{VERSION}.zip"
+    target = DIST / f"ac-telemetry-{version}.zip"
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         for name in SHIPPED:
             archive.write(BRIDGE / name, f"actelemetry/{name}")
