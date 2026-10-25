@@ -175,7 +175,7 @@ The softer front bar costs 0.64 s at the peak and nothing on a typical lap, and 
 The driver comes from a Toyota GR86 on this circuit, and steps on the kerbs hard, because on a light rear-drive road car that is quick. On a 1 750 kg GT3 on slicks at 16 psi it is not. The measurements:
 
 - a wheel is off the ground **48 times per lap** on the quick laps and **59 times** on the slow ones;
-- **11 % of the log is hard sliding** and 2.4 % of it has a wheel in the air;
+- **11 % of the log is hard sliding** and 5 % of it has a wheel in the air;
 - the kerb habit is the same in both stints, which is what makes the paired test fair;
 - the habit **moves with the pace**: the slow laps have 24 % more kerb lifts than the quick ones (correlation 0.34 and 0.59 with the lap time). By the rule in requirement R5 that is the driving, not the car.
 
