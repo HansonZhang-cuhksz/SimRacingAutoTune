@@ -30,9 +30,10 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-#: The words a verdict may take: the prediction held, the prediction did
+#: The words a verdict may take: the prediction held, the prediction held
+#: for the measures that moved but not for all of them, the prediction did
 #: not hold, or there was not enough measured to say.
-VERDICTS = ("confirmed", "falsified", "unclear")
+VERDICTS = ("confirmed", "partly confirmed", "falsified", "unclear")
 
 #: How many decimal places the numbers are rounded to when written, so that
 #: writing the same measurement twice does not churn the file.

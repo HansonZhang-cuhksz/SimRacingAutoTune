@@ -302,3 +302,90 @@ def test_a_lap_with_no_kerbs_has_none() -> None:
     session = analyse(_log(rows, DRIVING_COLUMNS))
     assert session.laps[0].wheel_lift_events == 0
     assert session.laps[0].kerb_events == 0
+
+
+def _accelerating_lap(count: int, offset: float, start_kmh: float, end_kmh: float) -> list[list[float | None]]:
+    """A lap whose speed rises while the driver is at full throttle."""
+    rows = []
+    for step in range(count):
+        fraction = step / count
+        rows.append(
+            [
+                offset + step * 0.02,
+                fraction,
+                0.0,
+                0.5,
+                start_kmh + (end_kmh - start_kmh) * fraction,
+                1.0,
+                0.0,
+                0.072,
+                0.070,
+                1.0,
+                1.0,
+                1.0,
+                1.0,
+            ]
+        )
+    return rows
+
+
+def test_measures_how_hard_the_car_accelerates() -> None:
+    """The speed the car gained over the time it spent at full throttle."""
+    rows = _accelerating_lap(100, 0.0, 100.0, 200.0)
+    rows += _accelerating_lap(100, 2.0, 100.0, 200.0)
+    session = analyse(_log(rows))
+    lap = session.laps[0]
+    # A hundred km/h in two seconds is 13.9 m/s squared.
+    assert lap.accel_ms2 == pytest.approx(13.9, abs=0.6)
+    assert lap.max_speed_kmh == pytest.approx(200.0, abs=1.0)
+
+
+def test_the_session_says_how_fast_the_car_went_and_how_hard_it_pulled() -> None:
+    rows = _accelerating_lap(100, 0.0, 100.0, 200.0)
+    rows += _accelerating_lap(100, 2.0, 100.0, 200.0)
+    session = analyse(_log(rows))
+    assert session.mean_top_speed_kmh == pytest.approx(200.0, abs=1.0)
+    assert session.mean_accel_ms2 == pytest.approx(13.9, abs=0.6)
+
+
+def test_says_what_each_lap_cost_against_the_best_one() -> None:
+    """A session with one slow lap gives away more than a tidy one."""
+    rows: list[list[float | None]] = []
+    time = 0.0
+    for count, length in ((0, 100), (1, 50), (2, 100)):
+        for step in range(length):
+            rows.append(
+                [
+                    time,
+                    step / length,
+                    0.0,
+                    0.5,
+                    150.0,
+                    1.0,
+                    0.0,
+                    0.072,
+                    0.070,
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0,
+                    float(count),
+                    0.0,
+                    0.0,
+                ]
+            )
+            time += 0.02
+
+    # The game publishes a completed lap a tick after the car crosses the
+    # line, so the counter steps on the row after the crossing and the time
+    # of the lap that just ended comes with it.
+    rows[100][13] = 0.0
+    rows[101][13] = 1.0
+    rows[101][14] = 2000.0
+    rows[150][13] = 1.0
+    rows[151][13] = 2.0
+    rows[151][14] = 1000.0
+
+    session = analyse(_log(rows, GAME_COLUMNS))
+    # The mean lap gave half a second away against the best one.
+    assert session.time_lost_per_lap == pytest.approx(0.5, abs=0.05)

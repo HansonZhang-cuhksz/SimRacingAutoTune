@@ -660,3 +660,103 @@ the third a response recorded against the wrong hypothesis. It was rebuilt
 from the logs with the fixed code, and holds two records now, each with
 the rule that was tested: the anti-roll bar from 4 to 1, and the front
 springs from 170 to 160. Both confirmed.
+
+## 2026-10-26 -- the front springs at 150, and what the measurements said
+
+### The session
+
+Fourteen laps the game counted, ten of them under 1:14 and a best of
+1:11.980. The driver's reading was that the car felt clearly less stable
+and slower to accelerate than on the 160 springs, and that the personal
+best was probably the driver improving rather than the car.
+
+The measurements say three things, and none of them is what the driver
+felt.
+
+| | springs 170 | springs 160 | springs 150 |
+|---|---|---|---|
+| laps the game counted | 24 | 11 | 14 |
+| best lap | 1:12.015 | 1:11.990 | 1:11.980 |
+| understeer ratio, median of the laps | 1.2100 | 1.1369 | 1.1303 |
+| front's share of the roll, median of the laps | 0.5813 | 0.5742 | 0.5697 |
+| each lap cost against the best | 4.22 s | 2.04 s | 4.42 s |
+| contacts per lap | 0.21 | 0.09 | 0.07 |
+| kerb strikes per lap | 0.79 | 0.36 | 0.43 |
+| top speed, mean of the laps | 236.3 km/h | 236.7 km/h | 235.2 km/h |
+| acceleration at full throttle | 4.04 m/s² | 4.00 m/s² | 4.01 m/s² |
+
+**The car did not get less stable.** It had fewer contacts per lap and
+fewer kerb strikes per lap than on the 170 springs, and it gave away the
+same time per lap. The session that was tidy was the 160 session.
+
+**The acceleration did not change.** The straight line from 150 to 210
+km/h took 5.587 s, 5.575 s and 5.592 s in the three sessions, and the
+acceleration at full throttle is the same to within a hundredth of a
+metre per second squared.
+
+**The personal best was the driver.** The best lap improved by 0.025 s
+and then by 0.010 s, with the setup changing in between, and no measure of
+the car moved with it.
+
+What did move is the roll: the front's share of it fell at every step,
+which is the rule's own mechanism, and the rule's cost is that the car
+rolls more in the corners. The understeer ratio followed the roll down
+from 1.2100 to 1.1303, and the last step of it was inside the scatter of
+the laps.
+
+### The verdict was too kind
+
+The check said "confirmed", and it had no reason to. The rule names two
+measures: the understeer ratio, which is the symptom, and the front's
+share of the roll, which is the mechanism. The mechanism moved as
+predicted and the symptom did not move far enough to say, and the verdict
+was "confirmed" because one measure had moved in the right direction.
+
+A rule that holds for one measure and not for another has not been
+confirmed. There is now a level between the two:
+
+- **confirmed** -- every measure the rule names moved as it said it would
+- **partly confirmed** -- the measures that moved did so as predicted, and
+  the rest did not move far enough to say, and the measure that stayed
+  quiet is named
+- **falsified** -- a measure moved the other way
+- **unclear** -- nothing moved far enough to be called a result
+
+The atlas records the level, so a rule that only half held is not
+remembered as though it held. The atlas was rebuilt with the new levels:
+the anti-roll bar is partly confirmed, the front springs from 170 to 160
+are confirmed, and the front springs from 160 to 150 are partly
+confirmed.
+
+### The check now says what a session cost
+
+The check said the best lap and the spread of the laps, which are the
+driver's numbers, and left the car's own out. It now says what each lap
+cost against the session's best, how many contacts and kerb strikes there
+were, and what the car did on the straight: the top speed and the
+acceleration at full throttle.
+
+Those are the numbers that answer "the car feels less stable" and "the
+acceleration feels slower", and they are the numbers the next
+prescription will be checked against. A rear wing costs drag, and the
+drag shows up in the top speed and the acceleration, so the next change
+can be judged on the same terms it was made.
+
+### The straight line is a measurement now
+
+The acceleration is the speed the car gained over the time it spent at
+full throttle, and the top speed is the highest each lap reached. Both
+are per lap, both are compared the same way in every session, and neither
+needs a threshold chosen for one car.
+
+### The prescription reads the memory
+
+The prescription now prints what this car has already been told here and
+what came of it, and it does not offer a change to a value the car has
+already had on this track, because the answer to that is already known
+and the atlas holds it.
+
+The next change is the rear wing from 5 to 6, which is what the rule
+book asks for now that the springs are at the end of their range and the
+rear pressure cannot go below the car's own cold pressure.
+

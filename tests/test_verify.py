@@ -5,20 +5,31 @@ from __future__ import annotations
 import pytest
 
 from acautotune.diagnosis.rules import Signature
-from acautotune.diagnosis.verify import CONFIRMED, FALSIFIED, UNCLEAR, verify
+from acautotune.diagnosis.verify import (
+    CONFIRMED,
+    FALSIFIED,
+    PARTLY,
+    UNCLEAR,
+    verify,
+)
 from acautotune.telemetry.balance import BalanceReport, LapBalance
 
 SIGNATURE = (Signature(measure="understeer_ratio", direction="falls"),)
 
+TWO_MEASURES = (
+    Signature(measure="understeer_ratio", direction="falls"),
+    Signature(measure="front_roll_share", direction="falls"),
+)
 
-def _lap(number: int, time_s: float, ratio: float) -> LapBalance:
+
+def _lap(number: int, time_s: float, ratio: float, roll_share: float = 0.58) -> LapBalance:
     return LapBalance(
         number=number,
         lap_time_s=time_s,
         understeer_ratio=ratio,
         front_slip=ratio,
         rear_slip=1.0,
-        front_roll_share=0.58,
+        front_roll_share=roll_share,
         braking_front_share=0.69,
         braking_front_slip=ratio,
         braking_rear_slip=1.0,
@@ -29,15 +40,16 @@ def _lap(number: int, time_s: float, ratio: float) -> LapBalance:
     )
 
 
-def _report(ratios: list[float]) -> BalanceReport:
+def _report(ratios: list[float], roll_share: float = 0.58) -> BalanceReport:
     laps = tuple(
-        _lap(index, 72.0 + index * 0.1, ratio) for index, ratio in enumerate(ratios, 1)
+        _lap(index, 72.0 + index * 0.1, ratio, roll_share)
+        for index, ratio in enumerate(ratios, 1)
     )
     return BalanceReport(
         laps=laps,
         pace_variation=0.05,
         understeer_ratio=sum(ratios) / len(ratios),
-        front_roll_share=0.58,
+        front_roll_share=roll_share,
         braking_front_share=0.69,
         power_rear_slip=1.0,
     )
@@ -91,3 +103,32 @@ def test_the_scatter_of_the_car_decides_what_counts_as_a_result() -> None:
     result = verify(noisy_before, noisy_after, SIGNATURE)
 
     assert result.verdict == UNCLEAR
+
+
+def test_a_rule_that_only_half_holds_is_partly_confirmed() -> None:
+    """A measure that stayed quiet does not make the rule confirmed.
+
+    The front's share of the roll is the mechanism; the understeer ratio is
+    the symptom. When the mechanism moved and the symptom did not, the rule
+    has not been confirmed, and the atlas must not remember it as though it
+    had.
+    """
+    before = _report([1.20, 1.21, 1.19, 1.20, 1.20, 1.21], roll_share=0.58)
+    after = _report([1.10, 1.11, 1.09, 1.10, 1.10, 1.11], roll_share=0.58)
+
+    result = verify(before, after, TWO_MEASURES)
+
+    assert result.verdict == PARTLY
+    assert "front_roll_share" in result.reason
+    assert not result.confirmed
+    assert not result.falsified
+
+
+def test_a_rule_that_holds_for_every_measure_is_confirmed() -> None:
+    before = _report([1.20, 1.21, 1.19, 1.20, 1.20, 1.21], roll_share=0.581)
+    after = _report([1.10, 1.11, 1.09, 1.10, 1.10, 1.11], roll_share=0.574)
+
+    result = verify(before, after, TWO_MEASURES)
+
+    assert result.verdict == CONFIRMED
+    assert result.confirmed

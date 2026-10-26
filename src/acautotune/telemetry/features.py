@@ -62,6 +62,8 @@ class Lap:
     wheel_lift_events: int
     kerb_events: int
     mean_speed_kmh: float
+    max_speed_kmh: float
+    accel_ms2: float | None
     full_throttle_s: float
     braking_s: float
     min_ride_height_front_m: float | None
@@ -122,6 +124,52 @@ class SessionAnalysis:
             return 0.0
         variance = sum((t - mean) ** 2 for t in times) / len(times)
         return math.sqrt(variance) / mean
+
+    @property
+    def time_lost_per_lap(self) -> float | None:
+        """What each lap cost against the best lap of the session.
+
+        The best lap is the reference and every other lap is measured
+        against it, so a session with three ruined laps and a session with
+        one are told apart without a threshold to argue about. It says how
+        much a session gave away, and not why: the pace belongs to whoever
+        was driving.
+        """
+        times = [lap.lap_time_s for lap in self.valid_laps if lap.lap_time_s > 0]
+        if len(times) < 2:
+            return None
+        return (sum(times) / len(times)) - min(times)
+
+    @property
+    def contacts(self) -> int:
+        """How many times the car hit something over the session."""
+        return sum(lap.impact_events for lap in self.valid_laps)
+
+    @property
+    def kerb_strikes(self) -> int:
+        """How many kerbs the car put a wheel over, over the session."""
+        return sum(lap.kerb_events for lap in self.valid_laps)
+
+    @property
+    def mean_top_speed_kmh(self) -> float | None:
+        """The mean of the top speed of each lap.
+
+        The straight-line speed of the car, which the lap times cannot show:
+        a car that drags on the straights and corners well has quick lap
+        times and a low top speed, and the two are different facts.
+        """
+        tops = [lap.max_speed_kmh for lap in self.valid_laps if lap.max_speed_kmh > 0]
+        if not tops:
+            return None
+        return sum(tops) / len(tops)
+
+    @property
+    def mean_accel_ms2(self) -> float | None:
+        """How hard the car accelerates when the driver is at full throttle."""
+        values = [lap.accel_ms2 for lap in self.valid_laps if lap.accel_ms2 is not None]
+        if not values:
+            return None
+        return sum(values) / len(values)
 
 
 @dataclass(frozen=True)
@@ -609,6 +657,26 @@ def analyse(log: TelemetryLog) -> SessionAnalysis:
         full_throttle = sum(1 for v in gas if v is not None and v > 0.95)
         braking = sum(1 for v in brake if v is not None and v > 0.05)
 
+        # How hard the car accelerates when the driver asks, and how fast it
+        # gets. The acceleration is the speed the car gained over the time
+        # it spent at full throttle, so it answers the question the lap
+        # times cannot: whether the car pulls away as hard as it did. The
+        # top speed says the same thing at the other end of the straight.
+        accel = None
+        gained = 0.0
+        seconds = 0.0
+        for index in range(1, len(speed)):
+            if speed[index] is None or speed[index - 1] is None:
+                continue
+            if gas[index] is None or gas[index - 1] is None:
+                continue
+            if gas[index] < 0.95 and gas[index - 1] < 0.95:
+                continue
+            gained += float(speed[index]) - float(speed[index - 1])
+            seconds += 1.0 / max(log.sample_hz, 1.0)
+        if seconds > 1.0:
+            accel = gained / seconds / 3.6
+
         laps.append(
             Lap(
                 number=number,
@@ -630,6 +698,8 @@ def analyse(log: TelemetryLog) -> SessionAnalysis:
                 ),
                 kerb_events=_kerb_events(_slice(log, start, end, "acc_g_1")),
                 mean_speed_kmh=_stat(speed, "mean") or 0.0,
+                max_speed_kmh=_stat(speed, "max") or 0.0,
+                accel_ms2=accel,
                 full_throttle_s=full_throttle / max(log.sample_hz, 1.0),
                 braking_s=braking / max(log.sample_hz, 1.0),
                 min_ride_height_front_m=_stat(front, "min"),

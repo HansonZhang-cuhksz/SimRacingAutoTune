@@ -27,6 +27,7 @@ from .rules import Signature
 SIGNIFICANCE = 2.0
 
 CONFIRMED = "confirmed"
+PARTLY = "partly confirmed"
 FALSIFIED = "falsified"
 UNCLEAR = "unclear"
 
@@ -54,6 +55,11 @@ class Verification:
     @property
     def confirmed(self) -> bool:
         return self.verdict == CONFIRMED
+
+    @property
+    def partly(self) -> bool:
+        """Whether the change held for the measures that moved, but not for all."""
+        return self.verdict == PARTLY
 
     @property
     def falsified(self) -> bool:
@@ -166,14 +172,25 @@ def verify(
     # it. The direct one is the cleaner measurement, because the consequence
     # also depends on how the car was driven, so an inconclusive consequence
     # does not undo a confirmed cause.
+    #
+    # A rule that holds for one measure and not for another has not been
+    # confirmed, and calling it confirmed is how a prescription that only
+    # half worked ends up trusted. It is partly confirmed, and the measure
+    # that stayed quiet is named.
     quiet = [item for item in measurements if not item.significant]
-    reason = "every measure the rule names moved the way it said it would"
     if quiet:
         names = ", ".join(item.measure for item in quiet)
-        reason = f"the measures that moved did so as predicted; {names} did not move far enough to say"
+        return Verification(
+            verdict=PARTLY,
+            measurements=tuple(measurements),
+            reason=(
+                "the measures that moved did so as predicted; "
+                f"{names} did not move far enough to say"
+            ),
+        )
 
     return Verification(
         verdict=CONFIRMED,
         measurements=tuple(measurements),
-        reason=reason,
+        reason="every measure the rule names moved the way it said it would",
     )

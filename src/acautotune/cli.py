@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import sys
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -566,6 +567,13 @@ def cmd_analyse(args: argparse.Namespace) -> int:
             f"{lifts} kerb strikes with a wheel off the ground and {kerbs} vertical "
             f"bounces over the counted laps"
         )
+    top_speed = session.mean_top_speed_kmh
+    accel = session.mean_accel_ms2
+    if top_speed is not None and accel is not None:
+        console.print(
+            f"the car reached {top_speed:.1f} km/h on the average lap and accelerated "
+            f"at {accel:.2f} m/s² at full throttle"
+        )
     console.print(
         "[dim]time is the game's own lap time; hits are contacts beyond what the "
         "tyres can do[/]"
@@ -657,6 +665,25 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
 
     diagnosis = diagnose(report, session, declared_brake_bias=bias)
 
+    # What this car has already been told here, and what came of it. The
+    # memory is the point of the atlas: a prescription that ignores it will
+    # walk the car back into a setup that was already found wanting.
+    from .diagnosis.atlas import Atlas
+
+    track_id = args.at or "unknown"
+    atlas_path = (
+        Path(__file__).resolve().parents[2] / "var" / "atlas" / f"{args.car}__{track_id}.json"
+    )
+    atlas = Atlas.load(atlas_path)
+    if atlas.responses:
+        console.print("[bold]what this car has tried here:[/]")
+        for response in atlas.responses:
+            console.print(
+                f"  {response.measured_at[:10]}  {response.parameter} "
+                f"{response.before:g} -> {response.after:g}  "
+                f"({response.rule_id}, {response.verdict})"
+            )
+
     console.print(
         f"[bold]{Path(args.file).name}[/]  {len(report.laps)} laps the game counted, "
         f"pace variation {report.pace_variation * 100:.2f} %"
@@ -721,6 +748,26 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     resolutions = []
     for _stage, _confidence, _order, prescription, candidate in proposals:
         resolution = resolve(spec, setup, candidate)
+        if resolution.made:
+            # A value the car has already had on this track is not offered
+            # again: the answer to it is already known, and the atlas holds
+            # it.
+            tried = atlas.find(
+                args.car,
+                track_id,
+                resolution.change.parameter,
+                resolution.change.after_stored,
+            )
+            if tried is not None:
+                resolution = replace(
+                    resolution,
+                    change=None,
+                    reason=(
+                        f"{resolution.change.parameter} has already been at "
+                        f"{resolution.change.after_stored:g} here: {tried.verdict} "
+                        f"on {tried.measured_at[:10]}"
+                    ),
+                )
         resolutions.append((resolution, prescription))
         if resolution.made:
             change = resolution.change
@@ -828,6 +875,11 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     write_setup(target, changed)
     console.print(f"[green]written[/] {target}")
     return 0
+
+
+def _plural(count: int, one: str, many: str) -> str:
+    """A count and the word that goes with it."""
+    return f"{count} {one if count == 1 else many}"
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
@@ -1068,6 +1120,27 @@ def cmd_verify(args: argparse.Namespace) -> int:
             f"{'tighter' if tighter > 0 else 'more spread out'} by "
             f"{abs(tighter) * 100:.2f} points of pace variation"
         )
+        lost_before = before_session.time_lost_per_lap
+        lost_after = after_session.time_lost_per_lap
+        if lost_before is not None and lost_after is not None:
+            console.print(
+                f"  cost:  each lap cost {lost_after:.2f} s against the session's "
+                f"best, against {lost_before:.2f} s before; "
+                f"{_plural(after_session.contacts, 'contact', 'contacts')} and "
+                f"{_plural(after_session.kerb_strikes, 'kerb strike', 'kerb strikes')}"
+                f", against {before_session.contacts} and "
+                f"{before_session.kerb_strikes}"
+            )
+        top_before = before_session.mean_top_speed_kmh
+        top_after = after_session.mean_top_speed_kmh
+        accel_before = before_session.mean_accel_ms2
+        accel_after = after_session.mean_accel_ms2
+        if None not in (top_before, top_after, accel_before, accel_after):
+            console.print(
+                f"  straights: the top speed {top_after:.1f} km/h against "
+                f"{top_before:.1f}, and the acceleration {accel_after:.2f} m/s² against "
+                f"{accel_before:.2f}"
+            )
         if slower > 0.05 and tighter > 0:
             console.print(
                 "  [yellow]the peak got slower while the laps got tighter: either the "
