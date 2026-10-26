@@ -272,37 +272,49 @@ def _log_start(path: Path) -> datetime | None:
         return None
 
 
-def session_setup(setups_root: Path, car_id: str, log_path: Path) -> SetupValues | None:
-    """The setup a session was run with, when the game recorded it.
+def setup_between(
+    setups_root: Path, car_id: str, start: datetime, end: datetime
+) -> SetupValues | None:
+    """The setup the game recorded between two times, if it recorded one then.
 
     The game writes the setup it used to `setups/<car>/generic/last.ini`.
     That file is the only record of what the car was actually running: a
     telemetry log does not say, and the setup saved under a name may be a
     different one entirely.
 
-    It only counts as *this* session's setup if it was written during that
-    session. The log's name carries the time the session started and the
-    file's own timestamp is when it last changed, so the window is the
-    session's. When the driver changes the setup in the garage afterwards
-    the file moves out of the window, and the tool says it does not know
-    rather than attributing a setup to a session that did not run it.
+    It only counts as the session's setup if it was written during that
+    session. When the driver changes the setup in the garage afterwards the
+    file moves out of the window, and the tool says it does not know rather
+    than attributing a setup to a session that did not run it.
     """
     last = last_setup_path(setups_root, car_id)
     if last is None:
         return None
-    start = _log_start(log_path)
-    if start is None:
-        return None
     try:
         written = datetime.fromtimestamp(last.stat().st_mtime)
-        finished = datetime.fromtimestamp(log_path.stat().st_mtime)
     except OSError:
         return None
     if written < start - timedelta(minutes=1):
         return None
-    if written > finished + timedelta(minutes=10):
+    if written > end + timedelta(minutes=10):
         return None
     try:
         return read_setup(last)
     except SetupError:
         return None
+
+
+def session_setup(setups_root: Path, car_id: str, log_path: Path) -> SetupValues | None:
+    """The setup a session was run with, when the game recorded it.
+
+    The window is the session's: the log's name carries the time the
+    session started, and the log's own timestamp is when it last changed.
+    """
+    start = _log_start(log_path)
+    if start is None:
+        return None
+    try:
+        finished = datetime.fromtimestamp(log_path.stat().st_mtime)
+    except OSError:
+        return None
+    return setup_between(setups_root, car_id, start, finished)

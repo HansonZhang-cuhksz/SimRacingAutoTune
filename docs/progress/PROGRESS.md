@@ -498,3 +498,57 @@ written whether or not our bridge is working.
 R15 in AGENTS.md: answer the question that was asked, first and briefly.
 The driver asked how to set the spring rate and was answered about
 something else. The answer was not wrong; it was not the answer.
+### What the 26 October session actually was
+
+The game kept its own record of the session, and the tool can now read it:
+`acautotune laps` parses `Documents/Assetto Corsa/aim/telemetry_dump.act`,
+the dump the game writes at the end of every session whether or not our
+bridge is working. It is a memory dump of the game's telemetry structures
+-- the channels, their rates and their samples -- and the format was found
+by reading the file and checking every claim against the game's own log.
+
+`LAP_BEACON` turned out to be a lap *counter*, not a lap time, so the lap
+times come from the instants it steps, and `SPLINE_POSITION` is what tells
+a real lap from an abandoned attempt.
+
+The session was eight laps:
+
+| lap | time | | lap | time |
+|---|---|---|---|---|
+| 1 | 1:12.880 | | 5 | 1:15.190 |
+| 2 | 1:13.600 | | 6 | **1:12.800** |
+| 3 | 1:13.270 | | 7 | 1:15.340 |
+| 4 | 1:36.750 (off) | | 8 | 1:12.990 |
+
+Five of the eight were under 1:14. The session began with three aborted
+attempts, the car put back on the grid each time, and two of the eight
+laps ended in an off -- the lap-4 minimum speed is 0 km/h.
+
+The setup the session ran is known too, from the game's own `last.ini`:
+`ARB_FRONT=4`, `SPRING_RATE_LF=160`, `SPRING_RATE_RF=160`, `ARB_REAR=5`,
+`PRESSURE_*=16`, `WING_1=1`, `WING_2=5`, `FRONT_BIAS=72`. So it was the
+third cell of the paired test: mark 4 with the front springs two clicks
+softer.
+
+### Reading it against the 25 October stint
+
+| | mark 4, springs 170 | mark 4, springs 160 |
+|---|---|---|
+| laps the game counted | 24 | 8 |
+| laps under 1:14 | 15 | 5 |
+| best lap | 1:12.015 | 1:12.800 |
+| mean of the laps under 1:14 | 73.045 | 73.108 |
+| spread of those laps | 0.482 s | 0.328 s |
+
+The mean of the quick laps is the same to within a sixtieth, the spread is
+tighter, and the peak is 0.785 s slower. That is the shape of a car that
+works more consistently and gives some of it away at the peak -- which is
+what a softer front spring is supposed to do, but the numbers do not
+separate the spring rate from the day: eight laps, two offs and three
+resets is a thin sample.
+
+What cannot be checked at all is the balance. The game's dump has no
+per-corner slip angles and no wheel loads, so the rule's predicted effect
+-- the front's share of the roll moment falling, the front sliding less
+against the rear -- cannot be measured on this session. The verdict waits
+for a clean run with the fixed bridge.

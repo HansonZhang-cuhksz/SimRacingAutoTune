@@ -18,7 +18,7 @@ from pathlib import Path
 from rich.console import Console
 from rich.table import Table
 
-from .ac.cars import classify_cars, list_cars_with_physics, read_car
+from .ac.cars import classify_cars, corner_sibling, list_cars_with_physics, read_car
 from .ac.setups import (
     describe_change,
     last_setup_path,
@@ -381,6 +381,106 @@ def _parse_lap_time(text: str) -> float:
         return float(text)
     except ValueError:
         raise ValueError(f"cannot read {text!r} as a lap time") from None
+
+
+def cmd_laps(args: argparse.Namespace) -> int:
+    """The laps of the last session, from the telemetry the game wrote itself.
+
+    The game writes a dump of its own telemetry at the end of every
+    session. It is a backstop: a session our own bridge lost is still a
+    session that can be measured.
+    """
+    from datetime import datetime, timedelta
+
+    from .ac.setups import setup_between
+    from .diagnosis.rules import default_rules
+    from .telemetry.act_dump import (
+        LAP_CHANNEL,
+        DumpError,
+        Pace,
+        counted_laps,
+        find_dump,
+        format_lap_time,
+        read_channels,
+    )
+
+    paths = _paths(args)
+    dump = Path(args.file) if args.file else find_dump(paths.documents_root)
+    if dump is None:
+        console.print(
+            f"[yellow]the game has written no telemetry dump in {paths.documents_root / 'aim'}[/]"
+        )
+        console.print("[dim]the dump is written when a session ends[/]")
+        return 1
+
+    try:
+        channels = read_channels(dump)
+        laps = counted_laps(channels)
+    except DumpError as error:
+        console.print(f"[red]{error}[/]")
+        return 1
+
+    if not laps:
+        console.print(f"[yellow]{dump.name} holds no lap the game counted[/]")
+        return 1
+
+    table = Table("lap", "time", "from", "to", "min speed")
+    for lap in laps:
+        table.add_row(
+            str(lap.number),
+            format_lap_time(lap.time_s),
+            f"{lap.start_s:.1f}s",
+            f"{lap.end_s:.1f}s",
+            f"{lap.min_speed_kmh:.0f} km/h",
+        )
+    console.print(table)
+
+    times = [lap.time_ms for lap in laps]
+    pace = Pace.of(times)
+    console.print(
+        f"[bold]{pace.laps} laps[/]   best {format_lap_time(pace.best_s)}   "
+        f"mean {format_lap_time(pace.mean_s)}   median {format_lap_time(pace.median_s)}   "
+        f"spread {pace.spread_s:.3f} s"
+    )
+    if args.faster_than:
+        limit = _parse_lap_time(args.faster_than)
+        quick = [value for value in times if value / 1000.0 < limit]
+        console.print(
+            f"{len(quick)} of {len(times)} laps under {format_lap_time(limit)}"
+        )
+
+    if args.car:
+        duration = channels[LAP_CHANNEL].duration_s
+        try:
+            end = datetime.fromtimestamp(dump.stat().st_mtime)
+        except OSError:
+            end = datetime.now()
+        fitted = setup_between(
+            paths.setups_root, args.car, end - timedelta(seconds=duration), end
+        )
+        if fitted is None:
+            console.print(
+                "[dim]the game did not record which setup this session ran[/]"
+            )
+            return 0
+        wanted = {
+            candidate.parameter
+            for rule in default_rules()
+            for candidate in rule.candidates
+        }
+        # A change to one corner of an axle is made to the whole axle, so the
+        # other corner is part of the same fact and is shown with it.
+        for key in list(wanted):
+            sibling = corner_sibling(key)
+            if sibling:
+                wanted.add(sibling)
+        shown = [
+            f"{key}={fitted.get(key):g}"
+            for key in sorted(wanted)
+            if fitted.get(key) is not None
+        ]
+        console.print("[dim]the setup this session ran:[/] " + "  ".join(shown))
+    return 0
 
 
 def cmd_analyse(args: argparse.Namespace) -> int:
@@ -885,6 +985,20 @@ def build_parser() -> argparse.ArgumentParser:
     telemetry.add_argument("--file", help="one log to read instead of the folder")
     telemetry.add_argument("--dir", help="where the logs are")
     telemetry.set_defaults(func=cmd_telemetry)
+
+    laps_cmd = sub.add_parser(
+        "laps",
+        help="the laps of the last session, from the telemetry the game wrote itself",
+    )
+    laps_cmd.add_argument("--file", help="one dump to read instead of the game's own")
+    laps_cmd.add_argument(
+        "--faster-than",
+        help="only count laps faster than this, written as 1:14 or as 74 seconds",
+    )
+    laps_cmd.add_argument(
+        "--car", help="the car that was driven, to show the setup the session ran"
+    )
+    laps_cmd.set_defaults(func=cmd_laps)
 
     analyse_cmd = sub.add_parser("analyse", help="per-lap features of a telemetry log")
     analyse_cmd.add_argument("--file", required=True, help="the log to read")
