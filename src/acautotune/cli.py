@@ -21,9 +21,11 @@ from rich.table import Table
 from .ac.cars import classify_cars, list_cars_with_physics, read_car
 from .ac.setups import (
     describe_change,
+    last_setup_path,
     list_setups,
     nudge,
     read_setup,
+    session_setup,
     write_setup,
 )
 from .ac.tracks import list_layouts, list_tracks, read_track
@@ -525,7 +527,22 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
             )
             return 1
         source = named
-    setup = read_setup(source[0])
+
+    # The setup the car was actually running is the baseline a prescription
+    # has to be computed from. The game recorded it, and the log did not.
+    fitted = session_setup(paths.setups_root, args.car, Path(args.file))
+    if fitted is not None:
+        setup = fitted
+        console.print(
+            f"[dim]setup fitted in this session, from the game's own record: "
+            f"{last_setup_path(paths.setups_root, args.car)}[/]"
+        )
+    else:
+        setup = read_setup(source[0])
+        console.print(
+            f"[dim]setup from {source[0].name}; the game did not record which setup "
+            "this session ran[/]"
+        )
 
     session = analyse(log)
     report = measure(log, session)
@@ -699,6 +716,26 @@ def cmd_verify(args: argparse.Namespace) -> int:
     if parameter is None:
         console.print(f"[red]{spec.car_id} does not have {args.parameter}[/]")
         return 1
+
+    # Did the car actually run the setups this check assumes? The game
+    # recorded them; the logs did not. A prescription checked against a
+    # session that never had the change applied proves nothing, and the
+    # verdict would be read as a statement about the car.
+    for label, path, claimed in (
+        ("before", Path(args.against), args.before),
+        ("after", Path(args.file), args.to),
+    ):
+        fitted = session_setup(paths.setups_root, args.car, path)
+        if fitted is None:
+            continue
+        actual = fitted.get(parameter.key)
+        if actual is None:
+            continue
+        if abs(actual - claimed) > 1e-9:
+            console.print(
+                f"[yellow]the {label} session ran {parameter.key} = {actual:g}, not "
+                f"{claimed:g}: this check assumes a change that was not fitted[/]"
+            )
 
     # The change itself says which way it went, and the rule is found by
     # that: the same adjustment can be changed in opposite directions by

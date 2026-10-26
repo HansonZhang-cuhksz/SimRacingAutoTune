@@ -23,7 +23,9 @@ writes metadata exactly as it was read.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from .cars import CarSpec, SetupParameter
@@ -248,3 +250,59 @@ def find_setup(setups_root: Path, car_id: str, track_id: str, name: str) -> Path
     if candidate.is_file():
         return candidate
     return None
+
+
+def last_setup_path(setups_root: Path, car_id: str) -> Path | None:
+    """Where the game keeps the setup the car was last running."""
+    candidate = setups_root / car_id / "generic" / "last.ini"
+    return candidate if candidate.is_file() else None
+
+
+_LOG_NAME = re.compile(r"ac-(\d{8})-(\d{6})")
+
+
+def _log_start(path: Path) -> datetime | None:
+    """When a telemetry log's session started, from the name the bridge gave it."""
+    match = _LOG_NAME.search(path.name)
+    if not match:
+        return None
+    try:
+        return datetime.strptime(match.group(1) + match.group(2), "%Y%m%d%H%M%S")
+    except ValueError:
+        return None
+
+
+def session_setup(setups_root: Path, car_id: str, log_path: Path) -> SetupValues | None:
+    """The setup a session was run with, when the game recorded it.
+
+    The game writes the setup it used to `setups/<car>/generic/last.ini`.
+    That file is the only record of what the car was actually running: a
+    telemetry log does not say, and the setup saved under a name may be a
+    different one entirely.
+
+    It only counts as *this* session's setup if it was written during that
+    session. The log's name carries the time the session started and the
+    file's own timestamp is when it last changed, so the window is the
+    session's. When the driver changes the setup in the garage afterwards
+    the file moves out of the window, and the tool says it does not know
+    rather than attributing a setup to a session that did not run it.
+    """
+    last = last_setup_path(setups_root, car_id)
+    if last is None:
+        return None
+    start = _log_start(log_path)
+    if start is None:
+        return None
+    try:
+        written = datetime.fromtimestamp(last.stat().st_mtime)
+        finished = datetime.fromtimestamp(log_path.stat().st_mtime)
+    except OSError:
+        return None
+    if written < start - timedelta(minutes=1):
+        return None
+    if written > finished + timedelta(minutes=10):
+        return None
+    try:
+        return read_setup(last)
+    except SetupError:
+        return None
