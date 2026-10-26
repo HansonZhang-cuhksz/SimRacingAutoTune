@@ -1,50 +1,49 @@
-"""The session the game recorded for itself.
-
-Assetto Corsa writes a telemetry dump of its own at the end of every
-session: `Documents/Assetto Corsa/aim/telemetry_dump.act`. It is a dump
-of the game's telemetry structures -- the channels, their sampling rates
-and their samples -- and the game writes it whether or not our own bridge
-is working.
-
-On 26 October 2026 our bridge raised on every sample, and the session
-was lost from our point of view: a log with a header and no rows. The
-game's own dump had the whole session in it -- eight laps, their times,
-the speed trace, the steering. So a session our bridge missed is still a
-session that can be measured, and this module reads it.
-
-The format is not documented anywhere. What is written here was found by
-reading the file and checking every claim against the game's own log: the
-channel count and frequency in the dump match the "Saving telemetry
-channel X with N samples @ H" lines the game writes at the end of a
-session, one for one.
-
-    [0, 1068)                      session header: the car, the driver, the track
-    then, one block per channel:
-
-        [B+0    , B+1480)           descriptor (1480 bytes)
-            +412  char[]  channel name, NUL terminated
-            +444  int32   channel id
-            +448  int32   sampling frequency [Hz]
-            +452  int32   sample count
-            +456  int32   0x00007FFC   (the marker the blocks are found by)
-        [B+1480 , B+1480+4*count)  float32 samples
-
-    The next block starts at B+1480+4*count-412, which is the next
-    channel's name field.
-
-`LAP_BEACON` is a lap *counter*, not a lap time. It steps when the car
-crosses the line, so the lap times come from the instants of those steps,
-and `SPLINE_POSITION` is used to tell a real lap from an abandoned
-attempt: the car being put back on the grid is a jump in the spline, not
-a wrap.
-"""
-
 from __future__ import annotations
 
 import struct
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import fmean, median, stdev
+
+# The session the game recorded for itself.
+#
+# Assetto Corsa writes a telemetry dump of its own at the end of every
+# session: `Documents/Assetto Corsa/aim/telemetry_dump.act`. It is a dump
+# of the game's telemetry structures -- the channels, their sampling rates
+# and their samples -- and the game writes it whether or not our own bridge
+# is working.
+#
+# On 26 October 2026 our bridge raised on every sample, and the session
+# was lost from our point of view: a log with a header and no rows. The
+# game's own dump had the whole session in it -- eight laps, their times,
+# the speed trace, the steering. So a session our bridge missed is still a
+# session that can be measured, and this module reads it.
+#
+# The format is not documented anywhere. What is written here was found by
+# reading the file and checking every claim against the game's own log: the
+# channel count and frequency in the dump match the "Saving telemetry
+# channel X with N samples @ H" lines the game writes at the end of a
+# session, one for one.
+#
+#     [0, 1068)                      session header: the car, the driver, the track
+#     then, one block per channel:
+#
+#         [B+0    , B+1480)           descriptor (1480 bytes)
+#             +412  char[]  channel name, NUL terminated
+#             +444  int32   channel id
+#             +448  int32   sampling frequency [Hz]
+#             +452  int32   sample count
+#             +456  int32   0x00007FFC   (the marker the blocks are found by)
+#         [B+1480 , B+1480+4*count)  float32 samples
+#
+#     The next block starts at B+1480+4*count-412, which is the next
+#     channel's name field.
+#
+# `LAP_BEACON` is a lap *counter*, not a lap time. It steps when the car
+# crosses the line, so the lap times come from the instants of those steps,
+# and `SPLINE_POSITION` is used to tell a real lap from an abandoned
+# attempt: the car being put back on the grid is a jump in the spline, not
+# a wrap.
 
 #: The size of the session header before the first channel block.
 META = 1068

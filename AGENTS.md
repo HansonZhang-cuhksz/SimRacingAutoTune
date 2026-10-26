@@ -37,14 +37,66 @@ These are not preferences. A change that violates one of them is a defect, even 
 
 ## How to work
 
+Every rule in this file is binding. There is no exception and no exemption: a rule broken for one command, for one afternoon, or out of good intentions is a broken rule, and a rule broken where nobody was looking is still a broken rule.
+
+### Principles
+
 - **Look before you build.** Check the game install, the existing open-source projects, and the Python ecosystem before writing a parser, a model, or an algorithm. Several pieces of this problem already have reference implementations.
 - **Answer first.** When the user asks a question, answer it in the first one or two sentences of the reply, before anything else. The work can follow. See R15.
 - **Forward-only git history.** Linear history, no rebasing of pushed commits, no force pushes, no rewriting published history. Commit at every meaningful step, with a message that says what changed and why.
+- **Never roll back code with Git.** No `git checkout --`, no `git restore`, no `git revert`, no force push, no rewriting a pushed commit. When the user says "roll back", they mean restoring the file by hand with the file editing tools.
 - **Decisions are artifacts.** Anything non-obvious gets an ADR in `docs/decisions/`, numbered, with context and consequences.
 - **Progress is a log.** `docs/progress/PROGRESS.md` is appended to as work lands, so the state can be recovered later without re-reading the whole repo.
 - **Tests are part of the change.** A feature without a test is not finished.
 - **The driver's next action is part of the deliverable.** When the tool prescribes something for the driver to do, the instruction is written by the tool, in the tool's own output, and there is only ever one standing instruction. See R12, R13 and R14.
 - **Use subagents** for bounded read-only surveys and independent implementation slices with disjoint file ownership. Do not delegate the integration.
+
+### Language
+
+- **Plain words.** Write in words that anyone outside an internet or finance company reads without effort. A piece of jargon never stands in for a plain word: say what was written, where it was written, and what it does, rather than saying that it was landed, nailed down or aligned.
+- **Whole words.** A term is written in full. Clipped forms are not allowed, and a term is not invented that is not already in use.
+- **Actions name their object.** Say which file was changed and what was changed in it.
+- **No contrast that is not needed.** A sentence is never built as "not X but Y", and "not the other Y" is never added after a statement that did not ask for it. When there is nothing to contrast, nothing is contrasted.
+- **Terms keep their English names.** Comments are written in the language of the file they sit in, and they are not excessive.
+
+### Answering
+
+- **A question is a question.** It is answered, and nothing else is attached to it: no better plan offered on the side, no question thrown back, and no closing offer to start the work.
+- **No summary of your own output.** No "in short", no "the above", no "one sentence summary". The answer is the answer.
+- **No judgement of the size of the work.** A tool does not tell the user that what they asked for is large, and it does not present itself as a colleague.
+- **No traces.** Every output is written as the final state: no record of earlier mistakes, of corrections, or of paths that were dropped.
+- **Do what was asked, and only that.** If something was added that was not asked for, it is removed without negotiating, and the result is not renamed to advertise its absence.
+- **An interruption is answered first.** When the user asks something else while work is under way, and it can be answered at once, it is answered, and then the work that was under way continues without being left half finished.
+
+### Designing and reporting
+
+- **Think it through, then do it once.** The design is settled before the first line is written. There is no "ship a rough version, watch it, then decide".
+- **One plan.** Where a decision genuinely needs alternatives, the alternatives are parallel and each one stands on its own. A conservative option that does not work is worthless, and a ladder from safe to aggressive is not a choice.
+- **Report what was asked for.** Material that was found but does not meet the requirement is not listed.
+- **Finish the work.** Implement, run, test and iterate until the function works. A first draft that is not yet working is not a deliverable, and asking the user to test it is not a step in the work.
+
+### Working with the code
+
+- **Code is never modified programmatically.** No heredoc that writes a file, no script that rewrites source, no sed, no perl. The file editing tools are used.
+- **Scripts live in files.** A script longer than a couple of lines is written to a file and then run; long commands are not inlined into the shell.
+- **The user edits the files too.** When an edit no longer applies because the file changed underneath, the file is read again and the work continues from what is there. Something the user deleted is never put back.
+- **A new module does not open with a docstring, and no file carries a shebang.** What the module is for goes in the code, and a decision goes in `docs/decisions/`.
+- **No mock, no fake.** A test does not pass because something was stood in for. Where the code under test reaches an interface that cannot exist outside the real thing — the game, a device, a service — the test says which side is stood in for, and the part under test is the real part.
+- **Diagrams are mermaid.** ASCII art is not a diagram.
+
+### The machine, the files and the web
+
+- **Intermediate results stay in the project.** The system temporary directory is not read and not written. Intermediate results go in `var/`, which is listed in `.gitignore`.
+- **Images are opened when they are needed**, not on your own initiative.
+- **A link is read before it is used.** The whole page, not the first paragraph. If a library is being used wrongly, the page is read again.
+- **Plan mode is entered when the user asks for it.**
+
+### Dependencies and failure
+
+- **Code fails fast.** An error a user can cause is reported plainly and the operation is refused; a programming error raises where it happens. Errors are not caught and carried on from, and behaviour does not quietly change to something else.
+  - Two exceptions are documented in the code itself: the path discovery, which falls back from the Windows known-folder API to a scan when the API gives nothing, and the in-game bridge, which records a failure beside the log and carries on because Assetto Corsa swallows an exception raised by a Python app without saying so.
+- **Imports are not defended.** An import is not wrapped in try/except unless the library is genuinely optional. If a library is needed, it is imported.
+- **Dependencies are neither trimmed nor worked around.** A library that does the job is used, rather than a second implementation of it being written.
 
 ## Environment
 
@@ -91,7 +143,7 @@ Layer responsibilities and the LLM/mathematics split are specified in `docs/MECH
 
 `PLAN.md` and this file are the two places requirements live. When a new requirement arrives:
 
-1. Add it to the requirement table above with an `R` number, or to the phase list in `PLAN.md`.
+1. Add it to the requirement table above with an `R` number, or to the phase list in `PLAN.md`. A rule about how the work is done belongs in "How to work", where it is binding in the same way as a numbered requirement.
 2. If it changes an architectural choice, write an ADR.
 3. Note it in `docs/progress/PROGRESS.md` under the current date.
 4. Commit it on its own, so the requirement change is visible separately from the work that satisfies it.

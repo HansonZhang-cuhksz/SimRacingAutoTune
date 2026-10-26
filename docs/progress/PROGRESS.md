@@ -552,3 +552,33 @@ per-corner slip angles and no wheel loads, so the rule's predicted effect
 -- the front's share of the roll moment falling, the front sliding less
 against the rear -- cannot be measured on this session. The verdict waits
 for a clean run with the fixed bridge.
+
+## 2026-10-26 -- the working contract, merged in
+
+The working rules of this project are now written down in `AGENTS.md`,
+under "How to work", and they are binding in the same way as the numbered
+requirements: no exceptions, no exemptions, and none of them excused by
+being one-off, temporary, or made in good faith.
+
+They cover the language and the wording, how a question is answered, how a
+design is arrived at and reported, how code is edited, what the machine
+and the web are used for, and how dependencies and failures are handled.
+
+Three of them changed the code on the day they landed:
+
+- **Imports are not defended.** `paths.py` wrapped `import winreg` in a
+  `try`/`except ImportError`, on the theory that the tool might run
+  somewhere that is not Windows. The tool is Windows-only by definition,
+  so the import is now direct and the exception is gone.
+- **Intermediate results stay in the project.** The bridge self-test used
+  the system temporary directory for the copy of the bridge it drives. It
+  now uses `var/bridge-check/`, which is inside the project and listed in
+  `.gitignore`, and removes what it made.
+- **A new module does not open with a docstring.** The two modules added
+  on 26 October opened with one; both now carry their explanation as
+  comments inside the module, and the format of the game's own telemetry
+  dump is written down there where the reader is.
+
+The scratch scripts left in the system temporary directory by the sessions
+of 25 and 26 October were removed. Everything they found is in this log
+and in the code.

@@ -1,20 +1,3 @@
-"""Prove that the bridge installed in the game can actually write a row.
-
-A bridge that cannot write a row does not fail loudly. It leaves a log
-with a header and no rows, which looks exactly like a session that never
-happened -- and that is how a sixteen-minute stint was lost on 26 October
-2026, to a one-argument call that raised on every sample.
-
-So the tool does not take the bridge on trust. It copies the file that is
-in the game, points it at a temporary folder, and drives it the way the
-game drives it, with a stand-in for the game's own API. If it writes a
-row, the bridge in the game works. If it does not, the tool says so
-*before* anyone is asked to spend a stint finding out.
-
-Nothing is written into the game. The copy is in a temporary folder, and
-so is the log it writes.
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -28,6 +11,29 @@ from pathlib import Path
 from types import ModuleType
 
 from .bridge import _version_of
+
+#: Where the check puts the copy of the bridge it drives.
+#:
+#: The project's own `var/` folder, which is listed in `.gitignore`, and not
+#: the system temporary directory: an intermediate result belongs in the
+#: project, where it can be found.
+SCRATCH_ROOT = Path(__file__).resolve().parents[3] / "var" / "bridge-check"
+
+# Proves that the bridge installed in the game can actually write a row.
+#
+# A bridge that cannot write a row does not fail loudly. It leaves a log
+# with a header and no rows, which looks exactly like a session that never
+# happened -- and that is how a sixteen-minute stint was lost on 26 October
+# 2026, to a one-argument call that raised on every sample.
+#
+# So the tool does not take the bridge on trust. It copies the file that is
+# in the game, points it at a temporary folder, and drives it the way the
+# game drives it, with a stand-in for the game's own API. If it writes a
+# row, the bridge in the game works. If it does not, the tool says so
+# *before* anyone is asked to spend a stint finding out.
+#
+# Nothing is written into the game. The copy is in a temporary folder, and
+# so is the log it writes.
 
 #: The shape of each channel the game publishes.
 #:
@@ -263,8 +269,11 @@ def check(install_root: Path, samples: int = 5) -> BridgeCheck:
             detail="no telemetry bridge is installed in the game",
         )
 
-    with tempfile.TemporaryDirectory(prefix="acbridge-") as temporary:
-        work = Path(temporary) / "actelemetry"
+    scratch = SCRATCH_ROOT
+    scratch.mkdir(parents=True, exist_ok=True)
+    temporary = Path(tempfile.mkdtemp(prefix="acbridge-", dir=scratch))
+    try:
+        work = temporary / "actelemetry"
         work.mkdir()
         try:
             for item in installed.iterdir():
@@ -281,13 +290,15 @@ def check(install_root: Path, samples: int = 5) -> BridgeCheck:
                 detail=f"the installed bridge could not be copied: {error}",
             )
 
-        # The copy writes into the temporary folder, never into the game and
+        # The copy writes into the scratch folder, never into the game and
         # never into the user's real telemetry folder.
         (work / "config.ini").write_text(
             f"output_dir = {work}\n", encoding="utf-8"
         )
 
         rows, columns, problem = _run(work / "actelemetry.py", work, samples)
+    finally:
+        shutil.rmtree(temporary, ignore_errors=True)
 
     return BridgeCheck(
         path=source,

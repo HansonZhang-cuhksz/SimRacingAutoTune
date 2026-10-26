@@ -11,6 +11,9 @@ from __future__ import annotations
 import struct
 from pathlib import Path
 
+import pytest
+
+from acautotune.paths import PathsError, find_documents_root
 from acautotune.telemetry.act_dump import (
     DATA_OFF,
     MARKER,
@@ -124,3 +127,31 @@ def test_pace_says_what_the_laps_say() -> None:
 def test_a_lap_time_reads_the_way_a_driver_says_it() -> None:
     assert format_lap_time(72.8) == "1:12.800"
     assert format_lap_time(74.0) == "1:14.000"
+
+
+def test_the_reader_agrees_with_the_dump_the_game_wrote() -> None:
+    """The file built above is only worth trusting if the real one reads the same way.
+
+    The synthetic file is a convenience; the game's own dump is the truth.
+    This test reads the real one and checks the properties that hold for
+    any session, so it does not fail when a newer session replaces it.
+    """
+    try:
+        root = find_documents_root()
+    except PathsError:
+        pytest.skip("the game's data folder is not on this machine")
+    dump = root / "aim" / "telemetry_dump.act"
+    if not dump.is_file():
+        pytest.skip("the game has not written a telemetry dump on this machine")
+
+    channels = read_channels(dump)
+    laps = counted_laps(channels)
+
+    if not laps:
+        pytest.skip("the last session had no counted lap")
+    for lap in laps:
+        assert 30.0 < lap.time_s < 600.0, lap
+    # The laps cannot be longer than the session they came from, and there
+    # cannot be more of them than the lap counter has counted.
+    assert sum(lap.time_s for lap in laps) < channels["LAP_BEACON"].duration_s
+    assert len(laps) <= channels["LAP_BEACON"].samples[-1]

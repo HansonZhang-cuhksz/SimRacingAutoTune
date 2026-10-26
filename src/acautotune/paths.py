@@ -221,23 +221,20 @@ def _steam_install_dirs() -> list[Path]:
     directories: list[Path] = []
 
     if sys.platform == "win32":
-        try:
-            import winreg
+        import winreg
 
-            for hive, key_path, value_name in (
-                (winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"),
-                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
-                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam", "InstallPath"),
-            ):
-                try:
-                    with winreg.OpenKey(hive, key_path) as key:
-                        value, _ = winreg.QueryValueEx(key, value_name)
-                except OSError:
-                    continue
-                if value:
-                    directories.append(Path(value))
-        except ImportError:
-            pass
+        for hive, key_path, value_name in (
+            (winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"),
+            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
+            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam", "InstallPath"),
+        ):
+            try:
+                with winreg.OpenKey(hive, key_path) as key:
+                    value, _ = winreg.QueryValueEx(key, value_name)
+            except OSError:
+                continue
+            if value:
+                directories.append(Path(value))
 
     directories.extend(_STEAM_ROOTS)
     return directories
