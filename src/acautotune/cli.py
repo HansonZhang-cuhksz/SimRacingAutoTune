@@ -633,12 +633,14 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     fitted = session_setup(paths.setups_root, args.car, Path(args.file))
     if fitted is not None:
         setup = fitted
+        setup_name = last_setup_path(paths.setups_root, args.car).name
         console.print(
             f"[dim]setup fitted in this session, from the game's own record: "
             f"{last_setup_path(paths.setups_root, args.car)}[/]"
         )
     else:
         setup = read_setup(source[0])
+        setup_name = source[0].name
         console.print(
             f"[dim]setup from {source[0].name}; the game did not record which setup "
             "this session ran[/]"
@@ -715,6 +717,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
 
     change = None
     chosen = None
+    chosen_candidate = None
     resolutions = []
     for _stage, _confidence, _order, prescription, candidate in proposals:
         resolution = resolve(spec, setup, candidate)
@@ -722,6 +725,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
         if resolution.made:
             change = resolution.change
             chosen = prescription
+            chosen_candidate = candidate
             break
 
     if change is None or chosen is None:
@@ -762,7 +766,8 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     console.print("[bold]to run it:[/]")
     console.print(f"  car      {args.car}")
     console.print(f"  track    {args.at or track}")
-    console.print(f"  setup    {source[0].name} with {moves}")
+    console.print(f"  setup    {setup_name} with {moves}")
+    console.print(f"  rule     {chosen.rule_id}")
     console.print(
         "  laps     8 to 10; the tool counts the ones the game counted, and "
         "you do not have to chase a clean one"
@@ -773,6 +778,42 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
         f"{report.front_roll_share:.3f} on the roll, and the tool will say "
         "whether they moved"
     )
+    if chosen_candidate is not None and chosen_candidate.signature:
+        claims = ", ".join(
+            f"{item.measure} {item.direction}" for item in chosen_candidate.signature
+        )
+        console.print(f"  expect   {claims}")
+
+    # The instruction is written down, so that there is only ever one of them
+    # and the check that follows the session is made against this
+    # prescription rather than against what somebody remembers of it.
+    from .diagnosis.instruction import DEFAULT_PATH as INSTRUCTION_PATH
+    from .diagnosis.instruction import Expectation, Instruction
+    from .diagnosis.instruction import write as write_instruction
+
+    instruction = Instruction(
+        car_id=args.car,
+        track_id=args.at or track,
+        rule_id=chosen.rule_id,
+        parameter=change.parameter,
+        before=change.before_stored,
+        after=change.after_stored,
+        log=Path(args.file).name,
+        written_at=datetime.now().isoformat(timespec="seconds"),
+        expectations=(
+            tuple(
+                Expectation(measure=item.measure, direction=item.direction)
+                for item in chosen_candidate.signature
+            )
+            if chosen_candidate is not None
+            else ()
+        ),
+        sibling=change.sibling,
+        expected=change.expected,
+        counter_effect=change.counter_effect,
+    )
+    instruction_path = write_instruction(INSTRUCTION_PATH, instruction)
+    console.print(f"[dim]the standing instruction is written to {instruction_path}[/]")
 
     if not args.save:
         console.print("[dim]dry run; pass --save to write a new setup file[/]")
@@ -790,7 +831,16 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
-    """Check a prescription against the session that followed it."""
+    """Check a prescription against the session that followed it.
+
+    The standing instruction says what was asked for, so the check is made
+    against that: the same adjustment, the same direction, the same rule
+    and the same prediction. Anything the driver names on the command line
+    is a departure from it, and the tool says so.
+    """
+    from .diagnosis.instruction import DEFAULT_PATH as INSTRUCTION_PATH
+    from .diagnosis.instruction import load as load_instruction
+    from .diagnosis.prescribe import hypotheses
     from .diagnosis.rules import default_rules
     from .diagnosis.verify import verify
     from .telemetry.balance import measure
@@ -798,10 +848,55 @@ def cmd_verify(args: argparse.Namespace) -> int:
     from .telemetry.ingest import read_log
 
     paths = _paths(args)
-    spec = read_car(paths.install_root, args.car)
+    instruction = load_instruction(INSTRUCTION_PATH)
+
+    car = args.car or (instruction.car_id if instruction else None)
+    if not car:
+        console.print("[red]say which car this is about, with --car[/]")
+        return 1
+    spec = read_car(paths.install_root, car)
+    track = args.at or (instruction.track_id if instruction else None)
+
+    # What is being verified. The standing instruction says, unless the
+    # driver names a change of their own.
+    named = args.parameter is not None and args.before is not None and args.to is not None
+    if named:
+        parameter_key = args.parameter
+        before_value = args.before
+        after_value = args.to
+    elif instruction is not None:
+        parameter_key = instruction.parameter
+        before_value = instruction.before
+        after_value = instruction.after
+    else:
+        console.print(
+            "[red]there is no standing instruction to check against: name the change "
+            "with --parameter, --before and --to[/]"
+        )
+        return 1
+
+    if instruction is not None and not instruction.describes(
+        parameter_key, before_value, after_value
+    ):
+        console.print(
+            f"[yellow]the standing instruction is {instruction.parameter} "
+            f"{instruction.before:g} -> {instruction.after:g}; this check is about "
+            f"{parameter_key} {before_value:g} -> {after_value:g}[/]"
+        )
+
+    # The session the change was measured against: the one the instruction
+    # came from, unless the driver names another.
+    if args.against:
+        before_path = Path(args.against)
+    elif instruction is not None:
+        folder = Path(__file__).resolve().parents[2] / "var" / "telemetry"
+        before_path = folder / instruction.log
+    else:
+        console.print("[red]say which session to compare against, with --against[/]")
+        return 1
 
     try:
-        before_log = read_log(Path(args.against))
+        before_log = read_log(before_path)
         after_log = read_log(Path(args.file))
     except Exception as error:
         console.print(f"[red]{error}[/]")
@@ -812,9 +907,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
     before_session = analyse(before_log)
     after_session = analyse(after_log)
 
-    parameter = spec.parameters.get(args.parameter.upper())
+    parameter = spec.parameters.get(parameter_key.upper())
     if parameter is None:
-        console.print(f"[red]{spec.car_id} does not have {args.parameter}[/]")
+        console.print(f"[red]{spec.car_id} does not have {parameter_key}[/]")
         return 1
 
     # Did the car actually run the setups this check assumes? The game
@@ -822,10 +917,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
     # session that never had the change applied proves nothing, and the
     # verdict would be read as a statement about the car.
     for label, path, claimed in (
-        ("before", Path(args.against), args.before),
-        ("after", Path(args.file), args.to),
+        ("before", before_path, before_value),
+        ("after", Path(args.file), after_value),
     ):
-        fitted = session_setup(paths.setups_root, args.car, path)
+        fitted = session_setup(paths.setups_root, car, path)
         if fitted is None:
             continue
         actual = fitted.get(parameter.key)
@@ -837,37 +932,83 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 f"{claimed:g}: this check assumes a change that was not fitted[/]"
             )
 
-    # The change itself says which way it went, and the rule is found by
-    # that: the same adjustment can be changed in opposite directions by
-    # different rules, and they predict different things.
-    before_physical = parameter.to_physical(args.before)
-    after_physical = parameter.to_physical(args.to)
-    verb = "softer" if after_physical < before_physical else "stiffer"
-    if parameter.stores_click_index:
-        verb = "softer" if after_physical < before_physical else "stiffer"
+    # Which hypothesis is being tested. The same change can be prescribed by
+    # several rules, for different symptoms, and the rules predict different
+    # things from it -- the front springs made softer are what the
+    # understeer rule asks for and what the bottoming rule asks for, and
+    # one says the understeer falls while the other says the car stops
+    # bottoming out. So the rule is part of the hypothesis, and the tool
+    # asks for it rather than taking whichever rule happens to come first.
+    rules = default_rules()
+    found = hypotheses(parameter, rules, before_value, after_value)
 
-    signature = ()
-    for rule in default_rules():
-        for candidate in rule.candidates:
-            if candidate.parameter == args.parameter.upper() and candidate.change == verb:
-                signature = candidate.signature
-                break
-        if signature:
-            break
+    rule_id = args.rule
+    if (
+        rule_id is None
+        and instruction is not None
+        and instruction.describes(parameter_key, before_value, after_value)
+    ):
+        rule_id = instruction.rule_id
+
+    if rule_id:
+        named = [item for item in found if item[0].id == rule_id]
+        if not named:
+            console.print(
+                f"[red]rule {rule_id!r} does not propose {parameter.key} in that "
+                "direction[/]"
+            )
+            if found:
+                console.print(
+                    "[dim]the rules that do propose it: "
+                    + ", ".join(sorted({rule.id for rule, _ in found}))
+                    + "[/]"
+                )
+            return 1
+        found = named
+
+    if not found:
+        console.print(
+            f"[yellow]no rule proposes {parameter.key} in that direction, so there is "
+            "no prediction to check[/]"
+        )
+        return 0
+
+    if len(found) > 1:
+        names = ", ".join(sorted({rule.id for rule, _ in found}))
+        console.print(
+            f"[red]{parameter.key} in that direction is proposed by more than one "
+            f"rule: {names}[/]"
+        )
+        console.print(
+            "[yellow]say which one is being tested, with --rule <id>; the rules "
+            "predict different things[/]"
+        )
+        return 1
+
+    rule, candidate = found[0]
+    signature = candidate.signature
+    console.print(
+        f"[bold]the hypothesis:[/] rule {rule.id}, {candidate.parameter} "
+        f"{candidate.change}"
+    )
+    if signature:
+        for item in signature:
+            console.print(f"  {item.measure} {item.direction}")
 
     if not signature:
         console.print(
-            f"[yellow]no rule claims a measurable effect for {args.parameter} "
-            f"{verb}[/], so nothing can be checked"
+            f"[yellow]rule {rule.id} makes no measurable claim for "
+            f"{candidate.parameter} {candidate.change}, so nothing can be checked[/]"
         )
         return 0
 
     result = verify(before, after, signature)
     console.print(
-        f"[bold]{args.parameter}[/] {args.before:g} -> {args.to:g} ({verb})"
+        f"[bold]{candidate.parameter}[/] {before_value:g} -> {after_value:g} "
+        f"({candidate.change})"
     )
     console.print(
-        f"  before: {Path(args.against).name}   after: {Path(args.file).name}"
+        f"  before: {before_path.name}   after: {Path(args.file).name}"
     )
     for measured in result.measurements:
         mark = "as predicted" if measured.moved else "the other way"
@@ -889,16 +1030,17 @@ def cmd_verify(args: argparse.Namespace) -> int:
         Path(__file__).resolve().parents[2]
         / "var"
         / "atlas"
-        / f"{args.car}__{args.at or 'unknown'}.json"
+        / f"{car}__{track or 'unknown'}.json"
     )
     atlas = Atlas.load(atlas_path)
     atlas.record(
         Response(
-            car_id=args.car,
-            track_id=args.at or "unknown",
-            parameter=args.parameter.upper(),
-            before=args.before,
-            after=args.to,
+            car_id=car,
+            track_id=track or "unknown",
+            rule_id=rule.id,
+            parameter=parameter.key,
+            before=before_value,
+            after=after_value,
             measured_at=datetime.now().isoformat(timespec="seconds"),
             measures=tuple(
                 Measure(name=item.measure, before=item.before, after=item.after)
@@ -922,8 +1064,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
         slower = after_session.best_lap_s - before_session.best_lap_s
         tighter = before.pace_variation - after.pace_variation
         console.print(
-            f"  worth: the best lap went {slower:+.3f} s and the spread of the laps "
-            f"changed {tighter * 100:+.2f} %"
+            f"  worth: the best lap went {slower:+.3f} s and the laps got "
+            f"{'tighter' if tighter > 0 else 'more spread out'} by "
+            f"{abs(tighter) * 100:.2f} points of pace variation"
         )
         if slower > 0.05 and tighter > 0:
             console.print(
@@ -1033,11 +1176,26 @@ def build_parser() -> argparse.ArgumentParser:
         "verify", help="check a prescription against the session that followed it"
     )
     verify_cmd.add_argument("--file", required=True, help="the log written after")
-    verify_cmd.add_argument("--against", required=True, help="the log written before")
-    verify_cmd.add_argument("--car", required=True, help="the car that was driven")
-    verify_cmd.add_argument("--parameter", required=True, help="the adjustment changed")
-    verify_cmd.add_argument("--before", type=float, required=True, help="the value before")
-    verify_cmd.add_argument("--to", type=float, required=True, help="the value after")
+    verify_cmd.add_argument(
+        "--against", help="the log written before; the standing instruction knows it"
+    )
+    verify_cmd.add_argument(
+        "--car", help="the car that was driven; the standing instruction knows it"
+    )
+    verify_cmd.add_argument(
+        "--parameter", help="the adjustment changed; the standing instruction knows it"
+    )
+    verify_cmd.add_argument(
+        "--before", type=float, help="the value before; the standing instruction knows it"
+    )
+    verify_cmd.add_argument(
+        "--to", type=float, help="the value after; the standing instruction knows it"
+    )
+    verify_cmd.add_argument(
+        "--rule",
+        help="the rule whose prediction is being tested, by its id; the same "
+        "change can be prescribed by several rules and they predict different things",
+    )
     verify_cmd.add_argument(
         "--at", help="the track it was driven on, recorded with the response"
     )

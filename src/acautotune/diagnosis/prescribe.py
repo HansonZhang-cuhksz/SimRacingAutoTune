@@ -30,11 +30,12 @@ does not have is not a candidate for this car.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from ..ac.cars import CarSpec, SetupParameter, corner_sibling
 from ..ac.setups import SetupValues
-from .rules import Candidate
+from .rules import Candidate, Rule
 
 
 @dataclass(frozen=True)
@@ -102,8 +103,14 @@ def watched(change: Change) -> str:
     return "the balance"
 
 
-def _direction(parameter: SetupParameter, verb: str) -> int:
-    """Which way the stored value has to move for this verb: +1 or -1."""
+def direction_of(parameter: SetupParameter, verb: str) -> int:
+    """Which way the stored value has to move for this verb: +1 or -1.
+
+    The rule's own vocabulary decides it, so a rule that says the camber
+    goes "more" and a rule that says the spring goes "softer" are both read
+    against the range the car declares, and a verification can ask which
+    way a change actually went in the same words the rule used.
+    """
     if verb in ("softer", "lower"):
         return -1
     if verb in ("stiffer", "higher"):
@@ -221,7 +228,7 @@ def resolve(
             ),
         )
 
-    direction = _direction(parameter, candidate.change)
+    direction = direction_of(parameter, candidate.change)
     amount = candidate.amount if candidate.amount is not None else 1.0
 
     after = _target(parameter, current, direction, amount, candidate.amount_unit)
@@ -298,3 +305,30 @@ def resolve_plan(
         if resolution.made:
             return resolution.change, tuple(resolutions)
     return None, tuple(resolutions)
+
+
+def hypotheses(
+    parameter: SetupParameter, rules: Iterable[Rule], before: float, after: float
+) -> list[tuple[Rule, Candidate]]:
+    """Every rule that proposes this change, in the direction it actually went.
+
+    A change on its own does not say what it is supposed to prove. The front
+    springs, made softer, is what the understeer rule asks for and what the
+    bottoming rule asks for, and the two predict different things: one says
+    the understeer falls, the other says the car stops bottoming out. So
+    the rule is part of the hypothesis, and a verification that does not say
+    which rule it is testing is testing whichever one happens to be first.
+
+    The direction is read in the rule's own words, against the range the car
+    declares, so a rule that asks for "more camber" and a rule that asks for
+    a "softer spring" are both understood.
+    """
+    direction = 1 if after > before else -1
+    found: list[tuple[Rule, Candidate]] = []
+    for rule in rules:
+        for candidate in rule.candidates:
+            if candidate.parameter != parameter.key:
+                continue
+            if direction_of(parameter, candidate.change) == direction:
+                found.append((rule, candidate))
+    return found

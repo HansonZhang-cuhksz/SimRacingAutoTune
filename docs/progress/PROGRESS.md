@@ -582,3 +582,81 @@ Three of them changed the code on the day they landed:
 The scratch scripts left in the system temporary directory by the sessions
 of 25 and 26 October were removed. Everything they found is in this log
 and in the code.
+
+## 2026-10-26 -- the 160 springs, measured, and two defects in the loop
+
+### The session
+
+The bridge 0.3.0 was installed, the self-test passed, and the session was
+logged: 44 308 samples over 920 seconds, eleven laps the game counted, ten
+of them under 1:14 and a best of **1:11.990**. The driver had not noticed
+a difference against the 170 springs; the measurements had.
+
+| | springs 170 | springs 160 |
+|---|---|---|
+| laps the game counted | 24 | 11 |
+| laps under 1:14 | 15 | 10 |
+| best lap | 1:12.015 | **1:11.990** |
+| mean of the laps under 1:14 | 73.045 | 72.847 |
+| understeer ratio | 1.1992 | 1.1369 |
+| front's share of the roll | 0.5811 | 0.5742 |
+
+Both measures the rule names fell, which is what the rule says a softer
+front spring does, so the hypothesis was **confirmed**: the understeer
+falls and the front's share of the roll falls. The pace moved with it --
+the best lap 0.025 s quicker and the laps 4.19 points tighter.
+
+### The rule was the wrong one, and the tool did not know
+
+The first run of the check said "unclear", and it had tested the wrong
+hypothesis. The tool found the rule by looking for a candidate with the
+same adjustment and the same direction, and took the first one it found.
+The front springs, made softer, are proposed by three rules -- the
+understeer rule, the ride-height rule and the low-speed understeer rule --
+and they predict different things. The ride rule says the car stops
+bottoming out; the understeer rule says the understeer falls. The check
+measured the bottoming events, which did not move, and said nothing could
+be said.
+
+The rule is part of the hypothesis, so the tool now asks for it:
+
+- `verify` takes `--rule <id>`, and refuses when more than one rule
+  proposes the change, naming them. It never picks one silently.
+- The direction is read in the rule's own words against the range the car
+  declares, so a rule that asks for "more camber" is understood as well as
+  one that asks for a "softer spring". Before this, the direction was
+  guessed from the physical value, which could only ever find the rules
+  that say "softer" or "stiffer".
+- The atlas records the rule with each response, so a later prescription
+  can see which hypothesis was tested.
+- The instruction names the rule and what it expects, so the check that
+  follows the session is made against the prescription that was made.
+
+### The instruction is now a file
+
+There was no standing instruction anywhere: it was printed and it lived in
+the conversation, and the check was made against whatever the driver typed
+on the command line. The prescription and the check could disagree, which
+is the same class of defect as the bridge writing a header that disagrees
+with its rows.
+
+The prescription is now written to `var/instruction.json`: the car, the
+track, the rule, the adjustment, the value before and after, the other
+corner of the axle, what the rule expects to move, and the session it was
+made from. The check reads it, so the whole loop is one command:
+
+```
+acautotune verify --file <the new log>
+```
+
+The car, the track, the adjustment, the values, the rule and the session
+to compare against all come from the instruction, and a check that names
+something else says so before it starts.
+
+### The atlas was rebuilt
+
+The atlas held three records, two of them the same comparison twice and
+the third a response recorded against the wrong hypothesis. It was rebuilt
+from the logs with the fixed code, and holds two records now, each with
+the rule that was tested: the anti-roll bar from 4 to 1, and the front
+springs from 170 to 160. Both confirmed.

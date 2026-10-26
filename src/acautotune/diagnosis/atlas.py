@@ -67,6 +67,11 @@ class Response:
     the setup file held and what a later prescription has to compare
     against.
 
+    `rule_id` is the rule whose prediction was tested. The same change can
+    be prescribed by different rules for different symptoms, and the rules
+    predict different things from it, so a response without the rule does
+    not say what was being checked.
+
     The lap time and the pace are what the change was worth, and the pace
     is what says whether the change can be believed at all: a car that
     went faster because the driver drove better is not a confirmed
@@ -81,6 +86,7 @@ class Response:
 
     car_id: str
     track_id: str
+    rule_id: str
     parameter: str
     before: float
     after: float
@@ -217,6 +223,7 @@ def _from_json(entry: object, path: Path, index: int) -> Response:
     return Response(
         car_id=_text(entry, "car_id", path, where),
         track_id=_text(entry, "track_id", path, where),
+        rule_id=_text(entry, "rule_id", path, where),
         parameter=_text(entry, "parameter", path, where),
         before=_number(entry, "before", path, where),
         after=_number(entry, "after", path, where),
@@ -257,6 +264,7 @@ def _to_json(response: Response) -> dict[str, object]:
     return {
         "car_id": response.car_id,
         "track_id": response.track_id,
+        "rule_id": response.rule_id,
         "parameter": response.parameter,
         "before": _round(response.before),
         "after": _round(response.after),
