@@ -335,6 +335,14 @@ def cmd_telemetry(args: argparse.Namespace) -> int:
         )
     console.print(table)
 
+    for path in logs:
+        if path.stat().st_size == 0:
+            console.print(
+                f"[yellow]{path.name} is empty: the session was lost before the bridge "
+                "wrote it. Install the current bridge build and the next one will be "
+                "kept.[/]"
+            )
+
     from .telemetry.bridge import state as bridge_state
 
     installed = bridge_state(_paths(args).install_root)
@@ -576,10 +584,13 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
         return 0
 
     parameter = spec.parameter(change.parameter)
-    console.print(
-        f"[bold]the change to make now:[/] "
-        f"{describe_change(spec, parameter, change.before_stored, change.after_stored)}"
+    described = describe_change(
+        spec, parameter, change.before_stored, change.after_stored
     )
+    if change.sibling is not None:
+        key, before, after = change.sibling
+        described += "  " + describe_change(spec, spec.parameter(key), before, after)
+    console.print(f"[bold]the change to make now:[/] {described}")
     console.print(f"  expected: {change.expected}")
     console.print(f"  the cost: {change.counter_effect}")
     console.print(f"  if it does not work: {chosen.falsifier}")
@@ -597,13 +608,14 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     # The instruction to the driver comes from the same code that made the
     # prescription, so the two cannot disagree. The rule in AGENTS.md is
     # that there is only ever one standing instruction.
+    moves = f"{change.parameter} {change.before_stored:g} -> {change.after_stored:g}"
+    if change.sibling is not None:
+        key, before, after = change.sibling
+        moves += f" and {key} {before:g} -> {after:g}"
     console.print("[bold]to run it:[/]")
     console.print(f"  car      {args.car}")
     console.print(f"  track    {args.at or track}")
-    console.print(
-        f"  setup    {source[0].name} with {change.parameter} "
-        f"{change.before_stored:g} -> {change.after_stored:g}"
-    )
+    console.print(f"  setup    {source[0].name} with {moves}")
     console.print(
         "  laps     8 to 10; the tool counts the ones the game counted, and "
         "you do not have to chase a clean one"
@@ -620,6 +632,9 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
         return 0
 
     changed = setup.with_value(change.parameter, change.after_stored)
+    if change.sibling is not None:
+        key, _before, after = change.sibling
+        changed = changed.with_value(key, after)
     name = f"{args.car}_{track}_{change.parameter.lower()}_{change.before_stored:g}_to_{change.after_stored:g}"
     target = paths.setups_root / args.car / track / f"{name}.ini"
     write_setup(target, changed)

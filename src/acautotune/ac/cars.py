@@ -296,6 +296,25 @@ def _compounds_from_tyres_ini(text: str) -> tuple[Compound, ...]:
     return tuple(compounds)
 
 
+def corner_sibling(key: str) -> str | None:
+    """The other corner of the same axle, or None when there is not one.
+
+    A car that has a spring rate per corner has one for the left and one
+    for the right, and a mechanic who softens the front springs softens
+    both of them: a car with one soft front spring and one stiff is a car
+    that pulls to one side, and its behaviour in a corner tells you about
+    the asymmetry rather than about the balance.
+
+    The corner codes are the same on every car -- the side first, then the
+    axle -- so the sibling can be found from the name alone.
+    """
+    name = key.strip().upper()
+    for code, other in (("LF", "RF"), ("RF", "LF"), ("LR", "RR"), ("RR", "LR")):
+        if name.endswith(code):
+            return name[: -len(code)] + other
+    return None
+
+
 def read_car(install_root: Path, car_id: str) -> CarSpec:
     """Read one car's setup parameter space and tyre compounds."""
     car_root = install_root / "content" / "cars" / car_id

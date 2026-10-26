@@ -32,14 +32,20 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from ..ac.cars import CarSpec, SetupParameter
+from ..ac.cars import CarSpec, SetupParameter, corner_sibling
 from ..ac.setups import SetupValues
 from .rules import Candidate
 
 
 @dataclass(frozen=True)
 class Change:
-    """One setup change, resolved for one car."""
+    """One setup change, resolved for one car.
+
+    `sibling` is the other corner of the same axle, when the parameter is
+    one corner of a symmetric pair. It is part of the same change: a
+    mechanic who softens the front springs softens both of them, and a car
+    with one soft front spring and one stiff is a car that pulls.
+    """
 
     parameter: str
     direction: str
@@ -49,6 +55,14 @@ class Change:
     expected: str
     counter_effect: str
     note: str = ""
+    sibling: tuple[str, float, float] | None = None
+
+    @property
+    def keys(self) -> tuple[str, ...]:
+        """Every setup key this change touches."""
+        if self.sibling is None:
+            return (self.parameter,)
+        return (self.parameter, self.sibling[0])
 
 
 @dataclass(frozen=True)
@@ -155,6 +169,27 @@ def _pressure_floor(spec: CarSpec, key: str) -> float | None:
     return None
 
 
+def _target(
+    parameter: SetupParameter,
+    current: float,
+    direction: int,
+    amount: float,
+    amount_unit: str,
+) -> float | None:
+    """The stored value a change lands on, or None when it cannot land."""
+    if parameter.stores_click_index:
+        if amount_unit == "physical":
+            if parameter.step <= 0:
+                return None
+            steps = amount / parameter.step
+        else:
+            steps = amount
+        if abs(steps) < 1.0:
+            steps = math.copysign(1.0, steps)
+        return _snap_clicks(parameter, current, direction * steps)
+    return _snap_physical(parameter, current, current + direction * amount, direction)
+
+
 def resolve(
     spec: CarSpec, setup: SetupValues, candidate: Candidate
 ) -> Resolution:
@@ -189,19 +224,7 @@ def resolve(
     direction = _direction(parameter, candidate.change)
     amount = candidate.amount if candidate.amount is not None else 1.0
 
-    if parameter.stores_click_index:
-        if candidate.amount_unit == "physical":
-            if parameter.step <= 0:
-                return Resolution(candidate=candidate, reason="the step is not usable")
-            steps = amount / parameter.step
-        else:
-            steps = amount
-        if abs(steps) < 1.0:
-            steps = math.copysign(1.0, steps)
-        after = _snap_clicks(parameter, current, direction * steps)
-    else:
-        after = _snap_physical(parameter, current, current + direction * amount, direction)
-
+    after = _target(parameter, current, direction, amount, candidate.amount_unit)
     if after is None:
         return Resolution(
             candidate=candidate,
@@ -226,6 +249,22 @@ def resolve(
             ),
         )
 
+    # The other corner of the same axle, when there is one. It is part of
+    # the same change: a car with one soft front spring and one stiff is a
+    # car that pulls, and what it does in a corner then says more about
+    # the asymmetry than about the balance.
+    sibling = None
+    sibling_key = corner_sibling(parameter.key)
+    if sibling_key:
+        sibling_parameter = spec.parameters.get(sibling_key)
+        sibling_current = setup.get(sibling_key) if sibling_parameter else None
+        if sibling_parameter is not None and sibling_current is not None:
+            sibling_after = _target(
+                sibling_parameter, sibling_current, direction, amount, candidate.amount_unit
+            )
+            if sibling_after is not None and sibling_after != sibling_current:
+                sibling = (sibling_key, sibling_current, sibling_after)
+
     return Resolution(
         candidate=candidate,
         change=Change(
@@ -236,6 +275,7 @@ def resolve(
             amount=abs(after - current),
             expected=candidate.expected,
             counter_effect=candidate.counter_effect,
+            sibling=sibling,
         ),
     )
 

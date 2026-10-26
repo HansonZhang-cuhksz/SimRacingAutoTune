@@ -382,3 +382,55 @@ The game's own AI is not the reference driver. It is a traffic driver: the
 `AI_FLOOD` extension puts AI cars on the spline around the player in Track
 Day, and the `AI=auto` switch that lets the AI take a slot over belongs to
 the dedicated server. Neither drives the player's car in a local session.
+
+### The stint that was lost, and the buffer that lost it
+
+The driver ran a stint on 26 October with the front bar at mark 1. The log
+it produced is zero bytes. The bridge opens the log when the car connects
+and flushes it every two thousand rows, which is forty seconds at fifty
+hertz, and the header it wrote was still in the buffer when the game was
+closed. A session that ends inside that window leaves an empty file, and an
+empty file looks exactly like a session that never happened.
+
+The bridge now flushes the header on its own and the rows every tenth one,
+so a game that is closed costs a fifth of a second and not the whole
+session. The tool flags an empty log for what it is, and reports which
+bridge build is installed, so a stale build is noticed before a session
+rather than after one.
+
+### The anti-roll bar pair, measured the same way on both
+
+Only the laps the game counted that came in under 1:14, and only the
+samples where every wheel was on the ground, because a kerb strike moves
+the loads more than the bar does.
+
+| | mark 4 (55 000 N/m) | mark 1 (28 000 N/m) |
+|---|---|---|
+| laps under 1:14 | 15 | 12 |
+| best lap | 1:12.015 | 1:12.656 |
+| mean of those laps | 73.045 | 73.084 |
+| spread of those laps | 0.482 s | 0.365 s |
+| front load transfer | 3 511 N/g | 3 316 N/g |
+| rear load transfer | 2 526 N/g | 2 724 N/g |
+| front slip against rear slip | 1.273 | 1.227 |
+| steering activity | 320 °/s | 298 °/s |
+
+The driver's own reading of the car was right on both counts, and the
+measurements say why. The softer front bar moved the body's roll moment
+rearward: the front axle's share fell from 0.582 to 0.549, the front kept
+more of its grip, and the car moved toward neutral with the front sliding
+1.227 times the rear instead of 1.273. The cost was at the peak, 0.64 s
+of it, and the cause is the rule's own counter-effect: a front that rolls
+less is a front that takes longer to settle when the direction changes.
+
+The repeatability improved by 24 % and the steering activity by 7 %, which
+is what "more stable" means in a lap time. Neither is worth 0.64 s at the
+peak, which is why the bar goes back to mark 4.
+
+### The kerbs
+
+A wheel is off the ground 48 times a lap on the quick laps and 59 times
+on the slow ones, and the difference follows the pace. That is the
+habit of a driver who learned the circuit in a light rear-drive road car,
+where the kerbs can be used, and it costs more than the anti-roll bar
+ever did.

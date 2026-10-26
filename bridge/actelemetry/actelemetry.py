@@ -320,6 +320,10 @@ def _open_log(config):
     handle.write("time_s,")
     handle.write(",".join(columns))
     handle.write("\n")
+    # The header is flushed on its own. A session that ends before the
+    # first flush used to leave an empty file behind, and an empty file
+    # looks exactly like a session that never happened.
+    handle.flush()
 
     # The session's metadata goes beside the data rather than into it, so the
     # CSV stays a clean table with one header and one row per sample.
@@ -384,7 +388,9 @@ def acUpdate(deltaT):
     try:
         handle.write("{0:.3f},{1}\n".format(now - _state["started"], ",".join(row)))
         _state["rows"] += 1
-        if _state["rows"] % 2000 == 0:
+        # Flushed often enough that a game that is closed, or a crash,
+        # costs a fraction of a second of the session and not all of it.
+        if _state["rows"] % 10 == 0:
             handle.flush()
     except (OSError, ValueError):
         _state["handle"] = None
