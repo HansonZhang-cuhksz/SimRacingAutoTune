@@ -37,7 +37,9 @@ the easier route. The app writes only to the output folder named in
 """
 
 import os
+import sys
 import time
+import traceback
 
 import ac
 import acsys
@@ -48,7 +50,7 @@ import acsys
 #: with the copy it was written against, so that a stale build in the game
 #: is noticed instead of being discovered from a mislabelled log. Keep it
 #: in step with the package the build script ships.
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 CONFIG_FILE = "config.ini"
 DEFAULT_OUTPUT_DIR = os.path.join(
@@ -313,6 +315,7 @@ def _open_log(config):
         handle = open(path, "w")
     except OSError:
         return None
+    _state["path"] = path
 
     plan = _build_plan()
     columns = _build_columns(plan)
@@ -325,26 +328,71 @@ def _open_log(config):
     # looks exactly like a session that never happened.
     handle.flush()
 
-    # The session's metadata goes beside the data rather than into it, so the
-    # CSV stays a clean table with one header and one row per sample.
-    #
-    # It records facts only. Whether a corner channel really holds four
-    # corners of data is a question about the values, and the values are
-    # only worth looking at once the car has moved, so the analysis layer
-    # answers it from the session itself.
-    try:
-        meta = open(path[:-4] + ".meta", "w")
-        meta.write("min_height_m={0}\n".format(_min_height()))
-        meta.write("sample_hz={0}\n".format(config["sample_hz"]))
-        meta.write("columns={0}\n".format(len(columns)))
-        meta.close()
-    except OSError:
-        pass
-
     _state["handle"] = handle
     _state["columns"] = columns
     _state["started"] = time.time()
+    _write_meta(path, columns, False, 0)
     return handle
+
+
+def _write_meta(path, columns, ok, errors):
+    """Write the session's metadata beside the data.
+
+    It records facts only. Whether a corner channel really holds four
+    corners of data is a question about the values, and the values are
+    only worth looking at once the car has moved, so the analysis layer
+    answers it from the session itself.
+
+    It also records whether the bridge managed to write a row. A log with
+    a header and no rows is indistinguishable from a session that never
+    happened, so the bridge says which one it was, in the file the tool
+    already reads.
+    """
+    try:
+        handle = open(path[:-4] + ".meta", "w")
+        handle.write("min_height_m={0}\n".format(_min_height()))
+        handle.write("sample_hz={0}\n".format(_state["config"]["sample_hz"]))
+        handle.write("columns={0}\n".format(len(columns)))
+        handle.write("bridge_version={0}\n".format(VERSION))
+        handle.write("bridge_ok={0}\n".format(1 if ok else 0))
+        handle.write("errors={0}\n".format(errors))
+        handle.close()
+    except (OSError, KeyError):
+        pass
+
+
+def _note_ok():
+    """Record, once, that the bridge wrote a row."""
+    if _state.get("ok"):
+        return
+    _state["ok"] = True
+    _write_meta(_state.get("path"), _state.get("columns", []), True,
+                _state.get("errors", 0))
+
+
+def _note_error(where, info):
+    """Record a failure beside the log, and keep the session alive.
+
+    The bridge used to let an exception out of `acUpdate`, and the game
+    swallowed it without a word. The result was a log with a header and
+    no rows, which looks exactly like a session that never happened, and
+    which cost a whole stint to discover. Now the failure is written next
+    to the session, and the next tick tries again.
+    """
+    _state["errors"] = _state.get("errors", 0) + 1
+    path = _state.get("path")
+    if not path:
+        return
+    try:
+        handle = open(path[:-4] + ".err", "a")
+        handle.write("{0}: {1}\n".format(
+            where, "".join(traceback.format_exception(*info))))
+        handle.flush()
+        handle.close()
+    except OSError:
+        pass
+    _write_meta(path, _state.get("columns", []), _state.get("ok", False),
+                _state["errors"])
 
 
 def _min_height():
@@ -374,7 +422,11 @@ def acUpdate(deltaT):
             connected = False
         if not connected:
             return
-        if _open_log(_state["config"]) is None:
+        try:
+            if _open_log(_state["config"]) is None:
+                return
+        except Exception:
+            _note_error("opening the log", sys.exc_info())
             return
 
     now = time.time()
@@ -383,7 +435,15 @@ def acUpdate(deltaT):
         return
     _state["last_sample"] = now
 
-    row = _read_values()
+    try:
+        row = _read_values(_state["plan"])
+    except Exception:
+        # A channel that misbehaves must not cost the whole session: the
+        # sample is skipped, the failure is recorded beside the log, and
+        # the next tick tries again.
+        _note_error("reading the channels", sys.exc_info())
+        return
+
     handle = _state["handle"]
     try:
         handle.write("{0:.3f},{1}\n".format(now - _state["started"], ",".join(row)))
@@ -392,5 +452,7 @@ def acUpdate(deltaT):
         # costs a fraction of a second of the session and not all of it.
         if _state["rows"] % 10 == 0:
             handle.flush()
-    except (OSError, ValueError):
+        _note_ok()
+    except Exception:
+        _note_error("writing the row", sys.exc_info())
         _state["handle"] = None

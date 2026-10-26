@@ -434,3 +434,67 @@ on the slow ones, and the difference follows the pace. That is the
 habit of a driver who learned the circuit in a light rear-drive road car,
 where the kerbs can be used, and it costs more than the anti-roll bar
 ever did.
+
+## 2026-10-26 -- the 26 October stint was lost to a one-argument call
+
+### What happened
+
+The stint with both front springs at 160 produced a log with a header and
+no rows: `ac-20261026-150144.csv`, 1 273 bytes, zero samples, across
+about sixteen minutes of driving. The game logged nothing about it. The
+file was created at 15:01:44 and last written at 15:18:27, when the game
+closed, which meant the header had been written and the rows never had.
+
+The cause was in the bridge. The rewrite that gave the bridge a fixed
+column plan changed `_read_values` to take the plan, and the call site was
+left calling it without:
+
+    row = _read_values()          # _read_values(plan) needs the plan
+
+So every sample raised `TypeError: _read_values() missing 1 required
+positional argument: 'plan'`. The game swallowed it without a word. The
+bridge had been rewritten to stop a column being written four times, and
+the one change that broke it was the kind that looks like nothing.
+
+### What the game itself kept
+
+The session was not lost, only our copy of it was. The game writes the
+setup it used to `setups/bmw_z4_gt3/generic/last.ini`, and that file
+settles what the car was running: `ARB_FRONT=4`, `SPRING_RATE_LF=160`,
+`SPRING_RATE_RF=160`, `ARB_REAR=5`, `PRESSURE_*=16`, `WING_1=1`,
+`WING_2=5`, `FRONT_BIAS=72`. So the stint was the third cell of the paired
+test -- mark 4, with the front springs two clicks softer -- and not
+something else.
+
+That also closes a gap: the tool could not tell from a log which setup was
+fitted. The game's own `last.ini` can be read for exactly that, and it is
+written whether or not our bridge is working.
+
+### The fix, and the check that would have caught it
+
+- The call is fixed, and the bridge is now `0.3.0`.
+- The bridge no longer lets an exception out of `acUpdate`. A channel that
+  misbehaves costs one sample, not the session, and the failure is written
+  to a `.err` file beside the log instead of into the void.
+- The bridge records its own health in the `.meta` file beside the data:
+  `bridge_version`, `bridge_ok` and `errors`. A log with a header and no
+  rows is now distinguishable from a session that never happened.
+- The tool checks the copy of the bridge that is actually in the game, by
+  driving it the way the game drives it with a stand-in for the game's
+  API, in a temporary folder. `acautotune telemetry` prints
+  `self-test: the bridge in the game writes rows` or says why it does not.
+  Against the installed build it says:
+
+      self-test failed: the bridge raised out of acUpdate:
+      TypeError("_read_values() missing 1 required positional argument: 'plan'")
+
+  which is the failure that cost the stint, named, before anyone drives.
+- `acautotune diagnose` runs the same check, because the instruction it
+  prints asks the driver for a session: if the bridge cannot write a row,
+  the session it is asking for would be lost.
+
+### The rule that came out of it
+
+R15 in AGENTS.md: answer the question that was asked, first and briefly.
+The driver asked how to set the spring rate and was answered about
+something else. The answer was not wrong; it was not the answer.

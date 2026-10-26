@@ -49,6 +49,32 @@ To build the zip for Content Manager:
 python scripts/build_bridge_zip.py
 ```
 
+## Checking that it works, before driving
+
+A bridge that cannot write a row does not fail. It writes a header and then
+stops, and the log looks exactly like a session that never happened. On 26
+October 2026 that cost a sixteen-minute stint.
+
+So the tool checks the copy that is actually in the game, by driving it the
+way the game drives it, with a stand-in for the game's API, in a temporary
+folder:
+
+```
+acautotune telemetry
+```
+
+It prints one of two things:
+
+- `self-test: the bridge in the game writes rows (5 rows, 94 channels, version 0.3.0)`
+- `self-test failed: the bridge raised out of acUpdate: TypeError(...)`
+
+The first means the next stint will be logged. The second means it will not,
+and the tool says so before you drive rather than after.
+
+The check writes nothing into the game and nothing into your real telemetry
+folder: it copies the file to a temporary folder and points that copy at
+another temporary folder.
+
 ## Where the data goes
 
 `config.ini` beside the app names the output folder. The app writes a CSV per

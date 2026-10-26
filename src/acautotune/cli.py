@@ -308,6 +308,7 @@ def cmd_telemetry(args: argparse.Namespace) -> int:
     folder = (
         Path(args.dir) if args.dir else Path(__file__).resolve().parents[2] / "var" / "telemetry"
     )
+    logs: list[Path] = []
     if args.file:
         logs = [Path(args.file)]
     else:
@@ -315,39 +316,53 @@ def cmd_telemetry(args: argparse.Namespace) -> int:
         if not logs:
             console.print(f"[yellow]no telemetry logs in {folder}[/]")
             console.print("[dim]install the bridge and drive a session; see bridge/README.md[/]")
-            return 1
 
-    table = Table("log", "rows", "duration", "rate", "channels", "min height")
-    for path in logs:
-        try:
-            log = read_log(path)
-        except Exception as error:
-            console.print(f"[red]{path.name}: {error}[/]")
-            continue
-        height = log.min_height_m
-        table.add_row(
-            path.name,
-            str(len(log.rows)),
-            f"{log.duration_s:.1f}s",
-            f"{log.sample_hz:.0f} Hz",
-            str(len(log.columns)),
-            "-" if height is None else f"{height * 1000:.0f} mm",
-        )
-    console.print(table)
-
-    for path in logs:
-        if path.stat().st_size == 0:
-            console.print(
-                f"[yellow]{path.name} is empty: the session was lost before the bridge "
-                "wrote it. Install the current bridge build and the next one will be "
-                "kept.[/]"
+    lost: list[str] = []
+    if logs:
+        table = Table("log", "rows", "duration", "rate", "channels", "min height")
+        for path in logs:
+            try:
+                log = read_log(path)
+            except Exception as error:
+                console.print(f"[red]{path.name}: {error}[/]")
+                continue
+            height = log.min_height_m
+            table.add_row(
+                path.name,
+                str(len(log.rows)),
+                f"{log.duration_s:.1f}s",
+                f"{log.sample_hz:.0f} Hz",
+                str(len(log.columns)),
+                "-" if height is None else f"{height * 1000:.0f} mm",
             )
+            if not log.rows:
+                lost.append(path.name)
+        console.print(table)
+
+    for name in lost:
+        console.print(
+            f"[yellow]{name} has a header and no rows: the bridge started the log and "
+            "then stopped writing. The session was lost. Run the self-test below; if it "
+            "fails, install the current bridge build before the next stint.[/]"
+        )
 
     from .telemetry.bridge import state as bridge_state
+    from .telemetry.bridge_check import check as check_bridge
 
-    installed = bridge_state(_paths(args).install_root)
+    install_root = _paths(args).install_root
+    installed = bridge_state(install_root)
     console.print(f"[dim]{installed.description}[/]")
-    return 0
+
+    result = check_bridge(install_root)
+    if result.ok:
+        console.print(f"[green]{result.description}[/]")
+    else:
+        console.print(f"[red]{result.description}[/]")
+        console.print(
+            "[yellow]the next stint would be lost: install the current bridge build "
+            "before driving[/]"
+        )
+    return 0 if logs else 1
 
 
 def _parse_lap_time(text: str) -> float:
@@ -466,6 +481,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     from .diagnosis.rules import default_rules
     from .telemetry.balance import measure
     from .telemetry.bridge import state as bridge_state
+    from .telemetry.bridge_check import check as check_bridge
     from .telemetry.features import analyse
     from .telemetry.ingest import read_log
 
@@ -475,6 +491,20 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     installed = bridge_state(paths.install_root)
     if not installed.current:
         console.print(f"[yellow]{installed.description}[/]")
+
+    # The instruction below asks the driver to run a session and bring back
+    # a log. If the bridge in the game cannot write a row, that session is
+    # lost before it starts, so the tool says so here rather than after the
+    # next stint.
+    probe = check_bridge(paths.install_root)
+    if not probe.ok:
+        console.print(
+            f"[red]the telemetry bridge in the game is not working: {probe.detail}[/]"
+        )
+        console.print(
+            "[yellow]the session you are about to drive would be lost. Install the "
+            "current bridge build first; `acautotune telemetry` says how.[/]"
+        )
 
     try:
         log = read_log(Path(args.file))
