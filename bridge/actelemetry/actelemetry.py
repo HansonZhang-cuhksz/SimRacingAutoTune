@@ -125,6 +125,27 @@ CHANNELS = [
 
 WHEEL_NAMES = ["FL", "FR", "RL", "RR"]
 
+#: The file a program writes the car's controls into.
+#:
+#: It sits beside the logs this app writes, because that is the one folder
+#: both sides already agree on. The patch's own shared memory file would
+#: carry them as well, but the patch does not hand the car over on this
+#: machine, and the game's Python has no ctypes to read a shared memory
+#: file with.
+CHANNEL_FILE = "controls.txt"
+
+#: The controls that are passed on, and the key each is stored under.
+#:
+#: The keys are the patch's shared storage between its Lua and its Python
+#: sides.
+RELAYED = (
+    ("gas", "acautotune.gas"),
+    ("brake", "acautotune.brake"),
+    ("clutch", "acautotune.clutch"),
+    ("steer", "acautotune.steer"),
+    ("handbrake", "acautotune.handbrake"),
+)
+
 #: The patch's own functions, which the game does not publish.
 #:
 #: The patch adds about two hundred functions to the game's own API, and
@@ -280,6 +301,43 @@ def _aero_selector(kind):
         "aero_front": acsys.AERO.CL_Front,
         "aero_rear": acsys.AERO.CL_Rear,
     }[kind]
+
+
+def _relay_controls():
+    """Pass the controls a program asked for on to the patch's Lua app.
+
+    The patch's custom-AI interface is the channel a program writes the
+    car's controls into. The patch does not hand the car over on this
+    machine, so the controls are read from the file the program writes and
+    put into the patch's shared storage, where its own Lua app picks them
+    up and applies them to the car.
+    """
+    store = getattr(ac, "ext_storeLua", None)
+    if store is None:
+        return
+    path = os.path.join(_state["config"]["output_dir"], CHANNEL_FILE)
+    try:
+        handle = open(path)
+    except OSError:
+        return
+    try:
+        text = handle.read()
+    except OSError:
+        return
+    finally:
+        handle.close()
+    parts = text.split()
+    if len(parts) < len(RELAYED):
+        return
+    try:
+        values = [float(part) for part in parts[: len(RELAYED)]]
+    except ValueError:
+        return
+    for index, (_name, key) in enumerate(RELAYED):
+        try:
+            store(key, values[index])
+        except Exception:
+            return
 
 
 def _build_plan():
@@ -506,6 +564,8 @@ def acMain(ac_version):
 
 def acUpdate(deltaT):
     """Called by the game every frame."""
+    _relay_controls()
+
     if _state["handle"] is None:
         # Wait until a car is actually there, so the channel shapes are
         # probed against a real car and the header matches the data.

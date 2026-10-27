@@ -373,6 +373,11 @@ def cmd_telemetry(args: argparse.Namespace) -> int:
             "[yellow]the next stint would be lost: install the current bridge build "
             "before driving[/]"
         )
+
+    from .reference.lua import state as lua_state
+
+    app = lua_state(install_root)
+    console.print(f"[dim]{app.description}[/]")
     return 0 if logs else 1
 
 

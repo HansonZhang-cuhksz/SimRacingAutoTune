@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from ..ac.cars import CarSpec
 from ..ac.tracks import AiLine
-from .csp import CarState, Controls
+from .csp import Controls, PublicState
 
 # The reference driver: a car that follows the racing line by itself.
 #
@@ -199,7 +199,7 @@ class Driver:
         index = self.path.index_at(fraction)
         return self.speeds[index] if index < len(self.speeds) else self.max_speed_ms
 
-    def distance_to_line(self, state: CarState) -> float:
+    def distance_to_line(self, state: PublicState) -> float:
         """How far the car is from the point of the line it is on.
 
         The patch publishes where the car is on the line, so the line's own
@@ -210,7 +210,7 @@ class Driver:
         point = self.path.points[index]
         return math.hypot(state.position[0] - point[0], state.position[2] - point[1])
 
-    def control(self, state: CarState) -> Controls:
+    def control(self, state: PublicState) -> Controls:
         """What the car should do, given where it is and how fast it is going."""
         fraction = state.spline_position
         index = self.path.index_at(fraction)

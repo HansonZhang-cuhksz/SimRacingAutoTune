@@ -30,6 +30,8 @@ import struct
 from ctypes import wintypes
 from dataclasses import dataclass
 
+from . import channel
+
 #: The namespace the patch's mappings live in.
 NAMESPACE = "Local"
 
@@ -128,6 +130,30 @@ class WheelState:
     slip: float
     slip_angle_deg: float
     nd_slip: float
+
+
+@dataclass(frozen=True)
+class PublicState:
+    """What the patch publishes about a car while a session is running.
+
+    The patch writes this for every car of the session, whether or not a
+    program has taken any of them over, so it is the state a driver can rely
+    on: the place on the racing line, the speed, the direction the car points
+    and where it is.
+    """
+
+    packet_id: int
+    steer: float
+    rpm: float
+    spline_position: float
+    speed_kmh: float
+    velocity: tuple[float, float, float]
+    acc_g: tuple[float, float, float]
+    look: tuple[float, float, float]
+    up: tuple[float, float, float]
+    position: tuple[float, float, float]
+    car_damage: tuple[float, ...]
+    is_braking: bool
 
 
 @dataclass(frozen=True)
@@ -335,6 +361,34 @@ def unpack_car(data: bytes) -> CarState:
     )
 
 
+#: The size of the file the patch publishes a car's public state in.
+PUBLIC_STATE_SIZE = 104
+
+#: The public state of a car: the packet number, the steering, the engine,
+#: the place on the racing line, the speed, five directions, the damage and
+#: whether the brakes are on.
+_PUBLIC_FORMAT = "<i4f15f5f?"
+
+
+def unpack_public(data: bytes) -> PublicState:
+    """The public state of a car as the patch writes it."""
+    values = struct.unpack(_PUBLIC_FORMAT, data[: struct.calcsize(_PUBLIC_FORMAT)])
+    return PublicState(
+        packet_id=values[0],
+        steer=values[1],
+        rpm=values[2],
+        spline_position=values[3],
+        speed_kmh=values[4],
+        velocity=values[5:8],
+        acc_g=values[8:11],
+        look=values[11:14],
+        up=values[14:17],
+        position=values[17:20],
+        car_damage=values[20:25],
+        is_braking=bool(values[25]),
+    )
+
+
 class Mapping:
     """One of the patch's shared memory files."""
 
@@ -415,6 +469,7 @@ class CarControls:
         self.index = index
         self._controls = Mapping(_mapping_name("CarControls", index), CONTROLS_SIZE, True)
         self._state: Mapping | None = None
+        self._public: Mapping | None = None
         self._sim: Mapping | None = None
         self._sim_v1: Mapping | None = None
 
@@ -444,9 +499,30 @@ class CarControls:
             return None
         return unpack_car(self._state.read())
 
+    def public_state(self) -> PublicState | None:
+        """The state the patch publishes for the car, or None.
+
+        The patch writes this for every car of a running session, so it is
+        there whether or not a program has taken the car over.
+        """
+        if self._public is None:
+            try:
+                self._public = Mapping(
+                    _mapping_name("CarPublic", self.index), PUBLIC_STATE_SIZE, False
+                )
+            except CspError:
+                return None
+        return unpack_public(self._public.read())
+
     def apply(self, controls: Controls) -> None:
-        """Tell the car what to do."""
+        """Tell the car what to do.
+
+        The controls go into the patch's shared memory file and into the
+        file the in-game app reads. The patch does not hand the car over on
+        this machine, and the app applies them instead.
+        """
         self._controls.write(controls.pack())
+        channel.write(controls)
 
     def set_session(self, pause: bool = False, restart: bool = False,
                     time_scale: float = 1.0, disable_collisions: bool = False) -> None:

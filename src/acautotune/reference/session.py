@@ -110,19 +110,18 @@ def drive(
     report = DriveReport()
 
     deadline = time.monotonic() + connect_timeout_s
-    while not controls.attach():
+    while True:
+        state = controls.public_state()
+        if state is not None:
+            break
         if time.monotonic() > deadline:
             raise DriveError(
-                "the patch did not take the car over: the request for the car has to be "
-                "open before the session starts, the patch's custom AI has to be "
-                "enabled, and the track has to allow the car to be driven by a program"
+                "the game did not start a session: the request for the car has to be "
+                "open before the session starts, and the session has to be the one "
+                "the game's session file describes"
             )
         time.sleep(0.1)
     report.connected = True
-
-    state = controls.state()
-    if state is None:
-        raise DriveError("the patch created the state file but it could not be read")
 
     distance = driver.distance_to_line(state)
     if distance > TRACK_TOLERANCE_M:
@@ -144,7 +143,7 @@ def drive(
 
     while done < laps:
         time.sleep(WRITE_INTERVAL_S)
-        state = controls.state()
+        state = controls.public_state()
         if state is None:
             raise DriveError("the patch stopped publishing the car's state")
         controls.apply(driver.control(state))

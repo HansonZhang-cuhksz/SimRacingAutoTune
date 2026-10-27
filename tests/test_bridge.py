@@ -62,8 +62,15 @@ def test_the_bridge_imports_nothing_from_the_future(path: Path) -> None:
 
 @pytest.mark.parametrize("path", SOURCES, ids=lambda p: p.name)
 def test_the_bridge_uses_no_f_strings(path: Path) -> None:
-    source = path.read_text(encoding="utf-8")
-    assert not re.search(r"""\bf["']""", source), f"{path.name} uses an f-string"
+    """An f-string is a 3.6 feature; the game runs 3.3.
+
+    The parse above refuses them already, but this says which one it found
+    rather than only that the file would not load.
+    """
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.JoinedStr):
+            pytest.fail(f"{path.name} uses an f-string")
 
 
 def test_the_bridge_writes_only_to_its_configured_folder() -> None:

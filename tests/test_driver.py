@@ -14,7 +14,7 @@ import pytest
 
 from acautotune.ac.cars import CarSpec
 from acautotune.ac.tracks import AiLine, LinePoint
-from acautotune.reference.csp import CarState, WheelState
+from acautotune.reference.csp import PublicState
 from acautotune.reference.driver import Driver, Path, speed_profile
 
 
@@ -46,41 +46,21 @@ def _state(
     x: float = 0.0,
     z: float = 0.0,
     look: tuple[float, float, float] = (1.0, 0.0, 0.0),
-) -> CarState:
+) -> PublicState:
     """The car's state at a point of the line."""
-    return CarState(
+    return PublicState(
         packet_id=1,
-        gas=0.0,
-        brake=0.0,
-        clutch=0.0,
         steer=0.0,
-        handbrake=0.0,
-        fuel=30.0,
-        gear=4,
         rpm=5000.0,
+        spline_position=spline,
         speed_kmh=speed_kmh,
         velocity=(0.0, 0.0, 0.0),
         acc_g=(0.0, 0.0, 0.0),
         look=look,
         up=(0.0, 1.0, 0.0),
         position=(x, 0.0, z),
-        local_velocity=(0.0, 0.0, 0.0),
-        local_angular_velocity=(0.0, 0.0, 0.0),
-        cg_height=0.3,
-        car_damage=0.0,
-        wheels=(WheelState(*([0.0] * 30)) for _ in range(4)),
-        turbo_boost=0.0,
-        final_ff=1.0,
-        pit_limiter=False,
-        abs_in_action=False,
-        traction_control_in_action=False,
-        lap_time_ms=0,
-        best_lap_time_ms=0,
-        drivetrain_torque=0.0,
-        spline_position=spline,
-        collision_depth=0.0,
-        collision_counter=0,
-        wheels_valid_surface=15,
+        car_damage=(0.0, 0.0, 0.0, 0.0, 0.0),
+        is_braking=False,
     )
 
 

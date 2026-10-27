@@ -1127,3 +1127,48 @@ thermal rules will be signed against.
 - The setup the game loads is the file the game keeps, and the loop cannot
   write it without being asked.
 
+## 2026-10-27 -- the controls reach the car through the patch's Lua app
+
+### The chain, and where it stops
+
+The patch's custom-AI interface does not hand the car over on this machine,
+so the controls go through the patch's own Lua app instead:
+
+- the program writes the five controls it wants into a file beside the
+  logs the in-game app writes;
+- the in-game app reads that file after every frame and puts the numbers
+  into the patch's shared storage;
+- the patch's Lua app reads them and applies them to the car's controls.
+
+The chain was measured end to end. The patch's log carries the numbers the
+app was given, and the game's own input state carries the throttle the
+program asked for: `game gas 1.000`.
+
+Two things stopped the car, and both were found by reading the game's own
+state rather than by guessing:
+
+- The game's Python has no ctypes, so the in-game app cannot read the
+  patch's shared memory and the controls have to go through a file. The
+  bridge stopped loading altogether the first time it imported ctypes, and
+  the game said nothing about it.
+- The car's gear was in neutral and the car was parked. A car with the
+  throttle pressed and no gear engaged does not move.
+
+### The app
+
+The app is part of the project, in `lua/ACAutoTune`, and it is installed
+into the game's own folder of Lua apps. The tool does not write there: it
+says whether the app is installed and where it has to be put, the way it
+says whether the telemetry bridge is installed.
+
+The app applies the controls every frame and reports what it was given
+once a second in the patch's own log, so a session that does not drive says
+why.
+
+### What is still open
+
+- The car's gear and the parked state are the next things to settle.
+- The patch's functions that press the pedals say they invalidate the lap,
+  so the lap times of a driven session may have to come from the program's
+  own count rather than from the game's counter.
+
