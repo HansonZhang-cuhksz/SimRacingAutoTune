@@ -1303,3 +1303,15 @@ rewrites the file it keeps, so the next round is the part that is still a
 claim rather than a measurement. The driving test waits for the owner to
 say when the game may be taken over the screen.
 
+The app is parsed in the test suite now, with a pure-Python parser of Lua
+that is a development dependency and not part of the program. A mistake in
+the app's syntax is caught before a stint instead of after one. The parser
+says that the app is valid Lua; it does not say that the app does what it is
+meant to do, and that is still only shown by driving.
+
+The model the conversation needs is still out of reach from here: the
+provider on the machine answers 403, the second is rate limited, the local
+one is not running and the fourth has a placeholder for a key. The
+conversation layer is built and tested; what it has not done is talk to a
+model that answered.
+
