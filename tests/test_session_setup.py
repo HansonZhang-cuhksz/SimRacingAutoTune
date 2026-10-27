@@ -13,7 +13,7 @@ import os
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from acautotune.ac.setups import last_setup_path, session_setup
+from acautotune.ac.setups import differences, last_setup_path, session_setup
 
 CAR = "bmw_z4_gt3"
 
@@ -92,3 +92,27 @@ def test_a_log_the_bridge_did_not_name_is_not_claimed(tmp_path: Path) -> None:
     log = _write_log(tmp_path / "logs", "session.csv", start + timedelta(minutes=16))
 
     assert session_setup(tmp_path / "setups", CAR, log) is None
+
+
+def test_it_says_what_else_changed_between_two_setups() -> None:
+    """A session that changed more than the one adjustment is not clean."""
+    expected = {"ARB_FRONT": 4.0, "SPRING_RATE_LF": 150.0, "WING_2": 5.0}
+    actual = {"ARB_FRONT": 1.0, "SPRING_RATE_LF": 170.0, "WING_2": 5.0}
+
+    found = differences(expected, actual)
+
+    assert [key for key, _before, _after in found] == ["ARB_FRONT", "SPRING_RATE_LF"]
+
+
+def test_the_adjustment_the_change_is_about_is_left_out() -> None:
+    """The wing was supposed to move, so it is not a difference."""
+    expected = {"ARB_FRONT": 4.0, "SPRING_RATE_LF": 150.0, "WING_2": 5.0}
+    actual = {"ARB_FRONT": 4.0, "SPRING_RATE_LF": 150.0, "WING_2": 6.0}
+
+    assert differences(expected, actual, ("WING_2",)) == []
+
+
+def test_a_setup_that_is_not_there_at_all_is_a_difference() -> None:
+    found = differences({"ARB_FRONT": 4.0}, {})
+
+    assert found == [("ARB_FRONT", 4.0, None)]

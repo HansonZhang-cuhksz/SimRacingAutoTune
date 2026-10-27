@@ -760,3 +760,96 @@ The next change is the rear wing from 5 to 6, which is what the rule
 book asks for now that the springs are at the end of their range and the
 rear pressure cannot go below the car's own cold pressure.
 
+## 2026-10-27 -- the rear wing at 6 degrees, and what the car did
+
+### The session
+
+Eighteen laps the game counted, fifteen of them under 1:14, and a best of
+1:11.899. The driver's reading was that the car felt more stable, that the
+acceleration on the straights was slower, and that the personal best was
+probably the driver getting better.
+
+The measurements agree with two of the three and put a number on the third.
+
+| | before (wing 5) | after (wing 6) |
+|---|---|---|
+| laps the game counted | 24 | 18 |
+| best lap | 1:12.015 | 1:11.899 |
+| understeer ratio, median of the laps | 1.2100 | 1.2076 |
+| each lap cost against the best | 4.22 s | 2.04 s |
+| contacts per lap | 0.21 | 0.11 |
+| kerb strikes per lap | 0.79 | 0.50 |
+| top speed, mean of the laps | 236.3 km/h | 236.4 km/h |
+| acceleration at full throttle | 4.04 m/s² | 3.93 m/s² |
+
+**The car was more stable.** Fewer contacts and fewer kerb strikes per
+lap, and the session gave away half the time per lap that the 170 springs
+session did. That is the driver's own reading, measured.
+
+**The acceleration was slower.** A tenth of a metre per second squared,
+which is two and a half per cent, and the rule says so: more wing is more
+drag. The top speed did not move, because the top speed on this circuit
+is set by the corners before the straight rather than by the straight
+itself.
+
+**The personal best was the driver.** The peak has improved in every
+session: 1:12.015, 1:11.990, 1:11.980, 1:11.899. The car's own measures
+did not move with it.
+
+**The claim did not hold.** The rule says the understeer falls when the
+wing goes up, and the understeer ratio went from 1.2100 to 1.2076, which
+is inside the scatter of the laps. The verdict is unclear: the change
+moved the car's stability and paid for it in acceleration, and it did not
+move the balance the rule was about.
+
+### The session changed three things, and the tool now says so
+
+The standing instruction was written against the 150 springs and the
+anti-roll bar at mark 1. The session was driven with the springs back at
+170 and the bar back at mark 4, with only the wing changed. That makes
+the comparison against the 170 springs session a clean one-change
+comparison, which is the comparison the numbers above use.
+
+The tool could not know that: it had no way to see that the session ran a
+different setup from the one the instruction asked for. It can now. The
+instruction records the whole setup the prescription was made from, and
+the check compares it with the setup the game recorded for the session
+that followed, and names every adjustment that moved besides the one the
+instruction asked for.
+
+### The memory decides what is offered
+
+The prescription now asks the atlas before it offers anything:
+
+- the rear wing is not offered again in the same direction, because the
+  last time it moved the wing nothing moved, and the rule's own advice
+  comes with the refusal;
+- the front springs are not offered, because the car has already been at
+  160 and the rule was confirmed there;
+- the rear pressure is not offered, because it would fall below the car's
+  own cold pressure.
+
+What is left is the anti-roll bar from mark 4 to mark 3, which is the
+direction that was partly confirmed on 25 October: the roll fell as the
+rule says, the understeer did not move far enough to say, and the peak was
+0.641 s slower.
+
+### The game's own dump had two faults, and both are fixed
+
+The dump the game writes at the end of a session is the fallback for a
+session the bridge lost, so it has to be right.
+
+**The marker was a pointer.** The reader found the channel blocks by a
+field that read 0x7ffc in one session and 0x7ff8 in the next: it is the
+low half of a pointer into the game's own memory. The reader now walks
+the blocks instead, by the name, the rate and the count.
+
+**The laps were being paired wrongly.** The recovery matched each line
+crossing with the next counter step, but the game publishes a lap a
+moment after the car goes over the line, so every other lap was dropped:
+the 27 October session came out with eight laps when the game counted
+eighteen. The laps are the stretches between the crossings, and the
+counter says which of them were counted. The dump now gives eighteen
+laps, fifteen of them under 1:14 and a best of 1:11.900 against the
+bridge's own 1:11.899.
+

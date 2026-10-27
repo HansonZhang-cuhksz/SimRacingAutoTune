@@ -27,7 +27,7 @@ import contextlib
 import json
 import os
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 #: The words a verdict may take: the prediction held, the prediction held
@@ -98,6 +98,8 @@ class Response:
     pace_before: float | None = None
     pace_after: float | None = None
     verdict: str = "unclear"
+    log: str = ""
+    setup: dict[str, float] = field(default_factory=dict)
 
 
 class Atlas:
@@ -178,6 +180,24 @@ class Atlas:
                 return response
         return None
 
+    def history(
+        self, car_id: str, track_id: str, parameter: str
+    ) -> tuple[Response, ...]:
+        """Every recorded change to this parameter here, newest first.
+
+        The prescription asks this before it offers a change. A parameter
+        whose last change moved nothing is not worth moving again in the
+        same direction, and the record says what happened when it was.
+        """
+        found = [
+            response
+            for response in self.responses
+            if response.car_id.casefold() == car_id.casefold()
+            and response.track_id.casefold() == track_id.casefold()
+            and response.parameter.casefold() == parameter.casefold()
+        ]
+        return tuple(reversed(found))
+
 
 # --- reading and writing ------------------------------------------------
 
@@ -235,7 +255,25 @@ def _from_json(entry: object, path: Path, index: int) -> Response:
         pace_before=_optional_number(entry, "pace_before", path, where),
         pace_after=_optional_number(entry, "pace_after", path, where),
         verdict=_optional_text(entry, "verdict", path, where, "unclear"),
+        log=_optional_text(entry, "log", path, where, ""),
+        setup=_setup(entry.get("setup"), path, where),
     )
+
+
+def _setup(value: object, path: Path, where: str) -> dict[str, float]:
+    """The setup the measured session ran, when it was recorded."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise AtlasError(f"the atlas at {path}: {where} 'setup' must be an object")
+    setup: dict[str, float] = {}
+    for key, number in value.items():
+        if isinstance(number, bool) or not isinstance(number, int | float):
+            raise AtlasError(
+                f"the atlas at {path}: {where} needs a number for the setup value {key!r}"
+            )
+        setup[str(key).upper()] = float(number)
+    return setup
 
 
 def _measures(value: object, path: Path, where: str) -> tuple[Measure, ...]:
@@ -279,6 +317,8 @@ def _to_json(response: Response) -> dict[str, object]:
         "pace_before": _round(response.pace_before),
         "pace_after": _round(response.pace_after),
         "verdict": response.verdict,
+        "log": response.log,
+        "setup": {key: _round(value) for key, value in response.setup.items()},
     }
 
 
@@ -291,8 +331,9 @@ def _text(entry: dict, key: str, path: Path, where: str) -> str:
 
 
 def _optional_text(entry: dict, key: str, path: Path, where: str, default: str) -> str:
-    """A text field that may be missing, and has a word to fall back on."""
-    if entry.get(key) is None:
+    """A text field that may be missing or empty, and has a word to fall back on."""
+    value = entry.get(key)
+    if value is None or (isinstance(value, str) and not value.strip()):
         return default
     return _text(entry, key, path, where)
 

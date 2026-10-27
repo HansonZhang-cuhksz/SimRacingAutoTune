@@ -304,6 +304,29 @@ def setup_between(
         return None
 
 
+def differences(
+    expected: dict[str, float],
+    actual: dict[str, float],
+    ignore: tuple[str, ...] = (),
+) -> list[tuple[str, float, float | None]]:
+    """Every adjustment that is not where it was expected to be.
+
+    The setup a prescription was made from and the setup the game recorded
+    for the session that followed it are compared, and the adjustments the
+    change was about are left out: those are supposed to differ. What is
+    left is what else changed, and a session that changed more than the
+    one adjustment is not a measurement of that adjustment.
+    """
+    found: list[tuple[str, float, float | None]] = []
+    for key, value in sorted(expected.items()):
+        if key in ignore:
+            continue
+        other = actual.get(key)
+        if other is None or abs(other - value) > 1e-9:
+            found.append((key, value, other))
+    return found
+
+
 def session_setup(setups_root: Path, car_id: str, log_path: Path) -> SetupValues | None:
     """The setup a session was run with, when the game recorded it.
 

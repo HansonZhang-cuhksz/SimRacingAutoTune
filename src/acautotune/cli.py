@@ -22,6 +22,7 @@ from rich.table import Table
 from .ac.cars import classify_cars, corner_sibling, list_cars_with_physics, read_car
 from .ac.setups import (
     describe_change,
+    differences,
     last_setup_path,
     list_setups,
     nudge,
@@ -768,6 +769,34 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
                         f"on {tried.measured_at[:10]}"
                     ),
                 )
+            else:
+                # A change that moved nothing is not worth repeating in the
+                # same direction. The rule's own advice is what comes next,
+                # and the atlas says what happened.
+                for response in atlas.history(
+                    args.car, track_id, resolution.change.parameter
+                ):
+                    if response.verdict not in ("unclear", "falsified"):
+                        break
+                    before = response.before
+                    after = response.after
+                    moved_up = after > before
+                    goes_up = (
+                        resolution.change.after_stored > resolution.change.before_stored
+                    )
+                    if moved_up != goes_up:
+                        break
+                    resolution = replace(
+                        resolution,
+                        change=None,
+                        reason=(
+                            f"{resolution.change.parameter} was moved from "
+                            f"{before:g} to {after:g} on {response.measured_at[:10]} "
+                            f"and {response.verdict}; the rule's advice is: "
+                            f"{prescription.falsifier}"
+                        ),
+                    )
+                    break
         resolutions.append((resolution, prescription))
         if resolution.made:
             change = resolution.change
@@ -858,6 +887,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
         sibling=change.sibling,
         expected=change.expected,
         counter_effect=change.counter_effect,
+        setup=dict(setup.values),
     )
     instruction_path = write_instruction(INSTRUCTION_PATH, instruction)
     console.print(f"[dim]the standing instruction is written to {instruction_path}[/]")
@@ -984,6 +1014,30 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 f"{claimed:g}: this check assumes a change that was not fitted[/]"
             )
 
+    # And did the session run anything else? The instruction records the
+    # setup it expected, and the game records the setup that was run. A
+    # session that changed more than the one adjustment is not a
+    # measurement of that adjustment, however good the numbers look.
+    if instruction is not None and instruction.setup:
+        expected_change = {key for key, _before, _after in instruction.changes}
+        fitted_after = session_setup(paths.setups_root, car, Path(args.file))
+        if fitted_after is not None:
+            changes = differences(
+                instruction.setup, fitted_after.values, tuple(expected_change)
+            )
+            if changes:
+                listed = ", ".join(
+                    f"{key} {expected:g} -> {actual:g}"
+                    for key, expected, actual in changes
+                    if actual is not None
+                )
+                console.print(
+                    f"[yellow]the session changed more than the "
+                    f"{parameter.key}: {listed}. The check below compares the "
+                    "sessions, and the effect of the other changes is in it "
+                    "too[/]"
+                )
+
     # Which hypothesis is being tested. The same change can be prescribed by
     # several rules, for different symptoms, and the rules predict different
     # things from it -- the front springs made softer are what the
@@ -1103,6 +1157,12 @@ def cmd_verify(args: argparse.Namespace) -> int:
             pace_before=before.pace_variation,
             pace_after=after.pace_variation,
             verdict=result.verdict,
+            log=Path(args.file).name,
+            setup=dict(
+                fitted_after.values
+                if fitted_after is not None
+                else (instruction.setup if instruction is not None else {})
+            ),
         )
     )
     console.print(f"[dim]recorded in {atlas_path}[/]")

@@ -16,7 +16,6 @@ import pytest
 from acautotune.paths import PathsError, find_documents_root
 from acautotune.telemetry.act_dump import (
     DATA_OFF,
-    MARKER,
     META,
     NAME_OFF,
     Pace,
@@ -34,7 +33,6 @@ def _dump(channels: list[tuple[str, int, int, list[float]]]) -> bytes:
         encoded = name.encode("ascii")
         descriptor[NAME_OFF : NAME_OFF + len(encoded)] = encoded
         struct.pack_into("<iii", descriptor, 444, channel_id, frequency, len(samples))
-        struct.pack_into("<i", descriptor, 456, MARKER)
         # The next block starts where this one's samples end, minus the
         # space before the name field.
         data += descriptor if index == 0 else descriptor[NAME_OFF:]
@@ -42,22 +40,29 @@ def _dump(channels: list[tuple[str, int, int, list[float]]]) -> bytes:
     return bytes(data)
 
 
-def _session(lap_seconds: float = 73.0, laps: int = 3, reset_at: float | None = None) -> bytes:
-    """A clean session of `laps` laps, with the game's lap counter."""
+def _session(
+    lap_seconds: float = 73.0, laps: int = 3, counted: tuple[int, ...] = (1, 2, 3)
+) -> bytes:
+    """A session of `laps` laps, of which the game counted the ones named.
+
+    The session opens with a lap the game did not count -- the run from
+    the grid to the line -- so the counter is one behind the crossings at
+    the start.
+    """
     spline_hz = 20
     beacon_hz = 100
     per_lap = int(lap_seconds * spline_hz)
 
-    spline: list[float] = []
-    for index in range(per_lap * laps + per_lap):
-        value = (index / per_lap) % 1.0
-        if reset_at is not None and abs(index / spline_hz - reset_at) < 0.05:
-            value = 0.85
-        spline.append(value)
+    spline: list[float] = [
+        (index / per_lap) % 1.0 for index in range(per_lap * (laps + 2))
+    ]
 
+    # The counter steps at the end of each lap the game counted.
+    counted_ends = [lap_seconds * (lap + 1) for lap in counted]
     beacon: list[float] = []
-    for index in range(beacon_hz * int(lap_seconds * laps) + beacon_hz * int(lap_seconds) + 10):
-        beacon.append(float(int((index / beacon_hz) // lap_seconds)))
+    for index in range(beacon_hz * int(lap_seconds * (laps + 2)) + 10):
+        when = index / beacon_hz
+        beacon.append(float(sum(1 for end in counted_ends if when >= end)))
 
     speed = [60.0] * len(spline)
     return _dump(
@@ -79,10 +84,21 @@ def test_a_clean_session_gives_its_laps(tmp_path: Path) -> None:
     assert all(lap.time_ms == 73000 for lap in laps), [lap.time_ms for lap in laps]
 
 
+def test_the_lap_the_game_did_not_count_is_not_a_lap(tmp_path: Path) -> None:
+    """The run from the grid to the line is not one of the counted laps."""
+    path = tmp_path / "telemetry_dump.act"
+    path.write_bytes(_session(laps=1))
+
+    laps = counted_laps(read_channels(path))
+
+    assert [lap.number for lap in laps] == [1]
+    assert laps[0].time_ms == 73000
+
+
 def test_a_car_put_back_on_the_grid_is_not_a_lap(tmp_path: Path) -> None:
     """The car being reset mid-lap must not be counted as a lap."""
     path = tmp_path / "telemetry_dump.act"
-    path.write_bytes(_session(reset_at=100.0))
+    path.write_bytes(_session(counted=(1, 3)))
 
     laps = counted_laps(read_channels(path))
 

@@ -4,7 +4,7 @@ import contextlib
 import json
 import os
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 # The one standing instruction.
@@ -44,6 +44,12 @@ class Instruction:
     change can be prescribed by several rules and they predict different
     things from it. `log` is the session the prescription was made from,
     which is the session the change is measured against.
+
+    `setup` is the whole setup the car was running when the prescription
+    was made. A session that ran something else is not a measurement of
+    this change alone, and the tool cannot tell that from the log: the
+    game writes down what it ran, and this is the record of what was
+    expected.
     """
 
     car_id: str
@@ -58,6 +64,7 @@ class Instruction:
     sibling: tuple[str, float, float] | None = None
     expected: str = ""
     counter_effect: str = ""
+    setup: dict[str, float] = field(default_factory=dict)
 
     @property
     def changes(self) -> tuple[tuple[str, float, float], ...]:
@@ -100,6 +107,7 @@ def write(path: Path, instruction: Instruction) -> Path:
         ),
         "expected": instruction.expected,
         "counter_effect": instruction.counter_effect,
+        "setup": dict(instruction.setup),
     }
     text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -170,9 +178,26 @@ def load(path: Path) -> Instruction | None:
             ),
             expected=str(document.get("expected", "")),
             counter_effect=str(document.get("counter_effect", "")),
+            setup=_setup(document.get("setup"), path),
         )
     except (AttributeError, TypeError) as error:
         raise InstructionError(f"the instruction at {path} is not shaped as it must be: {error}") from error
+
+
+def _setup(value: object, path: Path) -> dict[str, float]:
+    """The setup the instruction expected, when it recorded one."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise InstructionError(f"the instruction at {path} needs 'setup' to be an object")
+    setup: dict[str, float] = {}
+    for key, number in value.items():
+        if isinstance(number, bool) or not isinstance(number, int | float):
+            raise InstructionError(
+                f"the instruction at {path} needs a number for the setup value {key!r}"
+            )
+        setup[str(key).upper()] = float(number)
+    return setup
 
 
 def _text(entry: dict, key: str, path: Path) -> str:

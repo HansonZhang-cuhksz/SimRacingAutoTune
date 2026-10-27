@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import struct
 from dataclasses import dataclass
 from pathlib import Path
@@ -52,11 +53,8 @@ NAME_OFF = 412
 ID_OFF = 444
 FRQ_OFF = 448
 CNT_OFF = 452
-MARK_OFF = 456
 #: Where the samples start, from the block's start.
 DATA_OFF = 1480
-#: The marker every channel descriptor carries.
-MARKER = 0x7FFC
 
 #: The channel the game counts laps with.
 LAP_CHANNEL = "LAP_BEACON"
@@ -64,6 +62,14 @@ LAP_CHANNEL = "LAP_BEACON"
 SPLINE_CHANNEL = "SPLINE_POSITION"
 #: The channel that says how fast it is going.
 SPEED_CHANNEL = "SPEED"
+
+#: What a channel name may be made of.
+_NAME = re.compile(r"^[A-Za-z0-9_]+$")
+
+#: How close the game's lap counter has to step to a crossing for the
+#: crossing to be one it counted. The counter steps a tick or two after
+#: the car goes over the line.
+COMMIT_WINDOW = 0.5
 
 
 class DumpError(RuntimeError):
@@ -106,7 +112,15 @@ def find_dump(documents_root: Path) -> Path | None:
 
 
 def parse_blocks(data: bytes) -> list[tuple[int, str, int, int, int, int]]:
-    """Every channel block in the dump: start, name, id, frequency, count, data offset."""
+    """Every channel block in the dump: start, name, id, frequency, count, data offset.
+
+    The blocks are found by walking them. The name of a block sits 412 bytes
+    into its descriptor, the samples start 1480 bytes into it, and the next
+    block begins where this one's samples end. The field 44 bytes after the
+    name is the low half of a pointer into the game's own memory: it read
+    0x7ffc in one session and 0x7ff8 in the next, so it is not used to
+    find anything.
+    """
     blocks: list[tuple[int, str, int, int, int, int]] = []
     offset = META
     while offset + META <= len(data):
@@ -116,8 +130,7 @@ def parse_blocks(data: bytes) -> list[tuple[int, str, int, int, int, int]]:
             break
         name = data[start + NAME_OFF : end].decode("ascii", "replace")
         channel_id, frequency, count = struct.unpack_from("<iii", data, start + ID_OFF)
-        marker = struct.unpack_from("<i", data, start + MARK_OFF)[0]
-        if marker != MARKER or count <= 0 or not 0 < frequency <= 1000:
+        if count <= 0 or not 0 < frequency <= 1000 or not _NAME.match(name):
             break
         blocks.append((start, name, channel_id, frequency, count, start + DATA_OFF))
         offset = start + DATA_OFF + count * 4 - NAME_OFF
@@ -163,10 +176,15 @@ def _unwrap(spline: tuple[float, ...], first: int, last: int) -> tuple[list[floa
 def counted_laps(channels: dict[str, Channel]) -> list[Lap]:
     """The laps the game counted, with their times.
 
-    A lap is a line crossing that the game counted, bounded by the spline
-    it drove between them. A crossing the game did not count -- the car
-    was put back on the grid, or spun -- is not a lap, and the spline is
-    what tells the two apart.
+    The spline says where the car crossed the line and the game's own
+    counter says which of those crossings it counted: the counter steps a
+    tick or two after the crossing, because the lap is published a moment
+    after the car goes over the line. So a lap is the stretch between two
+    crossings, and it is a counted lap when the counter stepped at its
+    end.
+
+    A crossing the game did not count -- the car was put back on the grid
+    after an attempt -- has no counter step, and is not a lap.
     """
     beacon = channels.get(LAP_CHANNEL)
     spline = channels.get(SPLINE_CHANNEL)
@@ -174,47 +192,38 @@ def counted_laps(channels: dict[str, Channel]) -> list[Lap]:
     if beacon is None or spline is None:
         raise DumpError(f"the dump has no {LAP_CHANNEL} or {SPLINE_CHANNEL} channel")
 
+    crossings = [
+        index / spline.frequency_hz
+        for index in range(1, len(spline.samples))
+        if spline.samples[index] < spline.samples[index - 1] - 0.5
+    ]
     steps = [
         index / beacon.frequency_hz
         for index in range(1, len(beacon.samples))
         if beacon.samples[index] != beacon.samples[index - 1]
     ]
-    wraps = [
-        index / spline.frequency_hz
-        for index in range(1, len(spline.samples))
-        if spline.samples[index] < spline.samples[index - 1] - 0.5
-    ]
-    if not steps:
+    if not crossings:
         return []
 
     laps: list[Lap] = []
-    for wrap in wraps:
-        later = [step for step in steps if step > wrap]
-        if not later:
-            continue
-        end = later[0]
-        first = int(round(wrap * spline.frequency_hz))
+    for index in range(1, len(crossings)):
+        start = crossings[index - 1]
+        end = crossings[index]
+        if not any(abs(step - end) <= COMMIT_WINDOW for step in steps):
+            continue  # the car crossed the line and the game did not count it
+        first = int(round(start * spline.frequency_hz))
         last = int(round(end * spline.frequency_hz))
         if first < 0 or last > len(spline.samples) or last <= first:
             continue
-        travelled, turns = _unwrap(spline.samples, first, last)
-        if turns > 1:
-            continue  # more than one revolution: not one lap
-        if not 0.97 <= travelled[-1] <= 1.03:
-            continue  # the revolution is not complete
-        jumps = [
-            travelled[index] - travelled[index - 1]
-            for index in range(1, len(travelled))
-            if travelled[index] - travelled[index - 1] < 0.99
-        ]
-        if jumps and max(jumps) > 0.05:
-            continue  # the car was put back on the grid
-        # The game's own 100 Hz crossing is the better instant, when there is one.
-        start = min(
-            (step for step in steps if abs(step - wrap) < 0.06),
-            default=wrap,
+        laps.append(
+            Lap(
+                number=len(laps) + 1,
+                time_ms=round((end - start) * 1000),
+                start_s=start,
+                end_s=end,
+                min_speed_kmh=_min_speed(speed, first, last),
+            )
         )
-        laps.append(Lap(number=len(laps) + 1, time_ms=round((end - start) * 1000), start_s=start, end_s=end, min_speed_kmh=_min_speed(speed, first, last)))
 
     return laps
 
