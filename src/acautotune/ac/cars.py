@@ -135,6 +135,23 @@ class CarSpec:
     parameters: dict[str, SetupParameter]
     compounds: tuple[Compound, ...]
     source: str
+    mass_kg: float | None = None
+    steer_lock_deg: float | None = None
+    steer_ratio: float | None = None
+    wheelbase_m: float | None = None
+
+    @property
+    def road_wheel_lock_deg(self) -> float | None:
+        """How far the front road wheels turn at full lock, in degrees.
+
+        The car declares the lock of the steering wheel and the ratio
+        between the wheel and the road wheels, so the road wheel's angle
+        follows from the car's own files rather than from a number written
+        down here.
+        """
+        if self.steer_lock_deg is None or not self.steer_ratio:
+            return None
+        return self.steer_lock_deg / self.steer_ratio
 
     @property
     def parameter_keys(self) -> tuple[str, ...]:
@@ -332,6 +349,7 @@ def read_car(install_root: Path, car_id: str) -> CarSpec:
         raise CarDataError(f"{car_id} has no readable setup.ini")
 
     tyres_text, _ = _read_data_file(install_root, car_id, "tyres.ini")
+    handling = _handling_from_car_files(install_root, car_id)
 
     return CarSpec(
         car_id=car_id,
@@ -339,4 +357,29 @@ def read_car(install_root: Path, car_id: str) -> CarSpec:
         parameters=_parameters_from_setup_ini(setup_text),
         compounds=_compounds_from_tyres_ini(tyres_text) if tyres_text else (),
         source=source,
+        mass_kg=handling.get("mass_kg"),
+        steer_lock_deg=handling.get("steer_lock_deg"),
+        steer_ratio=handling.get("steer_ratio"),
+        wheelbase_m=handling.get("wheelbase_m"),
     )
+
+
+def _handling_from_car_files(install_root: Path, car_id: str) -> dict[str, float]:
+    """What the car declares about itself: its mass, its steering and its wheelbase."""
+    values: dict[str, float] = {}
+    for filename, names in (
+        (
+            "car.ini",
+            (("TOTALMASS", "mass_kg"), ("STEER_LOCK", "steer_lock_deg"), ("STEER_RATIO", "steer_ratio")),
+        ),
+        ("suspensions.ini", (("WHEELBASE", "wheelbase_m"),)),
+    ):
+        text, _source = _read_data_file(install_root, car_id, filename)
+        if not text:
+            continue
+        for section in read_ini(text):
+            for name, key in names:
+                number = section.get_float(name)
+                if number is not None:
+                    values[key] = number
+    return values

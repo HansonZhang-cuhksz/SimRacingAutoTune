@@ -906,3 +906,59 @@ written as if it were in the game's own unit, but the parameter stores a
 click index, so five means five clicks. It is one click now, which is the
 smallest change the car's own slider offers.
 
+## 2026-10-27 -- the reference driver
+
+### What the program does now
+
+`acautotune drive --car bmw_z4_gt3 --track magione --laps 3` takes the car
+and drives it: it creates the controls file the patch watches for, waits
+for the patch to take the car over, and then writes the controls a hundred
+times a second until the laps are done.
+
+The controller is a pure-pursuit over the game's own racing line, which
+this project already reads for the track model. The patch publishes where
+the car is on the track as a fraction of the lap, so the controller knows
+where it is without matching world coordinates at all.
+
+- **Where it points.** A point on the line a fixed distance ahead, found
+  from that fraction. The steering angle is the pure-pursuit angle for
+  that point and the car's own wheelbase.
+- **How fast it goes.** A speed profile along the line: the cornering
+  limit from the line's own curvature and the grip the car has, then a
+  backward pass so the car can still stop in time for what comes next.
+- **What it writes.** The steering as a fraction of the car's own steering
+  lock, and the throttle or the brake from the gap between the speed
+  limit and the speed the car is doing.
+
+Every number comes from the car's own files: the wheelbase from
+`suspensions.ini`, the mass, the steering lock and the steering ratio from
+`car.ini`. A car that does not declare them is refused rather than driven
+with a guess.
+
+### The steering sign was measured
+
+The patch does not say which way is left, and getting it wrong means the
+car turns out of every corner. It was measured from a real session: over
+the corner samples, the lateral force pointed into the corner in ninety
+per cent of them, which fixes the direction the line turns in, and the
+steering went the other way in eighty-seven per cent, which fixes the
+patch's sign. A positive steer turns the wheels to the left, as the
+driver's own hands do. The measurement is written down beside the code
+that uses it (`ADR-0007`).
+
+### Where it stands
+
+The controller is tested on a line of known shape -- a circle of known
+radius, whose curvature the reader recovers exactly, and whose speed
+limit follows from the grip. It has not been run against the game yet,
+because the game was not running.
+
+What the first live run has to settle:
+
+- that the car follows the line rather than turning into the first
+  corner, which is the steering sign and the lookahead;
+- that the session restart puts the car back on the line with the
+  controls applied;
+- and whether the game picks up a setup that was changed between two
+  drives, which is what an unattended run of several changes needs.
+

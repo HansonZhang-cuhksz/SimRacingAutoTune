@@ -941,6 +941,63 @@ def _corners(install_root: Path, track_id: str | None) -> tuple[Corner, ...]:
     return tuple(Corner(section.name, section.start, section.end) for section in track.sections)
 
 
+def cmd_drive(args: argparse.Namespace) -> int:
+    """Drive the car round the track by itself, and say what it did."""
+    from .ac.tracks import read_track
+    from .reference.csp import CarControls
+    from .reference.driver import Driver
+    from .reference.session import DriveError, drive, stop
+
+    paths = _paths(args)
+    spec = read_car(paths.install_root, args.car)
+    track_data = read_track(paths.install_root, args.track, args.layout)
+    if track_data.ai_line is None:
+        console.print(
+            f"[red]{args.track} has no racing line: the driver has nothing to follow[/]"
+        )
+        return 1
+
+    try:
+        driver = Driver.for_car(
+            track_data.ai_line,
+            spec,
+            lookahead_m=args.lookahead,
+            max_speed_ms=args.max_speed / 3.6,
+        )
+    except ValueError as error:
+        console.print(f"[red]{error}[/]")
+        return 1
+
+    console.print(
+        f"[bold]{args.car}[/] at {args.track}: the line is "
+        f"{driver.path.length_m:.0f} m, the car will look {args.lookahead:.0f} m ahead "
+        f"and will not go faster than {args.max_speed:.0f} km/h"
+    )
+
+    controls = CarControls(index=args.car_index)
+    try:
+        report = drive(controls, driver, laps=args.laps)
+    except DriveError as error:
+        console.print(f"[red]{error}[/]")
+        return 1
+    finally:
+        stop(controls)
+        controls.close()
+
+    if not report.laps:
+        console.print("[yellow]the car did not finish a lap[/]")
+        return 1
+
+    table = Table("lap", "time")
+    for number, lap_ms in enumerate(report.laps, start=1):
+        table.add_row(str(number), f"{lap_ms / 1000:.3f} s")
+    console.print(table)
+    console.print(
+        f"[bold]best {min(report.laps) / 1000:.3f} s[/] over {len(report.laps)} laps"
+    )
+    return 0
+
+
 def cmd_verify(args: argparse.Namespace) -> int:
     """Check a prescription against the session that followed it.
 
@@ -1305,6 +1362,25 @@ def build_parser() -> argparse.ArgumentParser:
         "--car", help="the car that was driven, to show the setup the session ran"
     )
     laps_cmd.set_defaults(func=cmd_laps)
+
+    drive_cmd = sub.add_parser(
+        "drive",
+        help="drive the car round the track by itself, with the patch's custom AI",
+    )
+    drive_cmd.add_argument("--car", required=True, help="the car to drive")
+    drive_cmd.add_argument("--track", required=True, help="the track to drive on")
+    drive_cmd.add_argument("--layout", default="", help="the layout, when the track has several")
+    drive_cmd.add_argument("--laps", type=int, default=3, help="how many laps to drive")
+    drive_cmd.add_argument(
+        "--lookahead", type=float, default=12.0, help="how far ahead to aim, in metres"
+    )
+    drive_cmd.add_argument(
+        "--max-speed", type=float, default=260.0, help="the fastest the car is driven, in km/h"
+    )
+    drive_cmd.add_argument(
+        "--car-index", type=int, default=0, help="the car's index in the session"
+    )
+    drive_cmd.set_defaults(func=cmd_drive)
 
     analyse_cmd = sub.add_parser("analyse", help="per-lap features of a telemetry log")
     analyse_cmd.add_argument("--file", required=True, help="the log to read")
