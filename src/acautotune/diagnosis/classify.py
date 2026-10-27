@@ -28,6 +28,7 @@ wrong is worth a lot to the mean and nothing to the median.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from ..telemetry.balance import BalanceReport
@@ -138,6 +139,125 @@ def _attribution(report: BalanceReport, name: str) -> tuple[bool | None, float]:
     return ratio >= 1.0 - PACE_TOLERANCE, ratio
 
 
+#: How many standard errors a difference has to clear to count as a result.
+SIGNIFICANCE = 2.0
+
+#: How much worse a part of a corner has to be, as a fraction of the other
+#: part, before it is worth naming.
+PHASE_MARGIN = 0.02
+
+#: Which attribute of a corner holds each phase's ratio.
+_PHASE_ATTRIBUTE = {
+    "entry": "entry_understeer_ratio",
+    "mid_corner": "midcorner_understeer_ratio",
+    "exit": "exit_understeer_ratio",
+}
+
+#: What the phases are called when the tool talks to the driver.
+_PHASE_WORDS = {
+    "entry": "turn-in",
+    "mid_corner": "mid-corner",
+    "exit": "the exit",
+}
+
+
+def _standard_error(values: list[float]) -> float:
+    """How much the mean of these values moves by chance."""
+    if len(values) < 2:
+        return 0.0
+    mean = sum(values) / len(values)
+    variance = sum((value - mean) ** 2 for value in values) / (len(values) - 1)
+    return math.sqrt(variance) / math.sqrt(len(values))
+
+
+def _phase_and_regime(report: BalanceReport) -> tuple[str, str, str]:
+    """Which part of the corner the car pushes in, and at what speed.
+
+    A car that pushes on turn-in and a car that pushes mid-corner are
+    different complaints, and the rule book answers them differently. The
+    phases are compared with the same test the car-versus-driver question
+    uses: a difference smaller than the scatter of the laps is not a
+    result, and the phase stays unnamed.
+
+    The speed regime comes from the corners themselves: the corners the
+    game names, split by their own speed, and the regime whose corners push
+    more.
+    """
+    values: dict[str, list[float]] = {}
+    for phase, attribute in _PHASE_ATTRIBUTE.items():
+        collected = [
+            float(value)
+            for value in (getattr(lap, attribute) for lap in report.laps)
+            if value is not None
+        ]
+        if len(collected) >= MIN_LAPS:
+            values[phase] = collected
+    if len(values) < 2:
+        return "any", "any", ""
+
+    medians = {phase: _median(collected) for phase, collected in values.items()}
+    worst = max(medians, key=lambda phase: medians[phase])
+    others = [phase for phase in values if phase != worst]
+    if not others:
+        return "any", "any", ""
+    runner_up = max(others, key=lambda phase: medians[phase])
+
+    # The comparison is paired: the same lap, two parts of it, so what is
+    # tested is the difference lap by lap and not two sets of laps.
+    differences = []
+    for lap in report.laps:
+        first = getattr(lap, _PHASE_ATTRIBUTE[worst])
+        second = getattr(lap, _PHASE_ATTRIBUTE[runner_up])
+        if first is not None and second is not None:
+            differences.append(float(first) - float(second))
+    if len(differences) < MIN_LAPS:
+        return "any", "any", ""
+    difference = _median(differences)
+    error = _standard_error(differences)
+    if difference <= SIGNIFICANCE * error:
+        return "any", "any", ""
+    # And the difference has to be worth naming: a part of the corner that
+    # is a fraction of a percent worse is not a complaint.
+    if difference < PHASE_MARGIN * medians[runner_up]:
+        return "any", "any", ""
+
+    regime = _regime_of(report, worst)
+    evidence = (
+        f"the car pushes most on {_PHASE_WORDS[worst]}: "
+        f"{medians[worst]:.3f} against {medians[runner_up]:.3f} "
+        f"{_PHASE_WORDS[runner_up]}"
+    )
+    return worst, regime, evidence
+
+
+def _regime_of(report: BalanceReport, phase: str) -> str:
+    """Whether the corners that push most are the slow ones or the fast ones."""
+    corners = [corner for lap in report.laps for corner in lap.corners]
+    corners = [corner for corner in corners if corner.mean_speed_kmh > 0]
+    if len(corners) < 4:
+        return "any"
+    middle = _median([corner.mean_speed_kmh for corner in corners])
+
+    groups: dict[str, list[float]] = {"low": [], "high": []}
+    attribute = {
+        "entry": "entry_ratio",
+        "mid_corner": "midcorner_ratio",
+        "exit": "exit_ratio",
+    }[phase]
+    for corner in corners:
+        ratio = getattr(corner, attribute)
+        if ratio is None:
+            continue
+        group = "low" if corner.mean_speed_kmh < middle else "high"
+        groups[group].append(ratio)
+    usable = {name: group for name, group in groups.items() if len(group) >= MIN_LAPS}
+    if len(usable) < 2:
+        return "any"
+    low = _median(usable["low"])
+    high = _median(usable["high"])
+    return "low" if low > high else "high"
+
+
 def _balance_diagnosis(report: BalanceReport) -> Symptom | None:
     """The car's balance, and whether it belongs to the car."""
     ratios = [
@@ -166,13 +286,18 @@ def _balance_diagnosis(report: BalanceReport) -> Symptom | None:
         1 for ratio in ratios if (float(ratio) > 1.0) == (balance > 1.0)
     )
     confidence = agreeing / len(ratios)
+    phase, regime, phase_evidence = _phase_and_regime(report)
     evidence = (
         f"{side} axle slides {abs(balance - 1.0) * 100:.0f} % more than the other",
         f"on the quicker half of the laps the measure is {pace_ratio:.2f} of the slower half",
         f"{agreeing} of the {len(ratios)} laps agree",
     )
+    if phase_evidence:
+        evidence = evidence + (phase_evidence,)
     return Symptom(
         symptom_class=symptom_class,
+        phase=phase,
+        speed_regime=regime,
         persists=belongs_to_car,
         confidence=confidence,
         evidence=evidence,

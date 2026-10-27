@@ -47,6 +47,63 @@ POWER_GAS = 0.6
 #: The lateral acceleration below which the car is going straight.
 STRAIGHT_G = 0.5
 
+#: How much of a corner is its entry, and how much is its exit.
+#:
+#: A third each, which is the usual way a corner is divided: the turn-in,
+#: the part where the car is held at its limit, and the part where it is
+#: unwinding onto the power.
+PHASE_SHARE = 1.0 / 3.0
+
+
+@dataclass(frozen=True)
+class Corner:
+    """One named corner of a track, as a fraction of the lap.
+
+    The balance layer works on the corners the game names, so the parts of
+    a corner can be told apart: the entry, where the car turns in, the
+    middle, and the exit.
+    """
+
+    name: str
+    start: float
+    end: float
+
+    @property
+    def length(self) -> float:
+        """The corner's share of the lap, a section that wraps included."""
+        if self.start <= self.end:
+            return self.end - self.start
+        return 1.0 - self.start + self.end
+
+    def phase_at(self, progress: float) -> str:
+        """Which part of the corner a lap fraction belongs to."""
+        if self.length <= 0:
+            return "mid_corner"
+        offset = (progress - self.start) % 1.0
+        fraction = offset / self.length
+        if fraction < PHASE_SHARE:
+            return "entry"
+        if fraction < 1.0 - PHASE_SHARE:
+            return "mid_corner"
+        return "exit"
+
+
+@dataclass(frozen=True)
+class CornerBalance:
+    """One named corner, in one lap.
+
+    The three ratios are the understeer in the three parts of the corner:
+    the entry, where the car turns in, the middle, and the exit. They are
+    what says whether the car pushes on turn-in or mid-corner, which are
+    different complaints with different answers.
+    """
+
+    name: str
+    entry_ratio: float | None = None
+    midcorner_ratio: float | None = None
+    exit_ratio: float | None = None
+    mean_speed_kmh: float = 0.0
+
 
 @dataclass(frozen=True)
 class LapBalance:
@@ -70,6 +127,13 @@ class LapBalance:
     bottoming_events: int
     corner_samples: int
     clean_samples: int
+    entry_understeer_ratio: float | None = None
+    midcorner_understeer_ratio: float | None = None
+    exit_understeer_ratio: float | None = None
+    entry_samples: int = 0
+    midcorner_samples: int = 0
+    exit_samples: int = 0
+    corners: tuple[CornerBalance, ...] = ()
 
     @property
     def clean_fraction(self) -> float:
@@ -90,6 +154,9 @@ class BalanceReport:
     braking_front_share: float | None
     power_rear_slip: float | None
     bottoming_events: int = 0
+    entry_understeer_ratio: float | None = None
+    midcorner_understeer_ratio: float | None = None
+    exit_understeer_ratio: float | None = None
 
     def attribute(self, name: str) -> tuple[float, ...]:
         """The per-lap values of one measure, for the ones that have it."""
@@ -167,6 +234,8 @@ def measure_lap(
     brake: list[float],
     gas: list[float],
     lateral: list[float],
+    corners: tuple[Corner, ...] = (),
+    spline: list[float] = (),
 ) -> LapBalance:
     """Measure one lap.
 
@@ -185,7 +254,16 @@ def measure_lap(
     power_rear_slip = 0.0
     power_samples = 0
     clean = 0
-    corners = 0
+    corners_found = 0
+
+    # The corner samples, split by the part of the corner they are in.
+    phase_front = {"entry": 0.0, "mid_corner": 0.0, "exit": 0.0}
+    phase_rear = {"entry": 0.0, "mid_corner": 0.0, "exit": 0.0}
+    phase_samples = {"entry": 0, "mid_corner": 0, "exit": 0}
+
+    # And the same, per named corner, so the corners the game names can be
+    # looked at one by one.
+    per_corner: dict[str, dict[str, float]] = {}
 
     for row in range(lap.start_row, min(lap.end_row + 1, len(speed))):
         if not _is_clean(loads, vertical, speed, row):
@@ -194,10 +272,73 @@ def measure_lap(
         g = abs(lateral[row]) if lateral else 0.0
 
         if g > CORNER_G and slip and len(slip) == 4:
-            corners += 1
-            front_slip_total += (abs(slip[0][row]) + abs(slip[1][row])) / 2.0
-            rear_slip_total += (abs(slip[2][row]) + abs(slip[3][row])) / 2.0
+            corners_found += 1
+            front = (abs(slip[0][row]) + abs(slip[1][row])) / 2.0
+            rear = (abs(slip[2][row]) + abs(slip[3][row])) / 2.0
+            front_slip_total += front
+            rear_slip_total += rear
             slip_samples += 1
+
+            phase = None
+            corner = None
+            if corners and spline and row < len(spline):
+                progress = spline[row]
+                if progress is not None:
+                    for candidate in corners:
+                        if candidate.start <= candidate.end:
+                            inside = candidate.start <= progress <= candidate.end
+                        else:
+                            inside = progress >= candidate.start or progress <= candidate.end
+                        if inside:
+                            corner = candidate
+                            phase = candidate.phase_at(progress)
+                            break
+            if phase is None:
+                # No corner to name it by: the driver's own inputs say
+                # whether the car is still braking, already on the power, or
+                # in the middle of the corner.
+                if brake and brake[row] > BRAKING_BRAKE:
+                    phase = "entry"
+                elif gas and gas[row] > POWER_GAS:
+                    phase = "exit"
+                else:
+                    phase = "mid_corner"
+            phase_front[phase] += front
+            phase_rear[phase] += rear
+            phase_samples[phase] += 1
+
+            if corner is not None:
+                bucket = per_corner.setdefault(
+                    corner.name,
+                    {
+                        "entry_front": 0.0,
+                        "entry_rear": 0.0,
+                        "entry_samples": 0.0,
+                        "mid_front": 0.0,
+                        "mid_rear": 0.0,
+                        "mid_samples": 0.0,
+                        "exit_front": 0.0,
+                        "exit_rear": 0.0,
+                        "exit_samples": 0.0,
+                        "speed_total": 0.0,
+                        "samples": 0.0,
+                    },
+                )
+                if phase == "entry":
+                    bucket["entry_front"] += front
+                    bucket["entry_rear"] += rear
+                    bucket["entry_samples"] += 1
+                elif phase == "exit":
+                    bucket["exit_front"] += front
+                    bucket["exit_rear"] += rear
+                    bucket["exit_samples"] += 1
+                else:
+                    bucket["mid_front"] += front
+                    bucket["mid_rear"] += rear
+                    bucket["mid_samples"] += 1
+                bucket["speed_total"] += speed[row] if speed[row] is not None else 0.0
+                bucket["samples"] += 1
+
             if loads and len(loads) == 4:
                 front_roll += abs(loads[0][row] - loads[1][row]) / g
                 rear_roll += abs(loads[2][row] - loads[3][row]) / g
@@ -240,6 +381,29 @@ def measure_lap(
         brake_front_slip_mean = braking_front_slip / braking_slip_samples
         brake_rear_slip_mean = braking_rear_slip / braking_slip_samples
 
+    phase_ratios: dict[str, float] = {}
+    for name in ("entry", "mid_corner", "exit"):
+        count = phase_samples[name]
+        if not count:
+            continue
+        rear_mean = phase_rear[name] / count
+        if rear_mean > 1e-9:
+            phase_ratios[name] = (phase_front[name] / count) / rear_mean
+
+    corner_rows = []
+    for name, bucket in per_corner.items():
+        corner_rows.append(
+            CornerBalance(
+                name=name,
+                entry_ratio=_ratio(bucket["entry_front"], bucket["entry_rear"], bucket["entry_samples"]),
+                midcorner_ratio=_ratio(bucket["mid_front"], bucket["mid_rear"], bucket["mid_samples"]),
+                exit_ratio=_ratio(bucket["exit_front"], bucket["exit_rear"], bucket["exit_samples"]),
+                mean_speed_kmh=(
+                    bucket["speed_total"] / bucket["samples"] if bucket["samples"] else 0.0
+                ),
+            )
+        )
+
     return LapBalance(
         number=lap.number,
         lap_time_s=lap.lap_time_s,
@@ -252,12 +416,33 @@ def measure_lap(
         braking_rear_slip=brake_rear_slip_mean,
         power_rear_slip=power_rear_slip / power_samples if power_samples else None,
         bottoming_events=lap.bottoming_events,
-        corner_samples=corners,
+        corner_samples=corners_found,
         clean_samples=clean,
+        entry_understeer_ratio=phase_ratios.get("entry"),
+        midcorner_understeer_ratio=phase_ratios.get("mid_corner"),
+        exit_understeer_ratio=phase_ratios.get("exit"),
+        entry_samples=phase_samples["entry"],
+        midcorner_samples=phase_samples["mid_corner"],
+        exit_samples=phase_samples["exit"],
+        corners=tuple(corner_rows),
     )
 
 
-def measure(log: TelemetryLog, session: SessionAnalysis | None = None) -> BalanceReport:
+def _ratio(front: float, rear: float, samples: float) -> float | None:
+    """The front's slip over the rear's, for one part of a corner."""
+    if not samples:
+        return None
+    rear_mean = rear / samples
+    if rear_mean <= 1e-9:
+        return None
+    return (front / samples) / rear_mean
+
+
+def measure(
+    log: TelemetryLog,
+    session: SessionAnalysis | None = None,
+    corners: tuple[Corner, ...] = (),
+) -> BalanceReport:
     """Measure the balance of a session.
 
     Only the laps the game counted are measured: a lap the game did not
@@ -276,9 +461,12 @@ def measure(log: TelemetryLog, session: SessionAnalysis | None = None) -> Balanc
     brake = _column(log, "brake")
     gas = _column(log, "gas")
     lateral = _column(log, "acc_g_0")
+    spline = _column(log, "spline_position")
 
     laps = tuple(
-        measure_lap(log, lap, loads, slip, vertical, speed, brake, gas, lateral)
+        measure_lap(
+            log, lap, loads, slip, vertical, speed, brake, gas, lateral, corners, spline
+        )
         for lap in session.valid_laps
     )
 
@@ -288,6 +476,20 @@ def measure(log: TelemetryLog, session: SessionAnalysis | None = None) -> Balanc
             return None
         return sum(values) / len(values)
 
+    def median_of(name: str) -> float | None:
+        values = [
+            float(getattr(lap, name))
+            for lap in laps
+            if getattr(lap, name) is not None
+        ]
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2.0
+
     return BalanceReport(
         laps=laps,
         pace_variation=session.pace_variation,
@@ -296,4 +498,7 @@ def measure(log: TelemetryLog, session: SessionAnalysis | None = None) -> Balanc
         braking_front_share=mean_of("braking_front_share"),
         power_rear_slip=mean_of("power_rear_slip"),
         bottoming_events=sum(lap.bottoming_events for lap in laps),
+        entry_understeer_ratio=median_of("entry_understeer_ratio"),
+        midcorner_understeer_ratio=median_of("midcorner_understeer_ratio"),
+        exit_understeer_ratio=median_of("exit_understeer_ratio"),
     )

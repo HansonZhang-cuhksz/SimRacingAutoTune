@@ -853,3 +853,56 @@ counter says which of them were counted. The dump now gives eighteen
 laps, fifteen of them under 1:14 and a best of 1:11.900 against the
 bridge's own 1:11.899.
 
+## 2026-10-27 -- the car pushes on turn-in, and now the tool says so
+
+### What the phases of a corner show
+
+The balance was measured over the whole lap: the front's slip against the
+rear's, over every corner sample. That cannot tell a car that pushes on
+turn-in from a car that pushes mid-corner, and the rule book answers those
+two complaints differently.
+
+The measurement now splits each named corner into the three parts it has
+-- the entry, the middle and the exit, a third each -- and measures the
+understeer in each. Every session on disk says the same thing:
+
+| | entry | mid-corner | exit |
+|---|---|---|---|
+| springs 170, wing 5 | 1.5586 | 1.2505 | 0.9165 |
+| springs 160 | 1.3831 | 1.2349 | 0.8246 |
+| springs 150 | 1.4600 | 1.1860 | 0.8641 |
+| wing 6 | 1.5023 | 1.2490 | 0.9202 |
+
+The car pushes on turn-in in every one of them, by a quarter of the ratio
+against the middle of the corner, and it does not push at all on the exit,
+where the rear is working on the power.
+
+The comparison is paired -- the same lap, two parts of it -- and it has to
+clear both the scatter of the laps and a margin worth naming, so a
+difference of a fraction of a percent leaves the complaint open.
+
+### What it changed in the prescription
+
+With the phase named, the turn-in rule answers the complaint, and the
+rule's own candidates come with it: the front toe-out and the front bump
+damping, before the anti-roll bar. The ordering gate then reaches the
+alignment, which is where the tuning discipline says the alignment belongs.
+
+The tool now prescribes one click of front toe-out, mark 5 to mark 4, and
+expects the turn-in understeer to fall with it. The rule's signature was
+changed to name the measure it is about -- `entry_understeer_ratio` --
+and the mid-corner rules now name the mid-corner one, so the check after
+the next session measures the part of the corner the rule is about.
+
+All four sessions on disk give the same answer, which is the answer a
+race engineer would give: the car does not turn in, and it is not the
+springs.
+
+### The toe rule asked for five clicks
+
+The turn-in rule asked for five clicks of toe, which on this car is the
+whole range: from neutral to five degrees of toe-in. The amount was
+written as if it were in the game's own unit, but the parameter stores a
+click index, so five means five clicks. It is one click now, which is the
+smallest change the car's own slider offers.
+

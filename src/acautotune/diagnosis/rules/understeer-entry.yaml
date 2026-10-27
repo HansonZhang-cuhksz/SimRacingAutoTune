@@ -12,7 +12,7 @@ mechanism: >
 candidates:
   - parameter: TOE_OUT_LF
     change: less
-    amount: 5
+    amount: 1
     expected: >
       Less front toe-out: the front tyres point into the corner instead of
       scrubbing, the front slip angle at turn-in falls, and the car takes the
@@ -21,7 +21,7 @@ candidates:
       Less toe-out costs a little straight-line stability, and the car may
       feel less settled at very high speed.
     signature:
-      - measure: understeer_ratio
+      - measure: entry_understeer_ratio
         direction: falls
   - parameter: DAMP_BUMP_LF
     change: softer
@@ -43,7 +43,7 @@ candidates:
       The car loses turn-in sharpness and the front can feel slow to load
       up through a fast direction change.
     signature:
-      - measure: understeer_ratio
+      - measure: entry_understeer_ratio
         direction: falls
       - measure: front_roll_share
         direction: falls

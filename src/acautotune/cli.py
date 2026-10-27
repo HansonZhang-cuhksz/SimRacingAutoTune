@@ -32,6 +32,7 @@ from .ac.setups import (
 )
 from .ac.tracks import list_layouts, list_tracks, read_track
 from .paths import AcPaths, PathsError, discover
+from .telemetry.balance import Corner
 
 console = Console()
 
@@ -656,7 +657,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
         )
 
     session = analyse(log)
-    report = measure(log, session)
+    report = measure(log, session, _corners(paths.install_root, args.at))
 
     bias = None
     bias_parameter = spec.find_by_name("brake", "bias")
@@ -848,12 +849,24 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
         "  laps     8 to 10; the tool counts the ones the game counted, and "
         "you do not have to chase a clean one"
     )
-    console.print(
-        f"  watch    {watched(change)} -- now "
-        f"{report.understeer_ratio:.3f} on the balance and "
-        f"{report.front_roll_share:.3f} on the roll, and the tool will say "
-        "whether they moved"
-    )
+    watch_values = []
+    if chosen_candidate is not None:
+        for item in chosen_candidate.signature:
+            value = getattr(report, item.measure, None)
+            if value is not None:
+                watch_values.append(f"{item.measure} {value:.3f}")
+    if watch_values:
+        console.print(
+            f"  watch    {', '.join(watch_values)} -- and the tool will say whether "
+            "they moved"
+        )
+    else:
+        console.print(
+            f"  watch    {watched(change)} -- now "
+            f"{report.understeer_ratio:.3f} on the balance and "
+            f"{report.front_roll_share:.3f} on the roll, and the tool will say "
+            "whether they moved"
+        )
     if chosen_candidate is not None and chosen_candidate.signature:
         claims = ", ".join(
             f"{item.measure} {item.direction}" for item in chosen_candidate.signature
@@ -910,6 +923,22 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
 def _plural(count: int, one: str, many: str) -> str:
     """A count and the word that goes with it."""
     return f"{count} {one if count == 1 else many}"
+
+
+def _corners(install_root: Path, track_id: str | None) -> tuple[Corner, ...]:
+    """The named corners of a track, for the balance to split by phase.
+
+    A track with no sections, or one that cannot be read, gives no corners
+    and the balance falls back to the driver's own inputs to tell the parts
+    of a corner apart.
+    """
+    if not track_id:
+        return ()
+    try:
+        track = read_track(install_root, track_id)
+    except Exception:
+        return ()
+    return tuple(Corner(section.name, section.start, section.end) for section in track.sections)
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
@@ -984,8 +1013,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
         console.print(f"[red]{error}[/]")
         return 1
 
-    before = measure(before_log, analyse(before_log))
-    after = measure(after_log, analyse(after_log))
+    corners = _corners(paths.install_root, track)
+    before = measure(before_log, analyse(before_log), corners)
+    after = measure(after_log, analyse(after_log), corners)
     before_session = analyse(before_log)
     after_session = analyse(after_log)
 

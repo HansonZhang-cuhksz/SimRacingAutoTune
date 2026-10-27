@@ -24,7 +24,13 @@ HAS_SETUP = (DOCS_ROOT / "setups" / "bmw_z4_gt3" / "generic" / "last.ini").is_fi
 
 
 def _lap(
-    number: int, lap_time_s: float, ratio: float, roll_share: float = 0.58
+    number: int,
+    lap_time_s: float,
+    ratio: float,
+    roll_share: float = 0.58,
+    entry_ratio: float | None = None,
+    midcorner_ratio: float | None = None,
+    exit_ratio: float | None = None,
 ) -> LapBalance:
     return LapBalance(
         number=number,
@@ -40,6 +46,9 @@ def _lap(
         bottoming_events=0,
         corner_samples=1200,
         clean_samples=2800,
+        entry_understeer_ratio=entry_ratio,
+        midcorner_understeer_ratio=midcorner_ratio,
+        exit_understeer_ratio=exit_ratio,
     )
 
 
@@ -243,3 +252,61 @@ def test_the_plan_takes_the_first_candidate_it_can_make(z4, saved) -> None:
     assert change.parameter == "WING_2"
     assert len(resolutions) == 2
     assert resolutions[0].made is False
+
+
+# --- which part of the corner -----------------------------------------------
+
+
+def test_the_phase_is_named_when_one_part_of_the_corner_is_worse() -> None:
+    """A car that pushes on turn-in is a different complaint from one that
+    pushes mid-corner, and the rule book answers them differently."""
+    report = _report(
+        [
+            _lap(
+                n,
+                72.0 + n * 0.1,
+                1.25,
+                entry_ratio=1.50 + 0.02 * (n % 3),
+                midcorner_ratio=1.25 + 0.02 * (n % 2),
+                exit_ratio=0.92,
+            )
+            for n in range(1, 7)
+        ]
+    )
+
+    diagnosis = diagnose(report)
+
+    assert diagnosis.symptom is not None
+    assert diagnosis.symptom.phase == "entry"
+    assert any("turn-in" in line for line in diagnosis.symptom.evidence)
+
+
+def test_the_phase_stays_unnamed_when_the_parts_are_alike() -> None:
+    """A difference smaller than the scatter of the laps is not a result."""
+    report = _report(
+        [
+            _lap(
+                n,
+                72.0 + n * 0.1,
+                1.25,
+                entry_ratio=1.26 + 0.02 * (n % 3),
+                midcorner_ratio=1.25 + 0.02 * (n % 2),
+                exit_ratio=0.92,
+            )
+            for n in range(1, 7)
+        ]
+    )
+
+    diagnosis = diagnose(report)
+
+    assert diagnosis.symptom is not None
+    assert diagnosis.symptom.phase == "any"
+
+
+def test_a_car_with_no_phase_measures_keeps_the_complaint_open() -> None:
+    report = _report([_lap(n, 72.0 + n * 0.1, 1.25) for n in range(1, 7)])
+
+    diagnosis = diagnose(report)
+
+    assert diagnosis.symptom is not None
+    assert diagnosis.symptom.phase == "any"
