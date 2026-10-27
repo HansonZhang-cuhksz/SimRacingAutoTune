@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -34,6 +35,9 @@ from .paths import AcPaths, PathsError, discover
 from .telemetry.balance import Corner
 
 console = Console()
+
+#: How long the car is given to settle after the session is restarted.
+RESTART_SETTLE_S = 3.0
 
 
 def _paths(args: argparse.Namespace) -> AcPaths:
@@ -910,6 +914,220 @@ def _corners(install_root: Path, track_id: str | None) -> tuple[Corner, ...]:
     return tuple(Corner(section.name, section.start, section.end) for section in track.sections)
 
 
+def cmd_tune(args: argparse.Namespace) -> int:
+    """Drive, measure, prescribe, and drive again.
+
+    The loop is the point of the program: the car drives itself, the tool
+    measures what it did, decides one change, and the car drives again. The
+    change is written to a setup file in the user's own setups folder; with
+    `--apply` it is also written to the file the game keeps, which is the
+    only way the loop can go from one change to the next without a person
+    loading the setup by hand.
+    """
+    from .ac.tracks import read_track
+    from .diagnosis.atlas import Atlas
+    from .diagnosis.classify import diagnose
+    from .diagnosis.playbook import plan
+    from .reference.csp import CarControls
+    from .reference.driver import Driver
+    from .reference.session import DriveError, drive, stop
+    from .telemetry.balance import measure
+    from .telemetry.features import analyse
+    from .telemetry.ingest import read_log
+
+    paths = _paths(args)
+    spec = read_car(paths.install_root, args.car)
+    track_data = read_track(paths.install_root, args.track, args.layout)
+    if track_data.ai_line is None:
+        console.print(f"[red]{args.track} has no racing line[/]")
+        return 1
+
+    try:
+        driver = Driver.for_car(track_data.ai_line, spec)
+    except ValueError as error:
+        console.print(f"[red]{error}[/]")
+        return 1
+
+    atlas_path = (
+        Path(__file__).resolve().parents[2]
+        / "var"
+        / "atlas"
+        / f"{args.car}__{args.track}.json"
+    )
+    atlas = Atlas.load(atlas_path)
+    controls = CarControls(index=args.car_index)
+    previous_log: Path | None = None
+    last_change: tuple[str, float, float] | None = None
+
+    try:
+        for round_number in range(1, args.rounds + 1):
+            console.print(f"[bold]round {round_number} of {args.rounds}[/]")
+            try:
+                report = drive(controls, driver, laps=args.laps)
+            except DriveError as error:
+                console.print(f"[red]{error}[/]")
+                return 1
+            finally:
+                stop(controls)
+
+            console.print(
+                f"  driven {len(report.laps)} laps, best {min(report.laps) / 1000:.3f} s"
+            )
+
+            log = _newest_log(paths)
+            if log is None:
+                console.print("[red]the bridge wrote no log for that session[/]")
+                return 1
+            console.print(f"  measured {log.name}")
+
+            session = analyse(read_log(log))
+            balance = measure(read_log(log), session)
+            diagnosis = diagnose(balance, session)
+
+            found = plan(spec, _fitted_setup(paths, args.car), diagnosis)
+            if found is None:
+                console.print("[yellow]nothing more to change on this car[/]")
+                return 0
+
+            change = found.change
+            console.print(
+                f"  rule {found.prescription.rule_id}: {change.parameter} "
+                f"{change.before_stored:g} -> {change.after_stored:g}"
+            )
+
+            if round_number == args.rounds:
+                break
+
+            setup = _fitted_setup(paths, args.car)
+            written = _write_setup(paths, args, spec, setup, change, round_number)
+            console.print(f"  written {written}")
+            if args.apply:
+                console.print(
+                    "  the setup is also written to the file the game keeps; "
+                    "the session is restarted and the car drives again"
+                )
+                controls.set_session(restart=True)
+                time.sleep(RESTART_SETTLE_S)
+            else:
+                console.print(
+                    "[yellow]load that setup in the game and the loop continues[/]"
+                )
+                return 0
+            previous_log = log
+            last_change = (
+                change.parameter,
+                change.before_stored,
+                change.after_stored,
+                found.prescription.rule_id,
+            )
+    finally:
+        stop(controls)
+        controls.close()
+
+    if previous_log is not None and last_change is not None:
+        _verify_round(paths, args, atlas, previous_log, log, *last_change)
+    return 0
+
+
+def _newest_log(paths: AcPaths) -> Path | None:
+    """The newest log the bridge wrote."""
+    folder = Path(__file__).resolve().parents[2] / "var" / "telemetry"
+    logs = sorted(folder.glob("*.csv"), key=lambda path: path.stat().st_mtime)
+    return logs[-1] if logs else None
+
+
+def _fitted_setup(paths: AcPaths, car_id: str):
+    """The setup the car is running now."""
+    from .ac.setups import last_setup_path, read_setup
+
+    path = last_setup_path(paths.setups_root, car_id)
+    return read_setup(path) if path is not None else None
+
+
+def _write_setup(paths, args, spec, setup, change, round_number: int) -> Path:
+    """Write the changed setup to the user's own setups folder."""
+    from .ac.setups import write_setup
+
+    updated = setup.with_value(change.parameter, change.after_stored)
+    if change.sibling is not None:
+        key, _before, after = change.sibling
+        updated = updated.with_value(key, after)
+    name = f"autotune-{args.car}-{round_number}-{change.parameter.lower()}.ini"
+    target = paths.setups_root / args.car / args.track / name
+    write_setup(target, updated)
+    if args.apply:
+        from .ac.setups import last_setup_path
+
+        game_file = last_setup_path(paths.setups_root, args.car)
+        if game_file is not None:
+            write_setup(game_file, updated)
+    return target
+
+
+def _verify_round(
+    paths: AcPaths,
+    args: argparse.Namespace,
+    atlas,
+    before_log: Path,
+    after_log: Path,
+    parameter: str,
+    before_value: float,
+    after_value: float,
+    rule_id: str,
+) -> None:
+    """Check the last round's change against the round before it."""
+    from .diagnosis.rules import default_rules
+    from .diagnosis.verify import verify
+    from .telemetry.balance import measure
+    from .telemetry.features import analyse
+    from .telemetry.ingest import read_log
+
+    before_log_data = read_log(before_log)
+    after_log_data = read_log(after_log)
+    before = measure(before_log_data, analyse(before_log_data))
+    after = measure(after_log_data, analyse(after_log_data))
+
+    signature = ()
+    for rule in default_rules():
+        if rule.id != rule_id:
+            continue
+        for candidate in rule.candidates:
+            if candidate.parameter == parameter.upper():
+                signature = candidate.signature
+                break
+
+    result = verify(before, after, signature)
+    console.print(f"[bold]the change[/] {parameter} {before_value:g} -> {after_value:g}")
+    for measured in result.measurements:
+        console.print(
+            f"  {measured.measure}: {measured.before:.4f} -> {measured.after:.4f} "
+            f"({measured.direction})"
+        )
+    colour = {"confirmed": "green", "falsified": "red"}.get(result.verdict, "yellow")
+    console.print(f"[{colour}]{result.verdict}[/]: {result.reason}")
+
+    from .diagnosis.atlas import Measure, Response
+
+    atlas.record(
+        Response(
+            car_id=args.car,
+            track_id=args.track,
+            rule_id=rule_id,
+            parameter=parameter.upper(),
+            before=before_value,
+            after=after_value,
+            measured_at=datetime.now().isoformat(timespec="seconds"),
+            measures=tuple(
+                Measure(name=item.measure, before=item.before, after=item.after)
+                for item in result.measurements
+            ),
+            verdict=result.verdict,
+            log=after_log.name,
+        )
+    )
+    console.print(f"[dim]recorded in {atlas.path}[/]")
+
+
 def cmd_chat(args: argparse.Namespace) -> int:
     """Talk about the car with the assistant.
 
@@ -1486,6 +1704,26 @@ def build_parser() -> argparse.ArgumentParser:
     chat_cmd.add_argument("--car", required=True, help="the car that was driven")
     chat_cmd.add_argument("--at", default="", help="the track it was driven on")
     chat_cmd.set_defaults(func=cmd_chat)
+
+    tune_cmd = sub.add_parser(
+        "tune",
+        help="drive the car, measure it, change one thing, and drive again",
+    )
+    tune_cmd.add_argument("--car", required=True, help="the car to drive")
+    tune_cmd.add_argument("--track", required=True, help="the track to drive on")
+    tune_cmd.add_argument("--layout", default="", help="the layout, when the track has several")
+    tune_cmd.add_argument("--laps", type=int, default=3, help="how many laps each round")
+    tune_cmd.add_argument("--rounds", type=int, default=2, help="how many rounds to drive")
+    tune_cmd.add_argument(
+        "--apply",
+        action="store_true",
+        help="also write the setup to the file the game keeps, so the loop needs no "
+        "one to load it; this writes to the game's own data folder",
+    )
+    tune_cmd.add_argument(
+        "--car-index", type=int, default=0, help="the car's index in the session"
+    )
+    tune_cmd.set_defaults(func=cmd_tune)
 
     analyse_cmd = sub.add_parser("analyse", help="per-lap features of a telemetry log")
     analyse_cmd.add_argument("--file", required=True, help="the log to read")

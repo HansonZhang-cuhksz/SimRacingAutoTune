@@ -1005,3 +1005,43 @@ over, and one with a real key is used.
 So the conversation is built and tested, and the one thing it has not done
 is talk to a model that answered.
 
+## 2026-10-27 -- the loop that drives, measures, changes and drives again
+
+### What the loop does
+
+`acautotune tune --car bmw_z4_gt3 --track magione --laps 3 --rounds 2`
+is the loop the program exists for:
+
+1. the car drives itself, round after round, with the reference driver;
+2. the tool reads the log the bridge wrote for that round and measures it;
+3. the tool decides one change, by the same path the `diagnose` command
+   uses, with the atlas refusing anything the car has already had;
+4. the change is written to a setup file in the user's own setups folder;
+5. the session is restarted and the car drives again;
+6. the last round's change is checked against the round before it, by the
+   same rule that made it, and the result is recorded in the atlas.
+
+### Writing the setup the game will use
+
+The game loads the car's setup from the file it keeps in the setups folder,
+so a loop that changes the setup between two drives has to write that file.
+That is the one write the rules reserve for the user, and the question of
+whether the program may do it was put to the user and left unanswered, so
+the program does not do it unless it is asked: the change is written to a
+new setup file with a name that says what it is, and the loop stops and
+says which file to load. With `--apply` the program writes the file the
+game keeps as well, which is the explicit request the rule asks for.
+
+Whether the game picks that file up when the session restarts is one of
+the things the first live run has to settle. The game holds the setup in
+memory while the session runs, so it may well write that file over the
+program's copy when it is restarted, and the whole route may have to be
+found another way.
+
+### What is tested and what is not
+
+The decision the loop makes is the same decision the `diagnose` command
+makes, and it is tested: the ordering, the atlas's refusals and the
+resolution are all covered. The driving is not: it needs the game, and
+the game was not running.
+
