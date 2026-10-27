@@ -50,7 +50,7 @@ import acsys
 #: with the copy it was written against, so that a stale build in the game
 #: is noticed instead of being discovered from a mislabelled log. Keep it
 #: in step with the package the build script ships.
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 CONFIG_FILE = "config.ini"
 DEFAULT_OUTPUT_DIR = os.path.join(
@@ -144,6 +144,29 @@ RELAYED = (
     ("clutch", "acautotune.clutch"),
     ("steer", "acautotune.steer"),
     ("handbrake", "acautotune.handbrake"),
+)
+
+#: The file a program asks for a change of the car's setup in.
+#:
+#: It sits beside the controls, for the same reason: it is the one folder
+#: the program, this app and the patch's own Lua app already agree on.
+SETUP_FILE = "setup.txt"
+
+#: The file this app writes what the Lua app made of that change into.
+SETUP_RESULT_FILE = "setup-result.txt"
+
+#: The keys a setup change is passed on under.
+SETUP_KEYS = (
+    ("key", "acautotune.setup.key"),
+    ("value", "acautotune.setup.value"),
+    ("request", "acautotune.setup.request"),
+)
+
+#: The keys the Lua app's answer comes back under.
+SETUP_RESULT_KEYS = (
+    ("request", "acautotune.setup.done"),
+    ("result", "acautotune.setup.result"),
+    ("value", "acautotune.setup.applied"),
 )
 
 #: The patch's own functions, which the game does not publish.
@@ -338,6 +361,77 @@ def _relay_controls():
             store(key, values[index])
         except Exception:
             return
+
+
+def _read_pairs(path):
+    """The key=value lines of a file, as a dictionary."""
+    try:
+        handle = open(path)
+    except OSError:
+        return {}
+    try:
+        text = handle.read()
+    except OSError:
+        return {}
+    finally:
+        handle.close()
+    values = {}
+    for line in text.splitlines():
+        if "=" not in line:
+            continue
+        name, _, value = line.partition("=")
+        values[name.strip()] = value.strip()
+    return values
+
+
+def _relay_setup():
+    """Pass a change of the car's setup on, and bring the answer back.
+
+    The change a program asks for is read from the file it writes and put
+    into the patch's shared storage, where the patch's own Lua app picks it
+    up and applies it through the game's setup API. The answer comes back
+    the same way and is written into a file the program reads.
+    """
+    store = getattr(ac, "ext_storeLua", None)
+    load = getattr(ac, "ext_loadLua", None)
+    if store is None:
+        return
+    folder = _state["config"]["output_dir"]
+
+    asked = _read_pairs(os.path.join(folder, SETUP_FILE))
+    for name, key in SETUP_KEYS:
+        if name not in asked:
+            continue
+        try:
+            store(key, asked[name])
+        except Exception:
+            return
+
+    if load is None:
+        return
+    answer = {}
+    for name, key in SETUP_RESULT_KEYS:
+        try:
+            value = load(key)
+        except Exception:
+            continue
+        if value is None:
+            continue
+        answer[name] = str(value)
+    if not answer:
+        return
+    if answer == _state.get("setup_answer"):
+        return
+    _state["setup_answer"] = answer
+    try:
+        handle = open(os.path.join(folder, SETUP_RESULT_FILE), "w")
+    except OSError:
+        return
+    try:
+        for name in sorted(answer):
+            handle.write("{}={}\n".format(name, answer[name]))
+    finally:
+        handle.close()
 
 
 def _build_plan():
@@ -565,6 +659,7 @@ def acMain(ac_version):
 def acUpdate(deltaT):
     """Called by the game every frame."""
     _relay_controls()
+    _relay_setup()
 
     if _state["handle"] is None:
         # Wait until a car is actually there, so the channel shapes are

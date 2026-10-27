@@ -62,3 +62,35 @@ def test_a_game_with_no_app_says_where_the_app_has_to_go(tmp_path: Path) -> None
     assert found.installed is None
     assert found.path is None
     assert "apps" in found.description
+
+
+def test_a_change_of_the_setup_is_asked_for_and_read_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What the program asks for is what the in-game app reads."""
+    monkeypatch.setattr(channel, "SETUP_FILE", tmp_path / "setup.txt")
+
+    channel.write_setup_request("ARB_FRONT", 4.0, 3)
+
+    asked = channel.read_setup_request()
+    assert asked is not None
+    assert asked["key"] == "ARB_FRONT"
+    assert float(asked["value"]) == pytest.approx(4.0)
+    assert int(asked["request"]) == 3
+
+
+def test_the_answer_of_the_app_is_read_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(channel, "SETUP_RESULT_FILE", tmp_path / "setup-result.txt")
+
+    assert channel.read_setup_result() is None
+
+    (tmp_path / "setup-result.txt").write_text(
+        "request=3\nresult=ok\nvalue=4\n", encoding="utf-8"
+    )
+
+    answer = channel.read_setup_result()
+    assert answer is not None
+    assert answer["result"] == "ok"
+    assert float(answer["request"]) == pytest.approx(3.0)

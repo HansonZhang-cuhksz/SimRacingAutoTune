@@ -1274,7 +1274,32 @@ restarted without asking for the car. Asking for the car is what makes the
 patch swap the car's controller for one the program feeds, and the game is
 the driver here.
 
-The next part of the loop is the change of setup between two laps, which is
-still unconfirmed: the game holds the setup in memory and rewrites the file
-it keeps, so the next round is the part that has not been seen work yet.
+The change of the setup between two laps goes into the car through the
+game's own setup API. The patch's SDK names the functions: the spinners
+that hold the adjustments, the value one of them has, the value one of them
+is given, and whether the setup can be edited at all. The names of the
+spinners are the section names of the setup INI files, so the change is
+asked for in the vocabulary the rule book is written in.
+
+The program asks for the change in the channel the controls travel, the
+in-game app makes it with the game and reads the value back, and the answer
+comes back the same way. The app's duty to change the setup is separate
+from its duty to drive, so a failure in one leaves the other working.
+
+Two things the game's own description says: the spinner takes whole numbers,
+so an adjustment whose stored value has a fraction in it cannot be given
+that way, and the change is refused in a session that is not in the pits. In
+both cases the app says so, and the file the game keeps is the route that
+carries the change instead.
+
+The bridge carries the request and the answer now, so the build in the game
+has to be the one the tool was written against: 0.5.0. The tool refuses to
+start a stint when it is not, and the package is in the project's own
+`dist` folder.
+
+The next part of the loop is the change of setup between two laps, which
+is built and has not been seen work: the game holds the setup in memory and
+rewrites the file it keeps, so the next round is the part that is still a
+claim rather than a measurement. The driving test waits for the owner to
+say when the game may be taken over the screen.
 

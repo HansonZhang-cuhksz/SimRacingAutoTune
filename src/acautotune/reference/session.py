@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..telemetry.live import LiveLaps
+from . import channel
 from .csp import CarControls, Controls, CspError, PublicState
 from .driver import Driver
 
@@ -56,6 +57,10 @@ FIRST_LAP_TIMEOUT_S = 120.0
 
 #: How often the program looks at the log the bridge is writing, in seconds.
 POLL_INTERVAL_S = 0.5
+
+#: How long the program waits for the in-game app to answer a change of the
+#: setup, in seconds.
+SETUP_TIMEOUT_S = 10.0
 
 
 class DriveError(RuntimeError):
@@ -194,6 +199,45 @@ def stop(controls: CarControls) -> None:
     with contextlib.suppress(CspError):
         # The game may have gone already, and there is nothing left to tell.
         controls.apply(Controls(gas=0.0, brake=1.0))
+
+
+def _number(text: str | None) -> float | None:
+    """A number in the app's answer, or None when it is not one."""
+    if text is None:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def ask_for_the_setup_change(
+    key: str,
+    value: float,
+    request: int,
+    timeout_s: float = SETUP_TIMEOUT_S,
+) -> dict[str, str] | None:
+    """Ask the in-game app to change one adjustment of the car's setup.
+
+    The change is asked for in a file the app reads after every simulation
+    update, and the app's answer comes back in another file. The request
+    carries a number, so the app can tell one request from the next, and the
+    answer carries the same number, so the program knows the answer is the
+    one it asked for.
+
+    The answer is None when the app did not answer in time, which is a
+    different thing from the app saying no.
+    """
+    channel.write_setup_request(key, value, request)
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        answer = channel.read_setup_result()
+        if answer is not None:
+            done = _number(answer.get("request"))
+            if done is not None and done == request:
+                return answer
+        time.sleep(POLL_INTERVAL_S)
+    return None
 
 
 def wait_for_the_session(index: int = 0, timeout_s: float = CONNECT_TIMEOUT_S) -> PublicState:

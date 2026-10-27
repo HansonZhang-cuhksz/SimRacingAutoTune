@@ -957,6 +957,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
     from .reference.session import (
         TRACK_TOLERANCE_M,
         DriveError,
+        ask_for_the_setup_change,
         drive_the_laps,
         wait_for_the_session,
     )
@@ -1042,8 +1043,19 @@ def cmd_tune(args: argparse.Namespace) -> int:
             if args.apply:
                 console.print(
                     "  the setup is also written to the file the game keeps; "
-                    "the session is restarted and the car drives again"
+                    "the change is asked for in the running session, and the "
+                    "session is restarted and the car drives again"
                 )
+                answer = ask_for_the_setup_change(
+                    change.parameter, change.after_stored, round_number
+                )
+                if answer is None:
+                    console.print(
+                        "[yellow]the app in the game did not answer the change of "
+                        "the setup[/]"
+                    )
+                else:
+                    console.print(f"  the app says: {answer.get('result', '?')}")
                 session_control.restart()
                 time.sleep(RESTART_SETTLE_S)
             else:

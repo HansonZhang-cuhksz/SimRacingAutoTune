@@ -42,12 +42,19 @@ def _app(installed: str | None, expected: str | None, moved_aside: bool = False)
     )
 
 
-def _readiness(app: LuaState, bridge: BridgeCheck | None = None) -> Readiness:
+def _readiness(
+    app: LuaState,
+    bridge: BridgeCheck | None = None,
+    installed: str | None = "0.5.0",
+    expected: str | None = "0.5.0",
+) -> Readiness:
     return Readiness(
         app=app,
         bridge=bridge if bridge is not None else _bridge(),
         physics=_switch(),
         custom_ai=_switch("the patch's custom-AI interface"),
+        bridge_version=installed,
+        bridge_expected=expected,
     )
 
 
@@ -102,6 +109,20 @@ def test_every_reason_is_given_at_once() -> None:
 
     assert state.ready is False
     assert len(state.reasons) == 2
+
+
+def test_a_bridge_that_is_not_the_one_the_tool_was_written_against_is_refused() -> None:
+    """The change of the setup travels through the bridge, so a build that is
+    behind cannot carry it."""
+    state = _readiness(
+        _app(installed="2.0", expected="2.0"), installed="0.4.0", expected="0.5.0"
+    )
+
+    assert state.ready is False
+    reason = state.reasons[0]
+    assert "0.4.0" in reason
+    assert "0.5.0" in reason
+    assert "Content Manager" in reason
 
 
 def test_the_notes_say_what_is_in_force() -> None:

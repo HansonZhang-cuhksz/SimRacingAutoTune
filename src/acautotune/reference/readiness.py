@@ -23,6 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..telemetry.bridge import state as bridge_state
 from ..telemetry.bridge_check import BridgeCheck
 from ..telemetry.bridge_check import check as check_bridge
 from .lua import APP_NAME, APPS_FOLDER, LuaState
@@ -38,6 +39,8 @@ class Readiness:
     bridge: BridgeCheck
     physics: Switch
     custom_ai: Switch
+    bridge_version: str | None = None
+    bridge_expected: str | None = None
 
     @property
     def reasons(self) -> tuple[str, ...]:
@@ -70,6 +73,13 @@ class Readiness:
                 f"the laps would be lost, so the bridge has to be installed and working "
                 f"before the car drives"
             )
+        elif self.bridge_version != self.bridge_expected:
+            found.append(
+                f"the telemetry bridge in the game is {self.bridge_version or 'older than 0.2.0'} "
+                f"and the tool was written against {self.bridge_expected}; the build that "
+                f"goes with this tool is in the project's own dist folder, and the owner "
+                f"installs it by dragging it onto Content Manager"
+            )
 
         return tuple(found)
 
@@ -98,9 +108,12 @@ class Readiness:
 
 def readiness(install_root: Path, documents_root: Path) -> Readiness:
     """Read everything the tool needs to know before it starts a stint."""
+    versions = bridge_state(install_root)
     return Readiness(
         app=lua_state(install_root),
         bridge=check_bridge(install_root),
         physics=extended_physics(install_root, documents_root),
         custom_ai=custom_ai(install_root, documents_root),
+        bridge_version=versions.installed,
+        bridge_expected=versions.expected,
     )

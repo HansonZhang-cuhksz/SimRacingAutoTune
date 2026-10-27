@@ -20,6 +20,16 @@ local REPORT_INTERVAL_S = 1.0
 --: lap it is made in, so it is made once and once only.
 local autopilotOn = false
 
+--: The change the program asked for last, so that a change is made once.
+local appliedRequest = 0
+
+--: Whether the duty that changes the setup is still working. A failure
+--: there stops that duty and leaves the driving alone.
+local setupBroken = false
+
+--: The value that says the setup has no such adjustment.
+local NO_SUCH_VALUE = -2147483648
+
 local lastReport = 0.0
 
 local function readNumber(key, fallback)
@@ -66,6 +76,52 @@ local function apply()
   end
 end
 
+local function applySetup()
+  -- The change the program asks for is a request with a number in it, and
+  -- a change is made only when the number is one that has not been made
+  -- before.
+  local request = readNumber(PREFIX .. ".setup.request", 0.0)
+  if request <= appliedRequest then
+    return
+  end
+  appliedRequest = request
+
+  local key = ac.load(PREFIX .. ".setup.key")
+  local value = readNumber(PREFIX .. ".setup.value", 0.0)
+  if key == nil or key == "" then
+    ac.store(PREFIX .. ".setup.result", "no adjustment named")
+    ac.store(PREFIX .. ".setup.done", request)
+    return
+  end
+
+  local result = "the setup cannot be edited now"
+  local applied = NO_SUCH_VALUE
+  if ac.isSetupAvailableToEdit() then
+    if ac.setSetupSpinnerValue(key, value) then
+      -- The value the car has afterwards is the one that counts, so it is
+      -- read back rather than assumed.
+      local now = ac.getSetupSpinnerValue(key, NO_SUCH_VALUE)
+      applied = now
+      if now == NO_SUCH_VALUE or now == nil then
+        result = "the adjustment could not be read back"
+      elseif math.abs(now - value) > 0.0001 then
+        result = "the value did not take"
+      else
+        result = "ok"
+      end
+    else
+      result = "the adjustment was refused"
+    end
+  end
+
+  ac.store(PREFIX .. ".setup.result", result)
+  ac.store(PREFIX .. ".setup.applied", applied)
+  ac.store(PREFIX .. ".setup.done", request)
+  ac.log(string.format(
+    "ACAutoTune: setup %s %s -> %s (%s)", tostring(key), tostring(value),
+    tostring(applied), result))
+end
+
 -- The patch calls this after every simulation update, which is where the
 -- car's inputs belong.
 function script.simUpdate(dt)
@@ -74,6 +130,17 @@ function script.simUpdate(dt)
     ac.log("ACAutoTune: " .. tostring(problem))
     script.simUpdate = function() end
     script.update = function() end
+    return
+  end
+
+  -- The change of the setup is a duty of its own, so that a failure in it
+  -- leaves the car driving.
+  if not setupBroken then
+    local worked, why = pcall(applySetup)
+    if not worked then
+      setupBroken = true
+      ac.log("ACAutoTune: the change of the setup was not made: " .. tostring(why))
+    end
   end
 end
 
