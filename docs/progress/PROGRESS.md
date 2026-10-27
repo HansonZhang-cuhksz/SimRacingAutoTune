@@ -1315,3 +1315,88 @@ one is not running and the fourth has a placeholder for a key. The
 conversation layer is built and tested; what it has not done is talk to a
 model that answered.
 
+---
+
+## 2026-10-28 -- the damper bands, read from the car's own file
+
+Work is on the branch `local-agent`.
+
+### Landed
+
+- **The band boundary is read from the car.** `ac/cars.py` gained `DamperZone`,
+  `damper_zones_from_sections` and `CarSpec.zone_for`, and `read_car` now reads
+  `suspensions.ini`. The boundary is whatever key the car writes that names a
+  threshold velocity, the direction is the word inside that key and the axle is
+  the section name, so no key names are written down in the code as requirement
+  R11 asks. The `bmw_z4_gt3` declares 0.060 m/s for bump and 0.120 m/s for
+  rebound on both axles. A car that declares no boundary for a direction keeps
+  one band for that direction, and the histogram names the directions it did not
+  divide.
+- **A boundary of zero is kept.** The `tatuusfa1` writes 0.0 for the front bump,
+  which says the branch begins at zero. Refusing that value made a car that can
+  be driven unreadable, so the value is read as the car wrote it and is not used
+  to choose the smoothing window.
+- **The histogram.** `telemetry/dampers.py` measures the rate the travel moves at
+  over a window of five samples, lengthened until the boundary is ten times finer
+  than one step of the channel, and refuses a boundary the log cannot resolve. It
+  counts the samples where the corner was on the road, using the 150 newton line
+  the features layer already has, because a kerb hit is the fast-bump event that
+  the balance layer's corner filter would throw away. It refuses a corner group
+  that holds one series repeated four times, and it claims nothing about a channel
+  that reads zero on every sample.
+- **The direction was settled against the data.** Travel rises as the ride height
+  on the same axle falls, on both axles, so a rising rate is the suspension
+  compressing. Recorded in ADR-0013.
+- **The shares reach the verification.** `LapBalance` gained eight band shares and
+  `BalanceReport` gained `notes`, and `measure` takes the car's declaration. A band
+  the car declares but a lap never visits reads as zero, which is a measurement and
+  not an absence; a direction the car does not divide is left unset.
+- **The vocabulary gained `damper`, with no detector**, recorded in ADR-0014, and
+  the rule book gained its first damper rule with a signature the histogram can
+  check: the front's fast-bump share rises, and the bottoming events rise.
+- **The histogram is printed** by `diagnose`, with the window, the rate it
+  resolves, the peak, the counts of the samples left out and the reason for each
+  note.
+- **Tests.** `tests/test_dampers.py`, sixteen of them, and one in `test_cars.py`
+  that reads the boundaries from the installed car. The suite is 269 tests, 268
+  passing and one skipped, and ruff is clean. The tests refuse a missing channel, a
+  channel that is the default corner repeated, a flat channel, a rate below the
+  channel's own step, a key that is not a velocity and a negative boundary.
+
+### What it means
+
+On the session on disk (404 samples at 40.4 Hz) the window the channel's own step
+forces is five samples, which resolves a rate to 0.0008 m/s. The front spent about
+half its measured samples in the slow bump band and a fifth in the slow rebound,
+and never reached the boundary this car declares for bump, so its fast-bump share
+reads 0.0. About three quarters of the samples sit below the channel's own floor
+and are counted as samples the log cannot show rather than put in a band, and the
+output gives the counts so the reader can see how much of the lap the measure rests
+on.
+
+That 0.0 is the point of the measure: it is the falsifier the damper rule carries,
+and it is the answer that stops a change to the fast branch on a car whose rate
+never gets there.
+
+### Next
+
+- The P0 exit gate is met by this: the response features now cover the damper
+  histograms, and the round-trip of a setup file is byte-stable. `PLAN.md` still
+  says the thermal state is not built while the tread spread and the middle excess
+  are, and still says rule predictions are prose, which the loop table contradicts.
+  Those passages need correcting.
+- The atlas derives no per-car priors, and phase P5 has no `optimization` package.
+- The change of setup between two laps has still not been seen to work, and the
+  driving test waits for the owner to say when the game may be taken over the
+  screen.
+
+### Blocked
+
+- The installed bridge is 0.4.0 and the tool was written against 0.5.0, so a stint
+  is refused until the package in `dist` is put into Content Manager by the owner.
+- The patch's per-car physics switch is off, so `damper_force`, `bumpstop` and
+  `spring_force` read zero on every sample. The histogram says so instead of
+  claiming the stops were never used.
+- The Lua app sits in `apps\lua-off`.
+- The model is still unreachable from this machine.
+

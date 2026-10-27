@@ -101,6 +101,24 @@ def test_reads_the_z4_gt3_parameter_space() -> None:
 
 @pytest.mark.slow
 @pytest.mark.skipif(not HAS_AC, reason="Assetto Corsa is not installed")
+def test_the_damper_bands_are_read_from_the_cars_own_file() -> None:
+    """The band boundary is the car's, and the answer has to be able to name it."""
+    car = read_car(AC_ROOT, "bmw_z4_gt3")
+
+    # This car writes a threshold for both directions on both axles, and the
+    # values are the ones in its own file rather than numbers this tool picked.
+    assert [(zone.axle, zone.direction, zone.boundary_m_s) for zone in car.damper_zones] == [
+        ("front", "bump", 0.060),
+        ("front", "rebound", 0.120),
+        ("rear", "bump", 0.060),
+        ("rear", "rebound", 0.120),
+    ]
+    assert car.zone_for("front", "bump").key == "DAMP_FAST_BUMPTHRESHOLD"
+    assert car.zone_for("rear", "rebound").section == "REAR"
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not HAS_AC, reason="Assetto Corsa is not installed")
 def test_reads_ideal_pressures_from_the_tyres_file() -> None:
     car = read_car(AC_ROOT, "cadillac_ct5v_blackwing_c")
     assert car.compounds

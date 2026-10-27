@@ -110,6 +110,23 @@ class SetupParameter:
 
 
 @dataclass(frozen=True)
+class DamperZone:
+    """Where one car says the fast branch of its damper begins, in metres per second.
+
+    The car writes this itself, in its own `suspensions.ini`, for each axle and
+    for each direction the damper works in. It is a physical declaration, not a
+    setup adjustment: the boundary is not something the user can change, so the
+    band the diagnosis talks about has to come from the car's own file.
+    """
+
+    axle: str
+    direction: str
+    boundary_m_s: float
+    key: str
+    section: str
+
+
+@dataclass(frozen=True)
 class Compound:
     """One tyre compound the car offers.
 
@@ -140,6 +157,7 @@ class CarSpec:
     steer_ratio: float | None = None
     wheelbase_m: float | None = None
     version: str | None = None
+    damper_zones: tuple[DamperZone, ...] = ()
 
     @property
     def road_wheel_lock_deg(self) -> float | None:
@@ -186,6 +204,86 @@ class CarSpec:
 
     def by_tab(self, tab: str) -> tuple[SetupParameter, ...]:
         return tuple(p for p in self.parameters.values() if p.tab.upper() == tab.upper())
+
+    def zone_for(self, axle: str, direction: str) -> DamperZone | None:
+        """The band boundary the car declares for one axle and one direction.
+
+        None when the car declares none, which is the answer the diagnosis has
+        to be able to say: a band boundary invented by the tool is not the
+        boundary this car runs on.
+        """
+        for zone in self.damper_zones:
+            if zone.axle == axle and zone.direction == direction:
+                return zone
+        return None
+
+
+def damper_zones_from_sections(sections: tuple) -> tuple[DamperZone, ...]:
+    """The velocity boundaries a car declares for its damper's branches.
+
+    Nothing is assumed here, and no key name is written down as a list: the
+    boundary is whatever key the car writes that names a threshold velocity,
+    and the direction is the word the car itself puts in that key. A car that
+    writes no such key has no band boundary, and the histogram then says that
+    rather than inventing one.
+
+    A boundary of zero is the car's own answer and is kept. The `tatuusfa1`
+    writes `DAMP_FAST_BUMPTHRESHOLD = 0.0` in `[FRONT]`, which says the branch
+    begins at zero and the whole of that direction is that branch; refusing the
+    value would make a car that can be driven unreadable.
+    """
+    zones: list[DamperZone] = []
+    for section in sections:
+        axle = _axle_of_section(section.name)
+        if axle is None:
+            continue
+        for key, raw in section.values.items():
+            if "THRESHOLD" not in key:
+                continue
+            direction = _direction_of_key(key)
+            if direction is None:
+                continue
+            try:
+                value = float(raw.strip())
+            except ValueError:
+                raise CarDataError(
+                    f"{key} in [{section.name}] holds {raw!r}, which is not a velocity"
+                ) from None
+            if value < 0:
+                raise CarDataError(
+                    f"{key} in [{section.name}] declares {value}, which is not a velocity "
+                    "the damper can have a branch boundary at"
+                )
+            zones.append(
+                DamperZone(
+                    axle=axle,
+                    direction=direction,
+                    boundary_m_s=value,
+                    key=key,
+                    section=section.name,
+                )
+            )
+    return tuple(zones)
+
+
+def _axle_of_section(name: str) -> str | None:
+    """The axle a section of the car's suspension file names, when it names one."""
+    upper = name.strip().upper()
+    if "FRONT" in upper:
+        return "front"
+    if "REAR" in upper:
+        return "rear"
+    return None
+
+
+def _direction_of_key(key: str) -> str | None:
+    """The direction a threshold key names: bump, or the wheel returning, which is rebound."""
+    upper = key.strip().upper()
+    if "BUMP" in upper:
+        return "bump"
+    if "REBOUND" in upper:
+        return "rebound"
+    return None
 
 
 def list_cars(install_root: Path) -> list[str]:
@@ -351,6 +449,7 @@ def read_car(install_root: Path, car_id: str) -> CarSpec:
 
     tyres_text, _ = _read_data_file(install_root, car_id, "tyres.ini")
     handling = _handling_from_car_files(install_root, car_id)
+    suspension_text, _ = _read_data_file(install_root, car_id, "suspensions.ini")
 
     return CarSpec(
         car_id=car_id,
@@ -363,6 +462,9 @@ def read_car(install_root: Path, car_id: str) -> CarSpec:
         steer_ratio=handling.get("steer_ratio"),
         wheelbase_m=handling.get("wheelbase_m"),
         version=_version_from_car_files(install_root, car_id),
+        damper_zones=damper_zones_from_sections(read_ini(suspension_text))
+        if suspension_text
+        else (),
     )
 
 

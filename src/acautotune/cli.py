@@ -702,7 +702,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
         )
 
     session = analyse(log)
-    report = measure(log, session, _corners(paths.install_root, args.at))
+    report = measure(log, session, _corners(paths.install_root, args.at), spec.damper_zones)
 
     bias = None
     bias_parameter = spec.find_by_name("brake", "bias")
@@ -737,6 +737,34 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     )
     for name, value in diagnosis.measurements:
         console.print(f"  {name} = {value:.4f}")
+
+    # The damper bands, measured from the rate the travel moves at. The bands
+    # are the car's own declaration, so a car that declares no boundary is
+    # reported as declaring none rather than as having one the tool invented.
+    from .telemetry import dampers
+
+    try:
+        histogram = dampers.histogram(log, None, spec.damper_zones)
+    except dampers.DamperError as error:
+        console.print(f"[yellow]the dampers cannot be measured:[/] {error}")
+    else:
+        console.print(
+            f"[bold]the dampers:[/] the rate the travel moves at, taken over "
+            f"{histogram.window_samples} samples at {log.sample_hz:.0f} Hz, which resolves "
+            f"to {histogram.resolution_m_s:.4f} m/s"
+        )
+        for entry in histogram.corners:
+            bands = "  ".join(f"{band.name} {band.share * 100:.0f}%" for band in entry.bands)
+            line = f"  {entry.corner}: {bands}  ({entry.measured_samples} samples, peak {entry.peak_m_s:.4f} m/s"
+            if entry.unresolved_samples:
+                line += f", {entry.unresolved_samples} samples the channel cannot resolve"
+            if entry.airborne_samples:
+                line += f", {entry.airborne_samples} samples with the corner in the air"
+            if entry.bump_stop_samples is not None:
+                line += f", the stop engaged on {entry.bump_stop_samples} samples"
+            console.print(line + ")")
+        for note in histogram.notes:
+            console.print(f"  [yellow]{note}[/]")
 
     if not diagnosis.symptoms:
         console.print(f"[yellow]nothing to change:[/] {diagnosis.reason}")
@@ -1020,7 +1048,9 @@ def cmd_tune(args: argparse.Namespace) -> int:
             console.print(f"  measured {log.name}")
 
             session = analyse(read_log(log))
-            balance = measure(read_log(log), session, _corners_for(paths, args.track))
+            balance = measure(
+                read_log(log), session, _corners_for(paths, args.track), spec.damper_zones
+            )
             diagnosis = diagnose(balance, session)
 
             found = plan(spec, _fitted_setup(paths, args.car), diagnosis)
@@ -1074,7 +1104,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
         session_control.close()
 
     if previous_log is not None and last_change is not None:
-        _verify_round(paths, args, atlas, previous_log, log, *last_change)
+        _verify_round(paths, args, atlas, previous_log, log, *last_change, spec.damper_zones)
     return 0
 
 
@@ -1127,6 +1157,7 @@ def _verify_round(
     before_value: float,
     after_value: float,
     rule_id: str,
+    zones=(),
 ) -> None:
     """Check the last round's change against the round before it."""
     from .diagnosis.rules import default_rules
@@ -1137,8 +1168,8 @@ def _verify_round(
 
     before_log_data = read_log(before_log)
     after_log_data = read_log(after_log)
-    before = measure(before_log_data, analyse(before_log_data))
-    after = measure(after_log_data, analyse(after_log_data))
+    before = measure(before_log_data, analyse(before_log_data), zones=zones)
+    after = measure(after_log_data, analyse(after_log_data), zones=zones)
 
     signature = ()
     for rule in default_rules():
@@ -1263,7 +1294,9 @@ def cmd_chat(args: argparse.Namespace) -> int:
 
     log = read_log(Path(args.file))
     session = analyse(log)
-    report = measure(log, session, _corners_for(paths, args.at or args.track))
+    report = measure(
+        log, session, _corners_for(paths, args.at or args.track), spec.damper_zones
+    )
 
     bias = None
     bias_parameter = spec.find_by_name("brake", "bias")
@@ -1539,8 +1572,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
         return 1
 
     corners = _corners(paths.install_root, track)
-    before = measure(before_log, analyse(before_log), corners)
-    after = measure(after_log, analyse(after_log), corners)
+    before = measure(before_log, analyse(before_log), corners, spec.damper_zones)
+    after = measure(after_log, analyse(after_log), corners, spec.damper_zones)
     before_session = analyse(before_log)
     after_session = analyse(after_log)
 

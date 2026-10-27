@@ -295,7 +295,7 @@ def _corner_groups(log: TelemetryLog) -> list[tuple[str, list[str]]]:
     return groups
 
 
-def _is_constant_across_corners(log: TelemetryLog, group: list[str]) -> bool:
+def is_constant_across_corners(log: TelemetryLog, group: list[str]) -> bool:
     """True when the four corners hold the same series."""
     series = []
     for name in group:
@@ -321,7 +321,7 @@ def corner_channel_notes(log: TelemetryLog) -> tuple[str, ...]:
     """Which corner channels in this log are not really per-corner."""
     notes: list[str] = []
     for base, group in _corner_groups(log):
-        if _is_constant_across_corners(log, group):
+        if is_constant_across_corners(log, group):
             notes.append(
                 f"{base} is the same value in all four corners, so it is the default "
                 "corner repeated rather than four corners of data"

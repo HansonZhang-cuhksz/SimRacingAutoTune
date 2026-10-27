@@ -1,0 +1,52 @@
+id: damper-fast-bump-too-stiff
+symptom:
+  class: damper
+  phase: any
+  speed_regime: high
+  persists: true
+mechanism: >
+  A damper is read by velocity, not by distance. This car declares, in its own
+  suspension file, the velocity at which the fast branch begins: below that
+  velocity the fast branch is not working, and the damper the car is using is
+  the branch the car writes as the plain bump setting. When the measured travel
+  rate does reach the boundary the car declares, and the fast branch is too
+  stiff at that velocity, the wheel cannot follow the input: it is stopped by
+  the damper instead of moving over the hit, the tyre loses contact for the
+  instant, and what is felt is a kick rather than movement.
+candidates:
+  - parameter: DAMP_FAST_BUMP_LF
+    change: softer
+    amount: 1
+    expected: >
+      The wheel is allowed to keep moving at the velocity the input gave it, so
+      the front spends more of its measured samples in the fast branch, and the
+      tyre stays on the road through the hit instead of being stopped off it.
+    counter_effect: >
+      A wheel that is allowed to travel further on a big hit reaches its stops
+      more often, and the front loses the support that held the car up over the
+      fast corners and the crests.
+    signature:
+      - measure: front_fast_bump_share
+        direction: rises
+      - measure: bottoming_events
+        direction: rises
+falsifier: >
+  If the histogram shows the front's rate never reaches the boundary this car
+  declares, the fast branch cannot be the cause and a change made there will
+  show nothing: the branch the car is actually using is the one to change. If
+  the front's fast-bump share does not move after the change, the damper was not
+  the constraint, and the harshness belongs to the spring, the tyre or the way
+  the hit was taken.
+prerequisites:
+  - pressures in the window for this car
+  - springs and ride height sorted, because a damper change before them is chasing a phantom
+  - the log carries a per-corner damper travel channel, and it is four corners of data
+  - the car declares a boundary for the fast branch, so that the band exists
+order: 4
+keywords:
+  - harsh
+  - kick
+  - kerb
+  - bounces
+  - packs up
+  - unsettled

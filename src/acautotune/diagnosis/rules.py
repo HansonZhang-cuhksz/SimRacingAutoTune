@@ -55,6 +55,7 @@ SYMPTOM_CLASSES = (
     "thermal",
     "ride",
     "balance",
+    "damper",
 )
 
 #: Where in the corner the symptom shows up.

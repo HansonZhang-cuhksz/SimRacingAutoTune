@@ -22,6 +22,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from ..ac.cars import DamperZone
+from . import dampers
 from .features import (
     KERB_G,
     WHEEL_OFF_ROAD_N,
@@ -54,6 +56,21 @@ STRAIGHT_G = 0.5
 #: the part where the car is held at its limit, and the part where it is
 #: unwinding onto the power.
 PHASE_SHARE = 1.0 / 3.0
+
+#: The damper measures a rule's signature can name, and the band each one is
+#: measured from. These are the bands the car declares, not bands this module
+#: names: a car that declares no boundary leaves the share unset, and the
+#: report says why.
+DAMPER_SHARES = (
+    ("front_slow_bump_share", "front", "slow bump"),
+    ("front_fast_bump_share", "front", "fast bump"),
+    ("front_slow_rebound_share", "front", "slow rebound"),
+    ("front_fast_rebound_share", "front", "fast rebound"),
+    ("rear_slow_bump_share", "rear", "slow bump"),
+    ("rear_fast_bump_share", "rear", "fast bump"),
+    ("rear_slow_rebound_share", "rear", "slow rebound"),
+    ("rear_fast_rebound_share", "rear", "fast rebound"),
+)
 
 
 @dataclass(frozen=True)
@@ -137,6 +154,14 @@ class LapBalance:
     rear_roll_share: float | None = None
     tyre_temperature_spread: float | None = None
     tyre_temperature_middle_excess: float | None = None
+    front_slow_bump_share: float | None = None
+    front_fast_bump_share: float | None = None
+    front_slow_rebound_share: float | None = None
+    front_fast_rebound_share: float | None = None
+    rear_slow_bump_share: float | None = None
+    rear_fast_bump_share: float | None = None
+    rear_slow_rebound_share: float | None = None
+    rear_fast_rebound_share: float | None = None
     corners: tuple[CornerBalance, ...] = ()
 
     @property
@@ -166,6 +191,7 @@ class BalanceReport:
     braking_rear_slip: float | None = None
     rear_roll_share: float | None = None
     tyre_temperature_middle_excess: float | None = None
+    notes: tuple[str, ...] = ()
 
     def attribute(self, name: str) -> tuple[float, ...]:
         """The per-lap values of one measure, for the ones that have it."""
@@ -255,12 +281,17 @@ def measure_lap(
     lateral: list[float],
     corners: tuple[Corner, ...] = (),
     spline: list[float] = (),
+    damper: dampers.DamperHistogram | None = None,
 ) -> LapBalance:
     """Measure one lap.
 
     The slip columns are the four corners in front-left order, and the
     load columns likewise, so the front axle is the first pair and the
     rear the second.
+
+    `damper` is the histogram of the rate the travel moved at, and the
+    shares are taken from it. When the log cannot carry that measurement,
+    the shares stay unset rather than being reported as zero.
     """
     front_slip_total = rear_slip_total = 0.0
     slip_samples = 0
@@ -465,6 +496,10 @@ def measure_lap(
         rear_roll_share=1.0 - roll_share if roll_share is not None else None,
         tyre_temperature_spread=spread_total / spread_samples if spread_samples else None,
         tyre_temperature_middle_excess=middle_total / middle_samples if middle_samples else None,
+        **{
+            name: damper.axle_share(axle, band) if damper is not None else None
+            for name, axle, band in DAMPER_SHARES
+        },
         corners=tuple(corner_rows),
     )
 
@@ -483,12 +518,17 @@ def measure(
     log: TelemetryLog,
     session: SessionAnalysis | None = None,
     corners: tuple[Corner, ...] = (),
+    zones: tuple[DamperZone, ...] = (),
 ) -> BalanceReport:
     """Measure the balance of a session.
 
     Only the laps the game counted are measured: a lap the game did not
     count is a run from the pits, and its numbers say nothing about the
     car.
+
+    `zones` are the band boundaries this car declares. Without them the
+    damper shares are left unset, because the bands a share is measured
+    against are the car's, not the tool's.
     """
     if session is None:
         session = analyse(log)
@@ -504,9 +544,31 @@ def measure(
     lateral = _column(log, "acc_g_0")
     spline = _column(log, "spline_position")
 
+    reason = dampers.why_not_measured(log)
+    notes: list[str] = [reason] if reason else []
+    histograms: dict[int, dampers.DamperHistogram] = {}
+    if reason is None:
+        for lap in session.valid_laps:
+            histogram = dampers.histogram(log, lap, zones)
+            histograms[lap.number] = histogram
+            for note in histogram.notes:
+                if note not in notes:
+                    notes.append(note)
+
     laps = tuple(
         measure_lap(
-            log, lap, loads, slip, vertical, speed, brake, gas, lateral, corners, spline
+            log,
+            lap,
+            loads,
+            slip,
+            vertical,
+            speed,
+            brake,
+            gas,
+            lateral,
+            corners,
+            spline,
+            histograms.get(lap.number),
         )
         for lap in session.valid_laps
     )
@@ -547,6 +609,7 @@ def measure(
         braking_rear_slip=mean_of("braking_rear_slip"),
         rear_roll_share=mean_of("rear_roll_share"),
         tyre_temperature_middle_excess=median_of("tyre_temperature_middle_excess"),
+        notes=tuple(notes),
     )
 
 
