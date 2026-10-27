@@ -1045,3 +1045,19 @@ makes, and it is tested: the ordering, the atlas's refusals and the
 resolution are all covered. The driving is not: it needs the game, and
 the game was not running.
 
+### The conversation writes the change
+
+The assistant can now make the change, not only explain it. Typing
+`apply` writes the change the tool decided on to a new setup file, with a
+name that says what it is, and the driver loads it in the game. The word
+is the program's, not the model's: the model interprets and narrates, and
+the program acts on what it was told.
+
+Two paths disagreed while this was being built, and both were wrong in
+the same way. The conversation measured the session without the track's
+corners, so it never named the corner phase, so it answered with the
+general rule instead of the turn-in rule, so it would have written a
+different change from the command that prints the prescription. The
+corners now reach every path, and the ordering and the atlas's refusals
+live in one place, so the two cannot disagree.
+

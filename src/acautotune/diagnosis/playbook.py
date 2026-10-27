@@ -222,6 +222,40 @@ class Plan:
     skipped: tuple[tuple[Candidate, str], ...]
 
 
+def refuses_tried(
+    atlas: object, car_id: str, track_id: str
+) -> Callable[[str, float, float], str | None]:
+    """The reason not to offer a change the car has already had, or None.
+
+    Two things are refused. A value the car has already had on this track:
+    the answer to it is already known, and the atlas holds it. And a change
+    that moved nothing in the same direction: the rule's own advice is what
+    comes next, and the atlas says what happened.
+    """
+
+    def refuse(parameter: str, before: float, after: float) -> str | None:
+        found = atlas.find(car_id, track_id, parameter, after)
+        if found is not None:
+            return (
+                f"{parameter} has already been at {after:g} here: {found.verdict} "
+                f"on {found.measured_at[:10]}"
+            )
+        for response in atlas.history(car_id, track_id, parameter):
+            if response.verdict not in ("unclear", "falsified"):
+                break
+            same_direction = (after > before) == (response.after > response.before)
+            if not same_direction:
+                break
+            return (
+                f"{parameter} was moved from {response.before:g} to "
+                f"{response.after:g} on {response.measured_at[:10]} and "
+                f"{response.verdict}; it will not be moved again in that direction"
+            )
+        return None
+
+    return refuse
+
+
 def plan(
     spec: object,
     setup: object,

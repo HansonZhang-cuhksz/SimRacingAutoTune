@@ -14,8 +14,14 @@ from pathlib import Path
 import pytest
 
 from acautotune.assistant.answer import Facts
-from acautotune.assistant.client import LlmError, LlmSettings
+from acautotune.assistant.client import LlmError, LlmSettings, clean_text
 from acautotune.assistant.intake import IntakeError, read_complaint
+
+
+def test_a_line_is_read_without_the_marks_a_shell_adds() -> None:
+    """A byte order mark is a fact about the delivery, not about what was said."""
+    assert clean_text("﻿﻿apply") == "apply"
+    assert clean_text("  the car pushes  ") == "the car pushes"
 
 
 def test_a_complaint_is_read_from_the_model_s_answer() -> None:

@@ -39,6 +39,9 @@ console = Console()
 #: How long the car is given to settle after the session is restarted.
 RESTART_SETTLE_S = 3.0
 
+#: The word that makes the conversation write the change it was given.
+APPLY_COMMAND = "apply"
+
 
 def _paths(args: argparse.Namespace) -> AcPaths:
     return discover(
@@ -591,7 +594,7 @@ def cmd_analyse(args: argparse.Namespace) -> int:
 def cmd_diagnose(args: argparse.Namespace) -> int:
     """Diagnose a session and prescribe one change."""
     from .diagnosis.classify import diagnose
-    from .diagnosis.playbook import Complaint, Playbook, plan
+    from .diagnosis.playbook import Complaint, Playbook, plan, refuses_tried
     from .diagnosis.prescribe import watched
     from .diagnosis.rules import default_rules
     from .telemetry.balance import measure
@@ -748,31 +751,12 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     # already been tried here, so that a change the car has already had is
     # not offered again and a change that moved nothing is not repeated in
     # the same direction.
-    def already_tried(
-        parameter_key: str, before_value: float, after_value: float
-    ) -> str | None:
-        found = atlas.find(args.car, track_id, parameter_key, after_value)
-        if found is not None:
-            return (
-                f"{parameter_key} has already been at {after_value:g} here: "
-                f"{found.verdict} on {found.measured_at[:10]}"
-            )
-        for response in atlas.history(args.car, track_id, parameter_key):
-            if response.verdict not in ("unclear", "falsified"):
-                break
-            same_direction = (after_value > before_value) == (
-                response.after > response.before
-            )
-            if not same_direction:
-                break
-            return (
-                f"{parameter_key} was moved from {response.before:g} to "
-                f"{response.after:g} on {response.measured_at[:10]} and "
-                f"{response.verdict}; it will not be moved again in that direction"
-            )
-        return None
-
-    found = plan(spec, setup, diagnosis, already_tried)
+    found = plan(
+        spec,
+        setup,
+        diagnosis,
+        refuses_tried(atlas, args.car, track_id),
+    )
     change = found.change if found is not None else None
     chosen = found.prescription if found is not None else None
     chosen_candidate = found.candidate if found is not None else None
@@ -981,7 +965,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
             console.print(f"  measured {log.name}")
 
             session = analyse(read_log(log))
-            balance = measure(read_log(log), session)
+            balance = measure(read_log(log), session, _corners_for(paths, args.track))
             diagnosis = diagnose(balance, session)
 
             found = plan(spec, _fitted_setup(paths, args.car), diagnosis)
@@ -1128,6 +1112,59 @@ def _verify_round(
     console.print(f"[dim]recorded in {atlas.path}[/]")
 
 
+def _corners_for(paths: AcPaths, track_id: str | None) -> tuple:
+    """The named corners of a track, for the balance to split by phase."""
+    from .ac.tracks import read_track
+    from .telemetry.balance import Corner
+
+    if not track_id:
+        return ()
+    try:
+        track = read_track(paths.install_root, track_id)
+    except Exception:
+        return ()
+    if track.ai_line is None:
+        return ()
+    return tuple(Corner(section.name, section.start, section.end) for section in track.sections)
+
+
+def _setup_folder(paths: AcPaths, car_id: str) -> Path:
+    """The folder the game keeps the car's setups in."""
+    from .ac.setups import last_setup_path
+
+    path = last_setup_path(paths.setups_root, car_id)
+    if path is not None:
+        return path.parent
+    return paths.setups_root / car_id / "generic"
+
+
+def _apply_the_change(paths: AcPaths, args: argparse.Namespace, spec, plan_result) -> Path | None:
+    """Write the change the tool decided on, as a setup file.
+
+    The file is new and its name says what it is, so the driver can load it
+    in the game and see what the program decided.
+    """
+    from .ac.setups import write_setup
+
+    if plan_result is None:
+        return None
+    change = plan_result.change
+    setup = _fitted_setup(paths, args.car)
+    if setup is None:
+        return None
+    updated = setup.with_value(change.parameter, change.after_stored)
+    if change.sibling is not None:
+        key, _before, after = change.sibling
+        updated = updated.with_value(key, after)
+    name = (
+        f"{args.car}-{change.parameter.lower()}-{change.before_stored:g}"
+        f"-to-{change.after_stored:g}.ini"
+    )
+    target = _setup_folder(paths, args.car) / name
+    write_setup(target, updated)
+    return target
+
+
 def cmd_chat(args: argparse.Namespace) -> int:
     """Talk about the car with the assistant.
 
@@ -1136,11 +1173,11 @@ def cmd_chat(args: argparse.Namespace) -> int:
     numbers the tool computed, and the tool prints them too.
     """
     from .assistant.answer import Facts, answer
-    from .assistant.client import LlmError, LlmSettings
+    from .assistant.client import LlmError, LlmSettings, clean_text
     from .assistant.intake import IntakeError, intake
     from .diagnosis.atlas import Atlas
     from .diagnosis.classify import diagnose
-    from .diagnosis.playbook import Playbook
+    from .diagnosis.playbook import Playbook, plan, refuses_tried
     from .diagnosis.rules import default_rules
     from .telemetry.balance import measure
     from .telemetry.features import analyse
@@ -1157,7 +1194,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
 
     log = read_log(Path(args.file))
     session = analyse(log)
-    report = measure(log, session)
+    report = measure(log, session, _corners_for(paths, args.at or args.track))
 
     bias = None
     bias_parameter = spec.find_by_name("brake", "bias")
@@ -1169,23 +1206,42 @@ def cmd_chat(args: argparse.Namespace) -> int:
         bias = float(value) if value is not None else None
 
     diagnosis = diagnose(report, session, declared_brake_bias=bias)
-    facts = Facts(
-        lines=(
-            f"The car is a {spec.car_id}.",
-            *(
-                f"{name} = {value:.4f}"
-                for name, value in diagnosis.measurements
+    plan_result = plan(
+        spec,
+        _fitted_setup(paths, args.car),
+        diagnosis,
+        refuses_tried(
+            Atlas.load(
+                Path(__file__).resolve().parents[2]
+                / "var"
+                / "atlas"
+                / f"{args.car}__{args.at or 'unknown'}.json"
             ),
-            *(
-                f"the driver says: {line}"
-                for symptom in diagnosis.symptoms
-                for line in symptom.evidence
-            ),
-            f"the session held {len(report.laps)} laps the game counted.",
+            args.car,
+            args.at or "unknown",
         ),
-        numbers={
-            name: value for name, value in diagnosis.measurements
-        },
+    )
+
+    lines = [
+        f"The car is a {spec.car_id}.",
+        *(f"{name} = {value:.4f}" for name, value in diagnosis.measurements),
+        *(
+            f"the driver says: {line}"
+            for symptom in diagnosis.symptoms
+            for line in symptom.evidence
+        ),
+        f"the session held {len(report.laps)} laps the game counted.",
+    ]
+    if plan_result is not None:
+        change = plan_result.change
+        lines.append(
+            f"the change the tool would make: {change.parameter} "
+            f"{change.before_stored:g} -> {change.after_stored:g}, by the rule "
+            f"{plan_result.prescription.rule_id}."
+        )
+    facts = Facts(
+        lines=tuple(lines),
+        numbers={name: value for name, value in diagnosis.measurements},
     )
 
     atlas_path = (
@@ -1211,17 +1267,23 @@ def cmd_chat(args: argparse.Namespace) -> int:
 
     console.print(
         "[dim]the assistant reads what you say and says the tool's own measurements "
-        "back. Type a line to talk, or an empty line to stop.[/]"
+        "back. Type a line to talk, \"apply\" to write the change, or an empty line "
+        "to stop.[/]"
     )
 
     while True:
         try:
-            message = input("you: ").strip()
+            message = clean_text(input("you: "))
         except (EOFError, KeyboardInterrupt):
             console.print()
             return 0
         if not message:
             return 0
+
+        if message.strip().lower() == APPLY_COMMAND:
+            written = _apply_the_change(paths, args, spec, plan_result)
+            console.print(f"[green]written[/] {written}" if written else "[red]there is nothing to apply[/]")
+            continue
 
         try:
             heard = intake(settings, message)

@@ -47,6 +47,16 @@ class LlmError(RuntimeError):
     """Raised when the model cannot be reached or does not answer."""
 
 
+def clean_text(text: str) -> str:
+    """What was said, without the marks a shell may have added.
+
+    A byte order mark at the start of a line is a fact about how the line
+    was delivered, not about what was said, and it must not change what the
+    driver is taken to have asked.
+    """
+    return text.replace("﻿", "").strip()
+
+
 @dataclass(frozen=True)
 class LlmSettings:
     """Where the model is and what it is called."""
