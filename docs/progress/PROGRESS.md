@@ -1061,3 +1061,71 @@ different change from the command that prints the prescription. The
 corners now reach every path, and the ordering and the atlas's refusals
 live in one place, so the two cannot disagree.
 
+## 2026-10-27 -- the car drives itself, and the patch's interface is read
+
+### The first live drive
+
+The reference driver was run against the game for the first time. The car
+drove: the Cadillac CT5V Blackwing at Miami F1, two laps, with the program
+writing the controls and nothing else.
+
+Getting there meant reading the patch's interface out of the game rather
+than assuming it:
+
+- The request for the car has to exist before the session starts. The patch
+  looks for it while the session's cars are set up, so a request that
+  arrives after the game is running is never seen. The program opens the
+  request first and starts the game after it.
+- The three structures' layouts were checked against the game itself. The
+  controls are 72 bytes, with the three clutch flags at offsets 41 to 43 and
+  the shift flag at 68. The session control is `SimState.v0` with four bytes
+  and `SimState.v1` with eight. The car's state is 672 bytes, with five
+  numbers of damage and the four wheels after them. The reader had been
+  handing the wheels' numbers to a second unpacker, so every drive stopped
+  at the first wheel, and the session control was written to a name the
+  patch never reads.
+- The patch takes a car over only after the session has been restarted with
+  the request open, and it keeps the car only when the car is marked for the
+  extended physics. The BMW Z4 GT3 says `VERSION=1` in its own `car.ini`,
+  and the patch ignored the controls completely: a request for full throttle
+  left the car standing still with the game's own brake on. The Cadillac
+  says `VERSION=extended-2`, and the car drove. On this machine exactly one
+  car carries the mark.
+
+The track has to carry the mark as well, and the mark is in the game's own
+files: the `extended-` prefix on the `WAV_PITCH` of the first surface, and
+`[_EXTRA_PERMISSIONS] ALLOW_CUSTOM_AI_MANIPULATION=1`. Magione and the Miami
+layout now carry both. The tool does not write them.
+
+### What the program does by itself now
+
+`acautotune drive --car ... --track ... --laps ... --launch` opens the
+request, starts the game, waits for the session, checks that the car is on
+the racing line it was asked to follow, and drives. The lap is counted from
+how much of the lap the car has covered, so the part of a lap a session
+starts with is not counted as a lap.
+
+### The bridge carries the patch's own channels
+
+The patch's functions are now in the log: the damper's travel and force, the
+bump stop's movement, the spring's force, the suspension's travel, the toe,
+the brake disc's temperature, the tyre's carcass temperature and its inner,
+middle and outer surface temperatures, the aerodynamic roll, and whether the
+car runs the extended physics at all. They do not all take the same
+arguments, so the bridge works the call out at run time and keeps the one
+that answers.
+
+The tyre's temperature spread is a measure now: the difference between the
+outer edge and the inner edge of the contact patch, which is what the
+thermal rules will be signed against.
+
+### What is still open
+
+- The lap times the patch publishes are not where its own description says
+  they are, so the tool reads the lap times from the game's own channels.
+- The session the program drives is the one the game's session file
+  describes. Changing the car or the track is the owner's action, in the
+  same way as loading a setup.
+- The setup the game loads is the file the game keeps, and the loop cannot
+  write it without being asked.
+

@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import ctypes
 import struct
-import time
 from ctypes import wintypes
 from dataclasses import dataclass
 
@@ -48,12 +47,6 @@ SIM_STATE_SIZE = 4
 
 #: The size of the session control structure that carries the time scale.
 SIM_STATE_V1_SIZE = 8
-
-#: How long the restart request is left in place, in seconds.
-#:
-#: The patch reads the session control every frame, so the request has to be
-#: taken back once the game has had time to act on it.
-RESTART_REQUEST_S = 0.2
 
 _FILE_MAP_ALL_ACCESS = 0xF001F
 _PAGE_READWRITE = 0x04
@@ -466,10 +459,8 @@ class CarControls:
         pause, the restart and the collision switch, and the second adds
         the speed at which time passes.
 
-        The restart is a request and not a state. The patch reads the file
-        every frame, so the request is taken back once the game has had
-        time to act on it; left in place, the session restarts again and
-        again.
+        The restart is a request and not a state, so the caller takes it
+        back once the patch has acted on it.
         """
         if self._sim is None:
             self._sim = Mapping(_session_name("v0"), SIM_STATE_SIZE, True)
@@ -477,10 +468,6 @@ class CarControls:
         flags = (int(pause), int(restart), int(disable_collisions))
         self._sim.write(struct.pack("<3Bb", *flags, 0))
         self._sim_v1.write(struct.pack("<3Bbf", *flags, 0, time_scale))
-        if restart:
-            time.sleep(RESTART_REQUEST_S)
-            self._sim.write(struct.pack("<3Bb", 0, 0, 0, 0))
-            self._sim_v1.write(struct.pack("<3Bbf", 0, 0, 0, 0, time_scale))
 
     def close(self) -> None:
         for mapping in (self._state, self._sim, self._sim_v1, self._controls):

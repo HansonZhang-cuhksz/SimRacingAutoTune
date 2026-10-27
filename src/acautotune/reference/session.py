@@ -34,6 +34,13 @@ TRACK_TOLERANCE_M = 30.0
 #: car has covered all of the lap since the last count.
 LAP_FRACTION = 0.95
 
+#: How long the program waits for the patch to take the car over, in seconds.
+#:
+#: The patch publishes the car's state with a number that changes every time
+#: it updates it. The number stands still while the car is not in the
+#: program's hands, so it says when the car is being driven.
+CAR_TAKEN_TIMEOUT_S = 90.0
+
 
 class DriveError(RuntimeError):
     """Raised when the car cannot be driven."""
@@ -49,13 +56,39 @@ class DriveReport:
     stopped: bool = False
 
 
+def _take_the_car(controls: CarControls) -> bool:
+    """Ask for the session to start again until the patch has the car.
+
+    The patch takes a car over when the session's cars are set up, so the
+    request has to be asked for at the same time as the session starts. The
+    patch publishes the car's state with a number that changes every time it
+    updates it, and that number stands still while the car is not in the
+    program's hands, so the number says when the request has been taken up.
+
+    The request is taken back once the car answers, because the patch reads
+    the session control as part of the session's own update: left in place,
+    the session starts again and again.
+    """
+    controls.set_session(restart=True)
+    first = controls.state()
+    deadline = time.monotonic() + CAR_TAKEN_TIMEOUT_S
+    while time.monotonic() < deadline:
+        time.sleep(0.1)
+        state = controls.state()
+        if state is not None and first is not None and state.packet_id != first.packet_id:
+            controls.set_session(restart=False)
+            return True
+    controls.set_session(restart=False)
+    return False
+
+
 def drive(
     controls: CarControls,
     driver: Driver,
     laps: int = 3,
     connect_timeout_s: float = CONNECT_TIMEOUT_S,
     lap_timeout_s: float = LAP_TIMEOUT_S,
-    restart_session: bool = False,
+    restart_session: bool = True,
 ) -> DriveReport:
     """Take the car and drive it round the track, lap after lap.
 
@@ -92,7 +125,8 @@ def drive(
         )
 
     controls.apply(driver.control(state))
-    controls.set_session(restart=restart_session)
+    if restart_session:
+        _take_the_car(controls)
 
     done = 0
     previous = state.spline_position
