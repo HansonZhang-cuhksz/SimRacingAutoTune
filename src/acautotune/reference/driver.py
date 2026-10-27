@@ -199,6 +199,17 @@ class Driver:
         index = self.path.index_at(fraction)
         return self.speeds[index] if index < len(self.speeds) else self.max_speed_ms
 
+    def distance_to_line(self, state: CarState) -> float:
+        """How far the car is from the point of the line it is on.
+
+        The patch publishes where the car is on the line, so the line's own
+        point at that place is where the car should be. A car a long way
+        from it is on another track.
+        """
+        index = self.path.index_at(state.spline_position)
+        point = self.path.points[index]
+        return math.hypot(state.position[0] - point[0], state.position[2] - point[1])
+
     def control(self, state: CarState) -> Controls:
         """What the car should do, given where it is and how fast it is going."""
         fraction = state.spline_position

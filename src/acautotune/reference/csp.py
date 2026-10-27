@@ -15,6 +15,10 @@ offset the patch writes, and the sizes are the sizes the patch maps. The
 controls file is created by us, at exactly the size the patch expects, or
 the patch will not read it.
 
+The controls file has to exist before the session starts: the patch looks
+for it when the cars of the session are set up, and a request that arrives
+after the session is running is not seen.
+
 Everything here is Windows-only: the shared memory is a named file
 mapping in the local session, which is what the patch creates.
 """
@@ -23,6 +27,7 @@ from __future__ import annotations
 
 import ctypes
 import struct
+import time
 from ctypes import wintypes
 from dataclasses import dataclass
 
@@ -38,8 +43,17 @@ CONTROLS_SIZE = 72
 #: The size of the car state structure, which the patch maps and writes.
 CAR_STATE_SIZE = 672
 
-#: The size of the session control structure.
-SIM_STATE_SIZE = 16
+#: The size of the session control structure, without the time scale.
+SIM_STATE_SIZE = 4
+
+#: The size of the session control structure that carries the time scale.
+SIM_STATE_V1_SIZE = 8
+
+#: How long the restart request is left in place, in seconds.
+#:
+#: The patch reads the session control every frame, so the request has to be
+#: taken back once the game has had time to act on it.
+RESTART_REQUEST_S = 0.2
 
 _FILE_MAP_ALL_ACCESS = 0xF001F
 _PAGE_READWRITE = 0x04
@@ -86,6 +100,17 @@ class CspError(RuntimeError):
 def _mapping_name(kind: str, index: int) -> str:
     """The full name of one of the patch's mappings."""
     return f"{NAMESPACE}\\{PREFIX}.{kind}{index}.v0"
+
+
+def _session_name(version: str) -> str:
+    """The full name of the patch's session control mapping.
+
+    The session control has no car number: it is one file for the whole
+    session, and it comes in two versions. The first carries the pause,
+    the restart and the collision switch, and the second adds the speed at
+    which time passes.
+    """
+    return f"{NAMESPACE}\\{PREFIX}.SimState.{version}"
 
 
 @dataclass(frozen=True)
@@ -181,6 +206,7 @@ class Controls:
     turbo_dn: bool = False
     drs: bool = False
     kers: bool = False
+    autoshift_active: bool = False
 
     def pack(self) -> bytes:
         """The structure as the patch expects it.
@@ -188,9 +214,12 @@ class Controls:
         The order of the flags is the patch's, not the dataclass's: the
         patch reads them positionally, and a flag in the wrong place is a
         flag the patch never sees.
+
+        The three clutch flags sit at offsets 41 to 43, before the teleport
+        position, and the shift flag sits after the teleport direction.
         """
         return struct.pack(
-            "<5f21?3x3f3f3?1x",
+            "<5f21?3?3f3f?3x",
             self.gas,
             self.brake,
             self.clutch,
@@ -217,24 +246,35 @@ class Controls:
             0,  # mguh mode
             False,  # headlights
             0,  # teleport to
+            self.autoclutch_on_start,
+            self.autoclutch_on_change,
+            self.autoblip_active,
             0.0,
             0.0,
             0.0,  # teleport position
             0.0,
             0.0,
             0.0,  # teleport direction
-            self.autoclutch_on_start,
-            self.autoclutch_on_change,
-            self.autoblip_active,
+            self.autoshift_active,
         )
 
 
-_WHEEL_FORMAT = "<6f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f"
-_CAR_FORMAT = "<i7f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3fIIfIfI4x"
+#: One wheel: six directions of three numbers each, then twelve numbers.
+_WHEEL_FORMAT = "<18f12f"
+
+#: The whole car: the head, four wheels, and the tail.
+#:
+#: The layout was checked against a live session: the speed, the place on
+#: the track, the gear, the fuel, the direction the car points and the four
+#: contact points all landed on the fields they belong to. The car holds
+#: five numbers of damage, not one, and the wheels start after them.
+_CAR_FORMAT = "<i5ffi2f21f1f5f120f2f3?x2I4f2I"
+
+#: Where the four wheels start in the car's numbers.
+_WHEEL_START = 37
 
 
-def _unpack_wheel(data: bytes) -> WheelState:
-    values = struct.unpack(_WHEEL_FORMAT, data)
+def _unpack_wheel(values: tuple[float, ...]) -> WheelState:
     return WheelState(
         position=values[0:3],
         contact_point=values[3:6],
@@ -261,7 +301,10 @@ def unpack_car(data: bytes) -> CarState:
     """The car state as the patch writes it."""
     values = struct.unpack(_CAR_FORMAT, data[: struct.calcsize(_CAR_FORMAT)])
     wheels = tuple(
-        _unpack_wheel(values[42 + index * 30 : 42 + (index + 1) * 30]) for index in range(4)
+        _unpack_wheel(
+            values[_WHEEL_START + index * 30 : _WHEEL_START + (index + 1) * 30]
+        )
+        for index in range(4)
     )
     return CarState(
         packet_id=values[0],
@@ -284,18 +327,18 @@ def unpack_car(data: bytes) -> CarState:
         cg_height=values[31],
         car_damage=values[32],
         wheels=wheels,
-        turbo_boost=values[166],
-        final_ff=values[167],
-        pit_limiter=bool(values[168]),
-        abs_in_action=bool(values[169]),
-        traction_control_in_action=bool(values[170]),
-        lap_time_ms=values[171],
-        best_lap_time_ms=values[172],
-        drivetrain_torque=values[173],
-        spline_position=values[174],
-        collision_depth=values[175],
-        collision_counter=values[176],
-        wheels_valid_surface=values[177],
+        turbo_boost=values[157],
+        final_ff=values[158],
+        pit_limiter=bool(values[159]),
+        abs_in_action=bool(values[160]),
+        traction_control_in_action=bool(values[161]),
+        lap_time_ms=values[162],
+        best_lap_time_ms=values[163],
+        drivetrain_torque=values[164],
+        spline_position=values[166],
+        collision_depth=values[167],
+        collision_counter=values[168],
+        wheels_valid_surface=values[169],
     )
 
 
@@ -349,12 +392,30 @@ class Mapping:
         self.close()
 
 
+def published(index: int = 0) -> bool:
+    """Whether the patch is publishing the cars of a running session.
+
+    The patch writes a short file for every car while a session is
+    running, whether or not a program has taken any of them over. Its
+    presence says the game is up and the session is running.
+    """
+    try:
+        with Mapping(_mapping_name("CarPublic", index), 4, False):
+            return True
+    except CspError:
+        return False
+
+
 class CarControls:
     """The controls of one car, and the state of it.
 
     Creating this creates the controls file, which is how the patch is told
     that a program wants to drive this car. The patch then creates the
     state file, and from that moment the car is ours.
+
+    The patch looks for the controls file when the session's cars are set
+    up, so the file has to exist before the session starts. A request that
+    arrives later is not seen.
     """
 
     def __init__(self, index: int = 0) -> None:
@@ -362,6 +423,7 @@ class CarControls:
         self._controls = Mapping(_mapping_name("CarControls", index), CONTROLS_SIZE, True)
         self._state: Mapping | None = None
         self._sim: Mapping | None = None
+        self._sim_v1: Mapping | None = None
 
     @property
     def connected(self) -> bool:
@@ -399,19 +461,34 @@ class CarControls:
 
         `restart` asks for the session to start again, which is how a lap
         can be repeated without a human pressing anything.
+
+        Both versions of the file are written: the first one carries the
+        pause, the restart and the collision switch, and the second adds
+        the speed at which time passes.
+
+        The restart is a request and not a state. The patch reads the file
+        every frame, so the request is taken back once the game has had
+        time to act on it; left in place, the session restarts again and
+        again.
         """
         if self._sim is None:
-            self._sim = Mapping(_mapping_name("SimState", 0), SIM_STATE_SIZE, True)
-        self._sim.write(
-            struct.pack("<4Bf", int(pause), int(restart), int(disable_collisions), 0, time_scale)
-        )
+            self._sim = Mapping(_session_name("v0"), SIM_STATE_SIZE, True)
+            self._sim_v1 = Mapping(_session_name("v1"), SIM_STATE_V1_SIZE, True)
+        flags = (int(pause), int(restart), int(disable_collisions))
+        self._sim.write(struct.pack("<3Bb", *flags, 0))
+        self._sim_v1.write(struct.pack("<3Bbf", *flags, 0, time_scale))
+        if restart:
+            time.sleep(RESTART_REQUEST_S)
+            self._sim.write(struct.pack("<3Bb", 0, 0, 0, 0))
+            self._sim_v1.write(struct.pack("<3Bbf", 0, 0, 0, 0, time_scale))
 
     def close(self) -> None:
-        for mapping in (self._state, self._sim, self._controls):
+        for mapping in (self._state, self._sim, self._sim_v1, self._controls):
             if mapping is not None:
                 mapping.close()
         self._state = None
         self._sim = None
+        self._sim_v1 = None
         self._controls = None
 
     def __enter__(self) -> CarControls:

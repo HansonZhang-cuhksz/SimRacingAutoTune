@@ -20,6 +20,20 @@ CONNECT_TIMEOUT_S = 30.0
 #: How long a lap may take before the program gives up on it, in seconds.
 LAP_TIMEOUT_S = 300.0
 
+#: How far the car may be from the racing line and still be on the track.
+#:
+#: The patch publishes where the car is on the line, so the line's own
+#: point is where the car should be. A car a long way from it is on
+#: another track, and driving it here would be driving it into the scenery.
+TRACK_TOLERANCE_M = 30.0
+
+#: How much of the lap the car has to cover before the lap is counted.
+#:
+#: A session can begin with the car part of the way round the lap, so the
+#: first crossing of the line is not a lap. The lap is counted when the
+#: car has covered all of the lap since the last count.
+LAP_FRACTION = 0.95
+
 
 class DriveError(RuntimeError):
     """Raised when the car cannot be driven."""
@@ -35,29 +49,23 @@ class DriveReport:
     stopped: bool = False
 
 
-def _laps_done(previous: float, current: float) -> bool:
-    """Whether the car has crossed the line since the last sample.
-
-    The patch publishes where the car is on the track as a fraction of the
-    lap, and crossing the line is where that fraction wraps.
-    """
-    if previous < 0.0 or current < 0.0:
-        return False
-    return current < previous - 0.5
-
-
 def drive(
     controls: CarControls,
     driver: Driver,
     laps: int = 3,
     connect_timeout_s: float = CONNECT_TIMEOUT_S,
     lap_timeout_s: float = LAP_TIMEOUT_S,
+    restart_session: bool = False,
 ) -> DriveReport:
     """Take the car and drive it round the track, lap after lap.
 
     The controls file is created, which is how the patch is told that a
     program wants to drive this car; the patch then creates the state file
-    and from that moment the car is ours.
+    and from that moment the car is ours. The patch looks for the request
+    when the session's cars are set up, so the file has to exist before
+    the game starts.
+    `restart_session` puts the car back at the start line, which is how a
+    later round begins from the same place as the first.
     """
     report = DriveReport()
 
@@ -65,9 +73,9 @@ def drive(
     while not controls.attach():
         if time.monotonic() > deadline:
             raise DriveError(
-                "the patch did not take the car over: check that the patch's custom AI is "
-                "enabled, that the track's surfaces.ini allows it, and that the car is "
-                "on the track"
+                "the patch did not take the car over: the request for the car has to be "
+                "open before the session starts, the patch's custom AI has to be "
+                "enabled, and the track has to allow the car to be driven by a program"
             )
         time.sleep(0.1)
     report.connected = True
@@ -76,11 +84,19 @@ def drive(
     if state is None:
         raise DriveError("the patch created the state file but it could not be read")
 
+    distance = driver.distance_to_line(state)
+    if distance > TRACK_TOLERANCE_M:
+        raise DriveError(
+            f"the car is {distance:.0f} m from the racing line it should be on, so the "
+            "session is not on that track"
+        )
+
     controls.apply(driver.control(state))
-    controls.set_session(restart=True)
+    controls.set_session(restart=restart_session)
 
     done = 0
     previous = state.spline_position
+    travelled = 0.0
     lap_started = time.monotonic()
 
     while done < laps:
@@ -90,11 +106,18 @@ def drive(
             raise DriveError("the patch stopped publishing the car's state")
         controls.apply(driver.control(state))
 
-        if _laps_done(previous, state.spline_position):
+        current = state.spline_position
+        if current >= previous:
+            travelled += current - previous
+        else:
+            # The car crossed the line, which is where the fraction of the
+            # lap wraps round from one to none.
+            travelled += current + 1.0 - previous
+        if travelled >= LAP_FRACTION:
             done += 1
             report.laps.append(state.lap_time_ms)
-            lap_started = time.monotonic()
-        previous = state.spline_position
+            travelled = 0.0
+        previous = current
 
         if time.monotonic() - lap_started > lap_timeout_s:
             raise DriveError(
@@ -103,7 +126,7 @@ def drive(
             )
 
     controls.apply(driver.control(state))
-    report.best_ms = max(report.laps) if report.laps else 0
+    report.best_ms = min(report.laps) if report.laps else 0
     report.stopped = True
     return report
 
