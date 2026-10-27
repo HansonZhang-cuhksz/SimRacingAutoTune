@@ -156,6 +156,97 @@ class _AcStub:
         return 0.5
 
 
+class _PatchFunctions:
+    """The patch's own functions, as the game exposes them.
+
+    The patch adds about two hundred functions to the game's own API, and
+    they do not all take the same arguments: some want the corner alone,
+    some want the car and the corner, and some want nothing at all. The
+    bridge works the call out at run time, so the stand-in has to give the
+    same function the same call every time.
+
+    The patch's own description says which of the functions take the car
+    and the wheel and which take the wheel alone. The functions it does not
+    describe are given the wheel alone here, and the bridge does not rely
+    on the guess: it asks the function which call it answers.
+    """
+
+    #: The functions that want the wheel and nothing else.
+    CORNER_ONLY = {
+        "ext_getDamperTravel",
+        "ext_getDamperForce",
+        "ext_getBumpstopDisp",
+        "ext_getSpringForce",
+        "ext_getSuspensionTravel",
+        "ext_getToe",
+        "ext_getBrakeCoreTemp",
+        "ext_getTireLoadedRadius",
+    }
+
+    #: The functions that want the car and the wheel.
+    CAR_AND_WHEEL = {
+        "ext_getTyreCarcassTemp",
+        "ext_getTyreGrain",
+        "ext_getTyreBlister",
+        "ext_getTyreFlatSpot",
+        "ext_getTyreVirtualKM",
+        "ext_getTyreTempI",
+        "ext_getTyreTempM",
+        "ext_getTyreTempO",
+    }
+
+    #: The functions that want the car and nothing else.
+    CAR_ONLY = {
+        "ext_isExtendedPhysics",
+        "ext_getAltitude",
+        "ext_getTyreIsHot",
+    }
+
+    #: The functions that want nothing at all.
+    NO_ARGUMENTS = {
+        "ext_getAeroSpeed",
+        "ext_getAeroRoll",
+        "ext_getDrag",
+        "ext_getDownforce",
+        "ext_getCurrentTorque",
+        "ext_getSteerTorque",
+    }
+
+    def __getattr__(self, name: str) -> object:
+        if name.startswith("_"):
+            raise AttributeError(name)
+        if name in self.CORNER_ONLY:
+            return self._corner
+        if name in self.CAR_AND_WHEEL:
+            return self._car_and_wheel
+        if name in self.CAR_ONLY:
+            return self._car
+        if name in self.NO_ARGUMENTS:
+            return self._nothing
+        raise AttributeError(name)
+
+    def _corner(self, corner: int) -> float:
+        return 0.01 * (corner + 1)
+
+    def _car_and_wheel(self, car: int, wheel: int) -> float:
+        return 0.02 * (car + 1) * (wheel + 1)
+
+    def _car(self, car: int) -> bool:
+        return True
+
+    def _nothing(self) -> float:
+        return 0.5
+
+
+#: Every function the patch adds, as the check hands them to the bridge.
+PATCH_FUNCTIONS = sorted(
+    _PatchFunctions.CORNER_ONLY
+    | _PatchFunctions.CAR_AND_WHEEL
+    | _PatchFunctions.CAR_ONLY
+    | _PatchFunctions.NO_ARGUMENTS
+)
+
+
 def _modules() -> tuple[ModuleType, ModuleType]:
     """The stand-in `ac` and `acsys` modules."""
     acsys = ModuleType("acsys")
@@ -166,6 +257,9 @@ def _modules() -> tuple[ModuleType, ModuleType]:
     ac.getCarState = stub.getCarState  # type: ignore[attr-defined]
     ac.isConnected = stub.isConnected  # type: ignore[attr-defined]
     ac.getCarMinHeight = stub.getCarMinHeight  # type: ignore[attr-defined]
+    patch = _PatchFunctions()
+    for name in PATCH_FUNCTIONS:
+        setattr(ac, name, getattr(patch, name))
     return ac, acsys
 
 
@@ -253,6 +347,13 @@ def _run(module_path: Path, work: Path, samples: int) -> tuple[int, int, str]:
     for line in lines[1:]:
         if len(line.split(",")) != len(header):
             return rows, len(header), "a row does not match the header"
+    # A row that is the right width but holds nothing is a bridge that reads
+    # no channel at all. The game's own speed is the reading to look for: it
+    # is there in every car, and it is never empty when the car is there.
+    if "speed_kmh" in header:
+        index = header.index("speed_kmh")
+        if index < len(lines[1].split(",")) and not lines[1].split(",")[index]:
+            return rows, len(header), "the bridge read nothing from the car"
     return rows, len(header), ""
 
 def check(install_root: Path, samples: int = 5) -> BridgeCheck:

@@ -50,7 +50,7 @@ import acsys
 #: with the copy it was written against, so that a stale build in the game
 #: is noticed instead of being discovered from a mislabelled log. Keep it
 #: in step with the package the build script ships.
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 
 CONFIG_FILE = "config.ini"
 DEFAULT_OUTPUT_DIR = os.path.join(
@@ -124,6 +124,39 @@ CHANNELS = [
 ]
 
 WHEEL_NAMES = ["FL", "FR", "RL", "RR"]
+
+#: The patch's own functions, which the game does not publish.
+#:
+#: The patch adds about two hundred functions to the game's own API, and
+#: the ones that matter here are the channels the game has no name for:
+#: the damper's travel and force, the bump stop's movement, the spring's
+#: force, the suspension's travel, the toe, the brake disc's temperature,
+#: the tyre's carcass temperature and its inner, middle and outer surface
+#: temperatures, the aerodynamic roll, and whether the car is running the
+#: extended physics at all.
+#:
+#: They do not all take the same arguments. Some want the corner alone,
+#: some want the car and the corner, and some want the car alone. The call
+#: that answers is found at run time, in the same way the shape of a
+#: channel is found at run time, and the answer is kept for the session.
+EXT_CHANNELS = [
+    ("damper_travel", "ext_getDamperTravel", "wheel"),
+    ("damper_force", "ext_getDamperForce", "wheel"),
+    ("bumpstop", "ext_getBumpstopDisp", "wheel"),
+    ("spring_force", "ext_getSpringForce", "wheel"),
+    ("suspension_travel", "ext_getSuspensionTravel", "wheel"),
+    ("toe", "ext_getToe", "wheel"),
+    ("brake_core_temp", "ext_getBrakeCoreTemp", "wheel"),
+    ("tyre_carcass_temp", "ext_getTyreCarcassTemp", "wheel"),
+    ("tyre_temp_inner", "ext_getTyreTempI", "wheel"),
+    ("tyre_temp_middle", "ext_getTyreTempM", "wheel"),
+    ("tyre_temp_outer", "ext_getTyreTempO", "wheel"),
+    ("aero_roll", "ext_getAeroRoll", "car"),
+    ("aero_speed", "ext_getAeroSpeed", "car"),
+    ("downforce", "ext_getDownforce", "car"),
+    ("drag", "ext_getDrag", "car"),
+    ("extended_physics", "ext_isExtendedPhysics", "car"),
+]
 
 _state = {
     "handle": None,
@@ -210,6 +243,37 @@ def _read_car(channel, selector=None):
     return _parts(value)
 
 
+def _call_patch(function, template, index):
+    """One reading from one of the patch's own functions."""
+    if template == "none":
+        return function()
+    if template == "car":
+        return function(0)
+    if template == "corner":
+        return function(index)
+    if template == "car_corner":
+        return function(0, index)
+    return None
+
+
+def _discover(function, kind):
+    """How the patch's function wants to be called, and what it answers.
+
+    The call that answers is the one kept, and the plan says which call it
+    was, so the reader and the header always agree.
+    """
+    templates = ["car_corner", "corner"] if kind == "wheel" else ["none", "car"]
+    for template in templates:
+        try:
+            value = _call_patch(function, template, 0)
+        except Exception:
+            continue
+        if value is None:
+            continue
+        return template, len(_parts(value))
+    return None, 0
+
+
 def _aero_selector(kind):
     return {
         "aero": acsys.AERO.CD,
@@ -243,14 +307,22 @@ def _build_plan():
             count = len(_read_car(channel))
         if count <= 0:
             continue
-        plan.append((label, channel, kind, count))
+        plan.append((label, channel, kind, count, None))
+    for label, name, kind in EXT_CHANNELS:
+        function = getattr(ac, name, None)
+        if function is None:
+            continue
+        template, count = _discover(function, kind)
+        if count <= 0:
+            continue
+        plan.append((label, function, kind, count, template))
     return plan
 
 
 def _build_columns(plan):
     """The column names, in the order the plan writes them."""
     columns = []
-    for label, _channel, kind, count in plan:
+    for label, _reader, kind, count, _template in plan:
         if kind == "per_wheel":
             for wheel_name in WHEEL_NAMES:
                 for part in range(count):
@@ -264,6 +336,13 @@ def _build_columns(plan):
                     columns.append("{0}_{1}".format(label, WHEEL_NAMES[index]))
                 else:
                     columns.append("{0}_{1}".format(label, index))
+        elif kind == "wheel":
+            for wheel_name in WHEEL_NAMES:
+                for part in range(count):
+                    if count == 1:
+                        columns.append("{0}_{1}".format(label, wheel_name))
+                    else:
+                        columns.append("{0}_{1}_{2}".format(label, wheel_name, part))
         else:
             for index in range(count):
                 if count == 1:
@@ -276,17 +355,31 @@ def _build_columns(plan):
 def _read_values(plan):
     """Read every channel for this tick and flatten it to a row of strings."""
     row = []
-    for _label, channel, kind, count in plan:
-        if kind == "per_wheel":
+    for _label, reader, kind, count, template in plan:
+        if template is None:
+            if kind == "per_wheel":
+                for index in range(4):
+                    parts = _read_wheel(reader, index)
+                    row.extend(_format(parts, count))
+            elif kind == "wheels":
+                row.extend(_format(_read_car(reader), count))
+            elif kind in ("aero", "aero_front", "aero_rear"):
+                row.extend(_format(_read_car(reader, _aero_selector(kind)), count))
+            else:
+                row.extend(_format(_read_car(reader), count))
+        elif kind == "wheel":
             for index in range(4):
-                parts = _read_wheel(channel, index)
-                row.extend(_format(parts, count))
-        elif kind == "wheels":
-            row.extend(_format(_read_car(channel), count))
-        elif kind in ("aero", "aero_front", "aero_rear"):
-            row.extend(_format(_read_car(channel, _aero_selector(kind)), count))
+                try:
+                    value = _call_patch(reader, template, index)
+                except Exception:
+                    value = None
+                row.extend(_format(_parts(value), count))
         else:
-            row.extend(_format(_read_car(channel), count))
+            try:
+                value = _call_patch(reader, template, 0)
+            except Exception:
+                value = None
+            row.extend(_format(_parts(value), count))
     return row
 
 
