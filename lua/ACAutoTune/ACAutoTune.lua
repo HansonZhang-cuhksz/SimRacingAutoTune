@@ -78,6 +78,14 @@ local function apply()
     return
   end
 
+  -- The car has to be under the game's own control before the patch reads
+  -- the controls a program asks for, so the autopilot is switched on for it
+  -- once. The car state says whether that has happened.
+  local car = ac.getCar(0)
+  if car ~= nil and car.isAIControlled ~= true then
+    physics.setCarAutopilot(true)
+  end
+
   controls.steer = steer
   controls.gas = gas
   controls.brake = brake
@@ -92,7 +100,6 @@ local function apply()
   physics.forceUserClutchFor(0.5, clutch)
   physics.overrideUserSteering(steer, 1.0)
 
-  local car = ac.getCar(0)
   if car ~= nil then
     applyGear(car, controls)
   end
@@ -119,9 +126,10 @@ local function apply()
         state.gas, state.brake, state.steer, state.clutch)
     end
     ac.log(string.format(
-      "ACAutoTune: gas %.3f brake %.3f clutch %.3f steer %.3f handbrake %.3f active %s speed %.1f rpm %.0f gear %s game %s",
+      "ACAutoTune: gas %.3f brake %.3f clutch %.3f steer %.3f handbrake %.3f active %s speed %.1f rpm %.0f gear %s ai %s game %s",
       gas, brake, clutch, steer, handbrake, active, speed,
-      car and car.rpm or 0.0, car and tostring(car.gear) or "-", inputs))
+      car and car.rpm or 0.0, car and tostring(car.gear) or "-",
+      car and tostring(car.isAIControlled) or "-", inputs))
   end
 end
 

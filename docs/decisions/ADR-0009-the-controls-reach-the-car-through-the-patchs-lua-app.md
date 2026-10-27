@@ -38,6 +38,17 @@ state rather than by guessing:
 - The car's gear was in neutral and the car was parked. A car with the
   throttle pressed and no gear engaged does not move.
 
+Both are settled: the app switches the game's autopilot on for the car,
+which puts it in first gear and hands its controller to the patch, and the
+app's report says so every second.
+
+What the app's report also says is where the controls still stop. The
+game's own channels keep the brake at 1.0 and the throttle at 0.0, and the
+patch says its override has not been read by the physics in the last
+couple of frames. The override can only raise the brake and lower the
+throttle, never the other way round, so a brake the game itself holds
+cannot be let go through it.
+
 ## Decision
 
 The controls go through the patch's Lua app, and the app is part of the
