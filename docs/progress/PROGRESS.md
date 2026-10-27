@@ -962,3 +962,46 @@ What the first live run has to settle:
 - and whether the game picks up a setup that was changed between two
   drives, which is what an unattended run of several changes needs.
 
+## 2026-10-27 -- the assistant
+
+### The conversation layer
+
+The conversation is the product's surface, and it is the other half of
+what the program is for: a mechanic who asks what the car is doing and
+gets an answer, and who can then ask for the change to be made.
+
+`acautotune chat --file <the log> --car <the car> --at <the track>`
+opens it. The assistant reads what the driver says, turns it into the
+complaint the rule book is keyed on, retrieves the rule that answers it,
+and says the tool's own measurements back.
+
+The split is the one the design fixes: the model interprets and narrates,
+the tool decides. The complaint is checked against the rule book's own
+vocabulary, so a symptom no rule covers cannot be answered at all, and the
+model is given the measurements as facts and told that a number which is
+not among them is a number it made up. The tool prints those numbers too,
+so the driver can check the answer against them.
+
+The order the change is made in is not the model's: the ordering gate
+still decides, and the atlas still refuses a change the car has already
+had, or one that moved nothing in the same direction. That logic now
+lives in one place -- `diagnosis.playbook.plan` -- so that the command
+that prints the prescription and the conversation that explains it cannot
+disagree.
+
+### The model the program can reach
+
+The client follows the same protocol the machine's own reference client
+uses, and takes its settings from the environment when they are set there
+and from the machine's provider configuration otherwise.
+
+The providers this machine knows are not all usable from a program: the
+main one holds a placeholder key, one plan refuses the models it is asked
+for, and the other is rate-limited at the moment. The request shape is
+right -- the endpoints answer with their own errors -- and the settings
+resolution is tested: a provider whose key is a placeholder is passed
+over, and one with a real key is used.
+
+So the conversation is built and tested, and the one thing it has not done
+is talk to a model that answered.
+

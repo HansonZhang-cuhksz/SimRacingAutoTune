@@ -21,7 +21,7 @@ pressure change still has the pressure change made first.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from .rules import (
@@ -33,6 +33,7 @@ from .rules import (
     ORDER_SPRINGS,
     Candidate,
     Rule,
+    default_rules,
 )
 
 #: Which stage of the tuning discipline a parameter name belongs to.
@@ -209,3 +210,86 @@ class Playbook:
         speed_specific = 1 if rule.speed_regime == wanted_speed else 0
         keyword_hit = 1 if any(word in context for word in rule.keywords) else 0
         return (-phase_specific, -speed_specific, -keyword_hit, rule.order, rule.id)
+
+
+@dataclass(frozen=True)
+class Plan:
+    """The change to make now, and what became of the other candidates."""
+
+    prescription: Prescription
+    change: object
+    candidate: Candidate
+    skipped: tuple[tuple[Candidate, str], ...]
+
+
+def plan(
+    spec: object,
+    setup: object,
+    diagnosis: object,
+    tried: Callable[[str, float, float], str | None] | None = None,
+) -> Plan | None:
+    """The first change to make for the symptoms found, in the tuning order.
+
+    The order is a gate and not a preference: every candidate of every rule
+    that matched is put in the global tuning order, and the first one that
+    can actually be made on this car is the one to make. What became of the
+    others is kept, so that the answer can say why they were passed over.
+
+    `tried` is asked whether a value has been tried here before, and
+    answers with the reason to pass it over. A value the car has already
+    had is not offered again: the answer to it is already known.
+    """
+    from .classify import Diagnosis
+    from .prescribe import resolve
+
+    if not isinstance(diagnosis, Diagnosis):
+        raise TypeError("the diagnosis must be the engine's own diagnosis")
+
+    book = Playbook(default_rules())
+    proposals: list[tuple[int, float, int, Prescription, Candidate]] = []
+    for symptom in diagnosis.symptoms:
+        prescription = book.prescribe(
+            Complaint(
+                symptom_class=symptom.symptom_class,
+                phase=symptom.phase,
+                speed_regime=symptom.speed_regime,
+                persists=symptom.persists,
+            )
+        )
+        if prescription is None:
+            continue
+        for candidate in prescription.candidates:
+            proposals.append(
+                (
+                    book.order_key(candidate.parameter),
+                    -symptom.confidence,
+                    prescription.order,
+                    prescription,
+                    candidate,
+                )
+            )
+
+    proposals.sort(key=lambda item: (item[0], item[1], item[2]))
+
+    skipped: list[tuple[Candidate, str]] = []
+    for _stage, _confidence, _order, prescription, candidate in proposals:
+        resolution = resolve(spec, setup, candidate)
+        if not resolution.made:
+            skipped.append((candidate, resolution.reason))
+            continue
+        if tried is not None:
+            reason = tried(
+                resolution.change.parameter,
+                resolution.change.before_stored,
+                resolution.change.after_stored,
+            )
+            if reason is not None:
+                skipped.append((candidate, reason))
+                continue
+        return Plan(
+            prescription=prescription,
+            change=resolution.change,
+            candidate=candidate,
+            skipped=tuple(skipped),
+        )
+    return None

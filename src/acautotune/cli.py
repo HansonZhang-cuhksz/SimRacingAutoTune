@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import sys
-from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -588,8 +587,8 @@ def cmd_analyse(args: argparse.Namespace) -> int:
 def cmd_diagnose(args: argparse.Namespace) -> int:
     """Diagnose a session and prescribe one change."""
     from .diagnosis.classify import diagnose
-    from .diagnosis.playbook import Complaint, Playbook
-    from .diagnosis.prescribe import resolve, watched
+    from .diagnosis.playbook import Complaint, Playbook, plan
+    from .diagnosis.prescribe import watched
     from .diagnosis.rules import default_rules
     from .telemetry.balance import measure
     from .telemetry.bridge import state as bridge_state
@@ -741,74 +740,44 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     # The discipline in requirement R4 is a gate on the parameters, not a
     # preference, and it applies across every symptom that was found: the
     # first change is the earliest one in the order of the parameters. Within
-    # a stage, the stronger finding goes first.
-    proposals.sort(key=lambda item: (item[0], item[1], item[2]))
-
-    change = None
-    chosen = None
-    chosen_candidate = None
-    resolutions = []
-    for _stage, _confidence, _order, prescription, candidate in proposals:
-        resolution = resolve(spec, setup, candidate)
-        if resolution.made:
-            # A value the car has already had on this track is not offered
-            # again: the answer to it is already known, and the atlas holds
-            # it.
-            tried = atlas.find(
-                args.car,
-                track_id,
-                resolution.change.parameter,
-                resolution.change.after_stored,
+    # a stage, the stronger finding goes first. The atlas is asked what has
+    # already been tried here, so that a change the car has already had is
+    # not offered again and a change that moved nothing is not repeated in
+    # the same direction.
+    def already_tried(
+        parameter_key: str, before_value: float, after_value: float
+    ) -> str | None:
+        found = atlas.find(args.car, track_id, parameter_key, after_value)
+        if found is not None:
+            return (
+                f"{parameter_key} has already been at {after_value:g} here: "
+                f"{found.verdict} on {found.measured_at[:10]}"
             )
-            if tried is not None:
-                resolution = replace(
-                    resolution,
-                    change=None,
-                    reason=(
-                        f"{resolution.change.parameter} has already been at "
-                        f"{resolution.change.after_stored:g} here: {tried.verdict} "
-                        f"on {tried.measured_at[:10]}"
-                    ),
-                )
-            else:
-                # A change that moved nothing is not worth repeating in the
-                # same direction. The rule's own advice is what comes next,
-                # and the atlas says what happened.
-                for response in atlas.history(
-                    args.car, track_id, resolution.change.parameter
-                ):
-                    if response.verdict not in ("unclear", "falsified"):
-                        break
-                    before = response.before
-                    after = response.after
-                    moved_up = after > before
-                    goes_up = (
-                        resolution.change.after_stored > resolution.change.before_stored
-                    )
-                    if moved_up != goes_up:
-                        break
-                    resolution = replace(
-                        resolution,
-                        change=None,
-                        reason=(
-                            f"{resolution.change.parameter} was moved from "
-                            f"{before:g} to {after:g} on {response.measured_at[:10]} "
-                            f"and {response.verdict}; the rule's advice is: "
-                            f"{prescription.falsifier}"
-                        ),
-                    )
-                    break
-        resolutions.append((resolution, prescription))
-        if resolution.made:
-            change = resolution.change
-            chosen = prescription
-            chosen_candidate = candidate
-            break
+        for response in atlas.history(args.car, track_id, parameter_key):
+            if response.verdict not in ("unclear", "falsified"):
+                break
+            same_direction = (after_value > before_value) == (
+                response.after > response.before
+            )
+            if not same_direction:
+                break
+            return (
+                f"{parameter_key} was moved from {response.before:g} to "
+                f"{response.after:g} on {response.measured_at[:10]} and "
+                f"{response.verdict}; it will not be moved again in that direction"
+            )
+        return None
+
+    found = plan(spec, setup, diagnosis, already_tried)
+    change = found.change if found is not None else None
+    chosen = found.prescription if found is not None else None
+    chosen_candidate = found.candidate if found is not None else None
+    resolutions = list(found.skipped) if found is not None else []
 
     if change is None or chosen is None:
         console.print("[yellow]no change can be made on this car:[/]")
-        for resolution, _prescription in resolutions:
-            console.print(f"  {resolution.candidate.parameter}: {resolution.reason}")
+        for candidate, reason in resolutions:
+            console.print(f"  {candidate.parameter}: {reason}")
         return 0
 
     parameter = spec.parameter(change.parameter)
@@ -939,6 +908,133 @@ def _corners(install_root: Path, track_id: str | None) -> tuple[Corner, ...]:
     except Exception:
         return ()
     return tuple(Corner(section.name, section.start, section.end) for section in track.sections)
+
+
+def cmd_chat(args: argparse.Namespace) -> int:
+    """Talk about the car with the assistant.
+
+    The assistant reads what the driver says and says the tool's own
+    measurements back. It decides nothing: the numbers in its answer are the
+    numbers the tool computed, and the tool prints them too.
+    """
+    from .assistant.answer import Facts, answer
+    from .assistant.client import LlmError, LlmSettings
+    from .assistant.intake import IntakeError, intake
+    from .diagnosis.atlas import Atlas
+    from .diagnosis.classify import diagnose
+    from .diagnosis.playbook import Playbook
+    from .diagnosis.rules import default_rules
+    from .telemetry.balance import measure
+    from .telemetry.features import analyse
+    from .telemetry.ingest import read_log
+
+    paths = _paths(args)
+    spec = read_car(paths.install_root, args.car)
+
+    try:
+        settings = LlmSettings.resolve()
+    except LlmError as error:
+        console.print(f"[red]{error}[/]")
+        return 1
+
+    log = read_log(Path(args.file))
+    session = analyse(log)
+    report = measure(log, session)
+
+    bias = None
+    bias_parameter = spec.find_by_name("brake", "bias")
+    if bias_parameter is not None:
+        value = read_setup(
+            last_setup_path(paths.setups_root, args.car)
+            or list_setups(paths.setups_root, args.car, args.track or "generic")[0]
+        ).get(bias_parameter.key)
+        bias = float(value) if value is not None else None
+
+    diagnosis = diagnose(report, session, declared_brake_bias=bias)
+    facts = Facts(
+        lines=(
+            f"The car is a {spec.car_id}.",
+            *(
+                f"{name} = {value:.4f}"
+                for name, value in diagnosis.measurements
+            ),
+            *(
+                f"the driver says: {line}"
+                for symptom in diagnosis.symptoms
+                for line in symptom.evidence
+            ),
+            f"the session held {len(report.laps)} laps the game counted.",
+        ),
+        numbers={
+            name: value for name, value in diagnosis.measurements
+        },
+    )
+
+    atlas_path = (
+        Path(__file__).resolve().parents[2]
+        / "var"
+        / "atlas"
+        / f"{args.car}__{args.at or 'unknown'}.json"
+    )
+    atlas = Atlas.load(atlas_path)
+    if atlas.responses:
+        facts = Facts(
+            lines=facts.lines
+            + (
+                "what this car has already been told here:",
+                *(
+                    f"{response.measured_at[:10]}  {response.parameter} "
+                    f"{response.before:g} -> {response.after:g}  ({response.verdict})"
+                    for response in atlas.responses
+                ),
+            ),
+            numbers=facts.numbers,
+        )
+
+    console.print(
+        "[dim]the assistant reads what you say and says the tool's own measurements "
+        "back. Type a line to talk, or an empty line to stop.[/]"
+    )
+
+    while True:
+        try:
+            message = input("you: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            console.print()
+            return 0
+        if not message:
+            return 0
+
+        try:
+            heard = intake(settings, message)
+        except (LlmError, IntakeError) as error:
+            console.print(f"[red]{error}[/]")
+            continue
+
+        if heard.question:
+            console.print(f"[yellow]{heard.question}[/]")
+            continue
+
+        book = Playbook(default_rules())
+        prescription = book.prescribe(heard.complaint)
+        if prescription is None:
+            console.print(
+                f"[yellow]no rule covers {heard.complaint.symptom_class} "
+                f"{heard.complaint.phase}[/]"
+            )
+            continue
+
+        console.print(f"[dim]rule: {prescription.rule_id}[/]")
+        console.print(f"  {prescription.mechanism}")
+
+        try:
+            reply = answer(settings, message, facts)
+        except LlmError as error:
+            console.print(f"[red]{error}[/]")
+            continue
+        console.print(reply)
+        for name, value in facts.numbers.items():
+            console.print(f"[dim]  {name} = {value:.4f}[/]")
 
 
 def cmd_drive(args: argparse.Namespace) -> int:
@@ -1381,6 +1477,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--car-index", type=int, default=0, help="the car's index in the session"
     )
     drive_cmd.set_defaults(func=cmd_drive)
+
+    chat_cmd = sub.add_parser(
+        "chat",
+        help="talk about the car with the assistant",
+    )
+    chat_cmd.add_argument("--file", required=True, help="the session to talk about")
+    chat_cmd.add_argument("--car", required=True, help="the car that was driven")
+    chat_cmd.add_argument("--at", default="", help="the track it was driven on")
+    chat_cmd.set_defaults(func=cmd_chat)
 
     analyse_cmd = sub.add_parser("analyse", help="per-lap features of a telemetry log")
     analyse_cmd.add_argument("--file", required=True, help="the log to read")
