@@ -1320,8 +1320,9 @@ def cmd_chat(args: argparse.Namespace) -> int:
 def cmd_drive(args: argparse.Namespace) -> int:
     """Drive the car round the track by itself, and say what it did."""
     from .ac.tracks import read_track
-    from .reference.csp import CarControls
+    from .reference.csp import CarControls, published
     from .reference.driver import Driver
+    from .reference.game import GameError, start_game
     from .reference.session import DriveError, drive, stop
 
     paths = _paths(args)
@@ -1350,9 +1351,24 @@ def cmd_drive(args: argparse.Namespace) -> int:
         f"and will not go faster than {args.max_speed:.0f} km/h"
     )
 
+    # The request for the car is open before the game starts, because the
+    # patch looks for it when the session's cars are set up. A request that
+    # arrives after the session is running is not seen.
     controls = CarControls(index=args.car_index)
     try:
-        report = drive(controls, driver, laps=args.laps)
+        if args.launch and not published():
+            console.print("starting the game")
+            try:
+                start_game(paths.install_root)
+            except GameError as error:
+                console.print(f"[red]{error}[/]")
+                return 1
+        report = drive(
+            controls,
+            driver,
+            laps=args.laps,
+            connect_timeout_s=args.wait,
+        )
     except DriveError as error:
         console.print(f"[red]{error}[/]")
         return 1
@@ -1755,6 +1771,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     drive_cmd.add_argument(
         "--car-index", type=int, default=0, help="the car's index in the session"
+    )
+    drive_cmd.add_argument(
+        "--launch",
+        action="store_true",
+        help="start the game first, so the session starts with the request open",
+    )
+    drive_cmd.add_argument(
+        "--wait",
+        type=float,
+        default=300.0,
+        help="how long to wait for the session, in seconds",
     )
     drive_cmd.set_defaults(func=cmd_drive)
 
