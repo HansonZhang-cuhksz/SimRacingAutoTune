@@ -360,7 +360,8 @@ def cmd_telemetry(args: argparse.Namespace) -> int:
     from .telemetry.bridge import state as bridge_state
     from .telemetry.bridge_check import check as check_bridge
 
-    install_root = _paths(args).install_root
+    paths = _paths(args)
+    install_root = paths.install_root
     installed = bridge_state(install_root)
     console.print(f"[dim]{installed.description}[/]")
 
@@ -375,9 +376,15 @@ def cmd_telemetry(args: argparse.Namespace) -> int:
         )
 
     from .reference.lua import state as lua_state
+    from .reference.settings import custom_ai, extended_physics
 
     app = lua_state(install_root)
     console.print(f"[dim]{app.description}[/]")
+
+    physics = extended_physics(install_root, paths.documents_root)
+    console.print(f"[dim]{physics.description}[/]")
+    interface = custom_ai(install_root, paths.documents_root)
+    console.print(f"[dim]{interface.description}[/]")
     return 0 if logs else 1
 
 
@@ -919,6 +926,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
     from .diagnosis.playbook import plan
     from .reference.csp import CarControls
     from .reference.driver import Driver
+    from .reference.readiness import readiness
     from .reference.session import DriveError, drive, stop
     from .telemetry.balance import measure
     from .telemetry.features import analyse
@@ -930,6 +938,15 @@ def cmd_tune(args: argparse.Namespace) -> int:
     if track_data.ai_line is None:
         console.print(f"[red]{args.track} has no racing line[/]")
         return 1
+
+    state = readiness(paths.install_root, paths.documents_root)
+    if not state.ready:
+        console.print("[red]the car cannot drive itself yet:[/]")
+        for reason in state.reasons:
+            console.print(f"  - {reason}")
+        return 1
+    for note in state.notes():
+        console.print(f"[dim]{note}[/]")
 
     try:
         driver = Driver.for_car(track_data.ai_line, spec)
@@ -1328,6 +1345,7 @@ def cmd_drive(args: argparse.Namespace) -> int:
     from .reference.csp import CarControls, published
     from .reference.driver import Driver
     from .reference.game import GameError, start_game
+    from .reference.readiness import readiness
     from .reference.session import DriveError, drive, stop
 
     paths = _paths(args)
@@ -1338,6 +1356,19 @@ def cmd_drive(args: argparse.Namespace) -> int:
             f"[red]{args.track} has no racing line: the driver has nothing to follow[/]"
         )
         return 1
+
+    # The car drives itself through the game's own autopilot, and the app
+    # that hands the car over has to be in the game for that. The tool does
+    # not put it there, so it says what is missing rather than starting a
+    # stint that would stand still.
+    state = readiness(paths.install_root, paths.documents_root)
+    if not state.ready:
+        console.print("[red]the car cannot drive itself yet:[/]")
+        for reason in state.reasons:
+            console.print(f"  - {reason}")
+        return 1
+    for note in state.notes():
+        console.print(f"[dim]{note}[/]")
 
     try:
         driver = Driver.for_car(
@@ -1762,7 +1793,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     drive_cmd = sub.add_parser(
         "drive",
-        help="drive the car round the track by itself, with the patch's custom AI",
+        help="drive the car round the track by itself, with the game's own autopilot",
     )
     drive_cmd.add_argument("--car", required=True, help="the car to drive")
     drive_cmd.add_argument("--track", required=True, help="the track to drive on")

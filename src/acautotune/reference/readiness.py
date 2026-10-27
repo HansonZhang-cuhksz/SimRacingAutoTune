@@ -1,0 +1,106 @@
+"""What stands between the program and a driven, measured lap.
+
+Two things have to be in place before the car drives itself, and both of them
+live in the game rather than in this project:
+
+* the app that hands the car to the game's autopilot, which is a Lua app in
+  the game's own folder of apps;
+* the bridge that writes the telemetry of the session, without which the
+  laps cannot be measured.
+
+Neither of them is written by the tool. The tool says what is in place, what
+is missing, where the missing thing belongs, and how to confirm that it
+took -- and then it refuses to start a stint that would be lost.
+
+The patch's own settings are read as well. They do not stand in the way of
+the autopilot, which drives any car, but they decide whether the program can
+drive a car *by hand*, which is a different question and is worth answering
+in the same place.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from ..telemetry.bridge_check import BridgeCheck
+from ..telemetry.bridge_check import check as check_bridge
+from .lua import APP_NAME, APPS_FOLDER, LuaState
+from .lua import state as lua_state
+from .settings import Switch, custom_ai, extended_physics
+
+
+@dataclass(frozen=True)
+class Readiness:
+    """Everything the tool checks before it asks the car to drive."""
+
+    app: LuaState
+    bridge: BridgeCheck
+    physics: Switch
+    custom_ai: Switch
+
+    @property
+    def reasons(self) -> tuple[str, ...]:
+        """What is missing, each with the place it belongs and the way to confirm it."""
+        found: list[str] = []
+
+        if self.app.moved_aside:
+            found.append(
+                f"the app that hands the car to the game's autopilot was moved aside by "
+                f"the patch, which is what the patch does with an app that has stopped "
+                f"the game; it belongs in {APPS_FOLDER / APP_NAME}, and `acautotune "
+                f"telemetry` says so once it is there"
+            )
+        elif self.app.installed is None:
+            found.append(
+                f"the app that hands the car to the game's autopilot is not installed in "
+                f"the game; it belongs in {APPS_FOLDER / APP_NAME}, and `acautotune "
+                f"telemetry` says so once it is there"
+            )
+        elif not self.app.current:
+            found.append(
+                f"the app that hands the car to the game's autopilot in the game is "
+                f"{self.app.installed or 'older than 1.0'}, and the project ships "
+                f"{self.app.expected}; the one in the game is the one that runs"
+            )
+
+        if not self.bridge.ok:
+            found.append(
+                f"the telemetry bridge in the game does not work: {self.bridge.detail}; "
+                f"the laps would be lost, so the bridge has to be installed and working "
+                f"before the car drives"
+            )
+
+        return tuple(found)
+
+    @property
+    def ready(self) -> bool:
+        """Whether a stint would not be lost before it began."""
+        return not self.reasons
+
+    @property
+    def description(self) -> str:
+        """One line saying whether the car can be driven."""
+        if self.ready:
+            return "the car can drive itself and the laps will be measured"
+        return "; ".join(self.reasons)
+
+    def notes(self) -> tuple[str, ...]:
+        """What is in force that the driver may want to know about."""
+        lines = [self.physics.description, self.custom_ai.description]
+        if not self.physics.value:
+            lines.append(
+                "a car that is not marked for the patch's own physics cannot be driven "
+                "by the program by hand; the game's autopilot drives any car"
+            )
+        return tuple(lines)
+
+
+def readiness(install_root: Path, documents_root: Path) -> Readiness:
+    """Read everything the tool needs to know before it starts a stint."""
+    return Readiness(
+        app=lua_state(install_root),
+        bridge=check_bridge(install_root),
+        physics=extended_physics(install_root, documents_root),
+        custom_ai=custom_ai(install_root, documents_root),
+    )

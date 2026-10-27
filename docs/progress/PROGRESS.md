@@ -1228,3 +1228,41 @@ it.
 The next thing to settle is that brake, and then whether the patch's own
 functions to press the pedals reach a car that runs the patch's physics.
 
+## 2026-10-27 -- the game's own autopilot drives the car
+
+The car drove seventeen laps at Magione by itself, and the inputs say the
+game's own driver was at the wheel: the throttle at its maximum in 55 per cent
+of the samples, the brake above 0.9 in 10 per cent, never both at once, the
+gear from one to seven and the steering at both locks. The program's inputs
+for that session were the throttle at its maximum and the brake at nothing,
+and the car did the opposite of what the program asked at every corner.
+
+So the game drives the car and the program asks for the laps. The app is cut
+down to the call that works: it hands the player's car to the autopilot once,
+and says every second what the game made of it. The control override, the
+forced pedals and the gear helper are gone, because each of them reaches into
+the physics of a car that may not have any, and one of them is what stopped
+the game.
+
+What the patch does with a car is read from the machine now:
+
+- the patch's own physics for every car is a switch in the game's
+  `general.ini`, and it is off; the user's own copy of the file is empty.
+- a car says which physics it runs in its own `car.ini`: the Cadillac CT5V
+  Blackwing says `VERSION=extended-2` and carries the patch's physics, the
+  Z4 GT3 says `VERSION=1` and does not.
+
+The tool checks the world before it asks the car to drive. The app has to be
+installed in the game and be the one this project ships, and the telemetry
+bridge has to work; if either is missing, the program refuses to start a
+stint, says where the missing thing belongs and says how to confirm that it
+took. The patch's own settings are stated as well, because they answer a
+different question: whether the program can drive a car by hand.
+
+The app is not put back in the game yet. The driving test waits for the
+owner to say when the game may be taken over the screen.
+
+The next part of the loop is the change of setup between two laps, which is
+still unconfirmed: the game holds the setup in memory and rewrites the file
+it keeps, so the next round is the part that has not been seen work yet.
+

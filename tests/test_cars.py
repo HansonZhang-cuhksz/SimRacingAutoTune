@@ -149,3 +149,44 @@ def test_cars_without_physics_are_reported_as_stubs() -> None:
         read_car(AC_ROOT, stubs[0])
 
     assert len(list_cars(AC_ROOT)) == len(kinds)
+
+
+def test_a_car_declares_the_version_of_its_own_data(tmp_path: Path) -> None:
+    """The version says which physics the car runs."""
+    from acautotune.ac.cars import _version_from_car_files
+
+    car_root = tmp_path / "content" / "cars" / "a_car"
+    car_root.mkdir(parents=True)
+    (car_root / "data").mkdir()
+    (car_root / "data" / "car.ini").write_text(
+        "[HEADER]\nVERSION=extended-2\nTOTALMASS=1400\n", encoding="utf-8"
+    )
+
+    assert _version_from_car_files(tmp_path, "a_car") == "extended-2"
+
+
+def test_a_car_without_a_version_declares_none(tmp_path: Path) -> None:
+    from acautotune.ac.cars import _version_from_car_files
+
+    car_root = tmp_path / "content" / "cars" / "a_car"
+    car_root.mkdir(parents=True)
+    (car_root / "data").mkdir()
+    (car_root / "data" / "car.ini").write_text("[HEADER]\nTOTALMASS=1400\n", encoding="utf-8")
+
+    assert _version_from_car_files(tmp_path, "a_car") is None
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not HAS_AC, reason="Assetto Corsa is not installed")
+def test_the_cars_of_the_machine_declare_the_version_they_run() -> None:
+    """Only the cars whose data is in the patch's own format run its physics."""
+    from acautotune.reference.settings import car_runs_patch_physics
+
+    z4 = read_car(AC_ROOT, "bmw_z4_gt3")
+    cadillac = read_car(AC_ROOT, "cadillac_ct5v_blackwing_c")
+
+    assert z4.version == "1"
+    assert car_runs_patch_physics(z4.version) is False
+    assert cadillac.version == "extended-2"
+    assert car_runs_patch_physics(cadillac.version) is True
+

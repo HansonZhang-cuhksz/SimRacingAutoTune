@@ -1,0 +1,118 @@
+"""Tests for what stands between the program and a driven lap."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from acautotune.reference.lua import APP_NAME, APPS_FOLDER, OFF_FOLDER, LuaState
+from acautotune.reference.readiness import Readiness
+from acautotune.reference.settings import Switch
+from acautotune.telemetry.bridge_check import BridgeCheck
+
+
+def _switch(name: str = "the patch's own physics for every car") -> Switch:
+    return Switch(
+        name=name,
+        value=True,
+        source=Path("general.ini"),
+        override=Path("general.ini"),
+    )
+
+
+def _bridge(ok: bool = True) -> BridgeCheck:
+    return BridgeCheck(
+        path=Path("actelemetry.py"),
+        version="0.4.0",
+        ok=ok,
+        rows=5,
+        columns=142,
+        detail="" if ok else "the bridge refused to load",
+    )
+
+
+def _app(installed: str | None, expected: str | None, moved_aside: bool = False) -> LuaState:
+    path = Path("apps") / "lua" / APP_NAME / "manifest.ini"
+    if installed is None:
+        path = None
+    return LuaState(
+        expected=expected,
+        installed=installed,
+        path=path,
+        moved_aside=moved_aside,
+    )
+
+
+def _readiness(app: LuaState, bridge: BridgeCheck | None = None) -> Readiness:
+    return Readiness(
+        app=app,
+        bridge=bridge if bridge is not None else _bridge(),
+        physics=_switch(),
+        custom_ai=_switch("the patch's custom-AI interface"),
+    )
+
+
+def test_everything_in_place_means_the_car_can_drive() -> None:
+    state = _readiness(_app(installed="2.0", expected="2.0"))
+
+    assert state.ready is True
+    assert state.reasons == ()
+    assert "can drive" in state.description
+
+
+def test_a_missing_app_is_refused_with_the_place_it_belongs() -> None:
+    state = _readiness(_app(installed=None, expected="2.0"))
+
+    assert state.ready is False
+    assert len(state.reasons) == 1
+    reason = state.reasons[0]
+    assert str(APPS_FOLDER / APP_NAME) in reason
+    assert "acautotune telemetry" in reason
+
+
+def test_an_app_the_patch_moved_aside_is_refused() -> None:
+    """The patch moves an app aside when it has stopped the game."""
+    state = _readiness(_app(installed="1.0", expected="2.0", moved_aside=True))
+
+    assert state.ready is False
+    assert "moved aside" in state.reasons[0]
+
+
+def test_an_older_app_is_refused_and_the_versions_are_named() -> None:
+    state = _readiness(_app(installed="1.0", expected="2.0"))
+
+    assert state.ready is False
+    reason = state.reasons[0]
+    assert "1.0" in reason
+    assert "2.0" in reason
+
+
+def test_a_bridge_that_does_not_work_is_refused() -> None:
+    """A stint whose laps cannot be measured is a stint lost."""
+    state = _readiness(_app(installed="2.0", expected="2.0"), bridge=_bridge(ok=False))
+
+    assert state.ready is False
+    assert "bridge" in state.reasons[0]
+
+
+def test_every_reason_is_given_at_once() -> None:
+    state = _readiness(
+        _app(installed=None, expected="2.0", moved_aside=True),
+        bridge=_bridge(ok=False),
+    )
+
+    assert state.ready is False
+    assert len(state.reasons) == 2
+
+
+def test_the_notes_say_what_is_in_force() -> None:
+    state = _readiness(_app(installed="2.0", expected="2.0"))
+
+    notes = state.notes()
+
+    assert len(notes) == 2
+    assert any("on" in note for note in notes)
+
+
+def test_the_folder_the_patch_moves_the_app_to_is_named() -> None:
+    """The tool says where the app goes, so the owner can put it there."""
+    assert OFF_FOLDER.parts == ("apps", "lua-off")

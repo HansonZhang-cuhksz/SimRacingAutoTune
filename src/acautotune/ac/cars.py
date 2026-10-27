@@ -139,6 +139,7 @@ class CarSpec:
     steer_lock_deg: float | None = None
     steer_ratio: float | None = None
     wheelbase_m: float | None = None
+    version: str | None = None
 
     @property
     def road_wheel_lock_deg(self) -> float | None:
@@ -361,6 +362,7 @@ def read_car(install_root: Path, car_id: str) -> CarSpec:
         steer_lock_deg=handling.get("steer_lock_deg"),
         steer_ratio=handling.get("steer_ratio"),
         wheelbase_m=handling.get("wheelbase_m"),
+        version=_version_from_car_files(install_root, car_id),
     )
 
 
@@ -383,3 +385,22 @@ def _handling_from_car_files(install_root: Path, car_id: str) -> dict[str, float
                 if number is not None:
                     values[key] = number
     return values
+
+
+def _version_from_car_files(install_root: Path, car_id: str) -> str | None:
+    """The version the car declares for its own data.
+
+    The version is what tells the patch whether the car's data is in the
+    game's own format or in the patch's own: a version beginning with
+    `extended-` is the patch's, and such a car runs the patch's physics
+    whatever the patch's global switch says. The game's own cars declare a
+    plain number.
+    """
+    text, _source = _read_data_file(install_root, car_id, "car.ini")
+    if not text:
+        return None
+    for section in read_ini(text):
+        version = section.get("VERSION")
+        if version:
+            return version.strip()
+    return None
