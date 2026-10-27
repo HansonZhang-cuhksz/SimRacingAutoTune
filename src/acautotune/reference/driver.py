@@ -152,6 +152,23 @@ def speed_profile(
     return tuple(speeds)
 
 
+def distance_to_line(line: AiLine, state: PublicState) -> float:
+    """How far the car is from the point of the line it is on.
+
+    The patch publishes where the car is on the line, so the line's own
+    point at that place is where the car should be. A car a long way from
+    it is on another track.
+    """
+    return _distance(Path.from_line(line), state)
+
+
+def _distance(path: Path, state: PublicState) -> float:
+    """How far the car is from the point of the path it is on."""
+    index = path.index_at(state.spline_position)
+    point = path.points[index]
+    return math.hypot(state.position[0] - point[0], state.position[2] - point[1])
+
+
 @dataclass(frozen=True)
 class Driver:
     """The controller: the car's state in, the patch's controls out."""
@@ -206,9 +223,7 @@ class Driver:
         point at that place is where the car should be. A car a long way
         from it is on another track.
         """
-        index = self.path.index_at(state.spline_position)
-        point = self.path.points[index]
-        return math.hypot(state.position[0] - point[0], state.position[2] - point[1])
+        return _distance(self.path, state)
 
     def control(self, state: PublicState) -> Controls:
         """What the car should do, given where it is and how fast it is going."""

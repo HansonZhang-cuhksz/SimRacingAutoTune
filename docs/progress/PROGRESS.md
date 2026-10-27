@@ -1262,6 +1262,18 @@ different question: whether the program can drive a car by hand.
 The app is not put back in the game yet. The driving test waits for the
 owner to say when the game may be taken over the screen.
 
+The laps are now counted by the game's own counter, read from the log the
+bridge writes while the session runs, so a stint that is still going on can
+be counted and not only a finished one. The reader was checked against the
+recorded session of the seventeen laps and gives the same seventeen laps and
+the same times as the feature layer: 73.198, 73.580, 72.029 and on to 87.920
+seconds, the best of them 71.532.
+
+The session's own controls have their own place now, so a session can be
+restarted without asking for the car. Asking for the car is what makes the
+patch swap the car's controller for one the program feeds, and the game is
+the driver here.
+
 The next part of the loop is the change of setup between two laps, which is
 still unconfirmed: the game holds the setup in memory and rewrites the file
 it keeps, so the next round is the part that has not been seen work yet.

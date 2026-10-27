@@ -63,6 +63,12 @@ bridge has to work, and the patch's own settings are stated. If the app is
 missing, was moved aside, or is out of date, the program refuses to start a
 stint and says where the app belongs and how to confirm that it took.
 
+The laps are counted by the game's own counter, read from the log the bridge
+writes while the session runs. The program's own controller is not offered in
+the command line: a car that does not run the patch's own physics cannot be
+driven by hand, and the controller is kept in the project for the car the
+patch's own physics would make drivable.
+
 The car's own version and the patch's switch are read and reported, because
 they answer a different question: whether the program can drive a car *by
 hand*. The switch is in the user's own folder and the tool does not write
@@ -77,10 +83,17 @@ there — it says where the setting is changed, and the owner changes it.
   the measurement is made of. The controller stays in the project for the
   route where the program drives the car by hand, which the patch's own
   physics would make possible.
+- The laps are read from the log while the session runs, so a stint that is
+  still going on can be counted. The reader was checked against the session
+  of the twenty-seven laps: it gives the same seventeen laps and the same
+  times as the feature layer.
+- The session's own controls now have their own place, so a session can be
+  restarted without asking for the car. Asking for the car is what makes the
+  patch swap the car's controller for one the program feeds, and the game is
+  the driver here.
 - The measurement of one setup now carries the game's own driving in it. Two
   setups are compared by the same driver at the same pace, which is what a
-  comparison of setups needs, and the driver's own noise is in both.
-- The autopilot's switch invalidates the lap it is made in, so the app makes
+  comparison of setups needs, and the driver's own noise is in both.- The autopilot's switch invalidates the lap it is made in, so the app makes
   it once and once only.
 - The mark on the car's own data is the owner's decision, because it changes
   the car's physics. Turning the patch's own physics on for every car is the

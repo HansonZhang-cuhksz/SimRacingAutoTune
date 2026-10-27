@@ -61,6 +61,32 @@ def cmd_paths(args: argparse.Namespace) -> int:
     return 0
 
 
+def _physics_note(paths: AcPaths, spec) -> str:
+    """What the car says about the physics it runs, and what it means.
+
+    The patch reads the controls a program writes through its own physics,
+    so a car that does not run that physics cannot be driven by a program.
+    The game's own autopilot drives any car, so this says what is different
+    about this one rather than what cannot be done.
+    """
+    from .reference.settings import car_runs_patch_physics, extended_physics
+
+    if car_runs_patch_physics(spec.version):
+        return (
+            f"the patch's own physics: the car carries it (its own car.ini says "
+            f"VERSION={spec.version})"
+        )
+
+    switch = extended_physics(paths.install_root, paths.documents_root)
+    state = "on" if switch.value else "off"
+    return (
+        f"the patch's own physics: the car does not carry it (its own car.ini says "
+        f"VERSION={spec.version}), and the patch's own physics for every car is {state} "
+        f"({switch.source}). A program cannot drive this car by hand; the game's own "
+        f"autopilot drives any car."
+    )
+
+
 def cmd_cars(args: argparse.Namespace) -> int:
     paths = _paths(args)
     kinds = classify_cars(paths.install_root)
@@ -88,6 +114,7 @@ def cmd_cars(args: argparse.Namespace) -> int:
             f"compound {compound.name}: ideal "
             f"{front if front is not None else '?'} / {rear if rear is not None else '?'} psi"
         )
+    console.print(_physics_note(paths, spec))
     table = Table("parameter", "name", "tab", "range", "step", "stored as")
     for parameter in spec.parameters.values():
         table.add_row(
@@ -924,10 +951,15 @@ def cmd_tune(args: argparse.Namespace) -> int:
     from .diagnosis.atlas import Atlas
     from .diagnosis.classify import diagnose
     from .diagnosis.playbook import plan
-    from .reference.csp import CarControls
-    from .reference.driver import Driver
+    from .reference.csp import SessionControl
+    from .reference.driver import distance_to_line
     from .reference.readiness import readiness
-    from .reference.session import DriveError, drive, stop
+    from .reference.session import (
+        TRACK_TOLERANCE_M,
+        DriveError,
+        drive_the_laps,
+        wait_for_the_session,
+    )
     from .telemetry.balance import measure
     from .telemetry.features import analyse
     from .telemetry.ingest import read_log
@@ -948,12 +980,6 @@ def cmd_tune(args: argparse.Namespace) -> int:
     for note in state.notes():
         console.print(f"[dim]{note}[/]")
 
-    try:
-        driver = Driver.for_car(track_data.ai_line, spec)
-    except ValueError as error:
-        console.print(f"[red]{error}[/]")
-        return 1
-
     atlas_path = (
         Path(__file__).resolve().parents[2]
         / "var"
@@ -961,7 +987,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
         / f"{args.car}__{args.track}.json"
     )
     atlas = Atlas.load(atlas_path)
-    controls = CarControls(index=args.car_index)
+    session_control = SessionControl()
     previous_log: Path | None = None
     last_change: tuple[str, float, float] | None = None
 
@@ -969,12 +995,18 @@ def cmd_tune(args: argparse.Namespace) -> int:
         for round_number in range(1, args.rounds + 1):
             console.print(f"[bold]round {round_number} of {args.rounds}[/]")
             try:
-                report = drive(controls, driver, laps=args.laps)
+                car_state = wait_for_the_session(args.car_index)
+                distance = distance_to_line(track_data.ai_line, car_state)
+                if distance > TRACK_TOLERANCE_M:
+                    console.print(
+                        f"[red]the car is {distance:.0f} m from the racing line it should "
+                        f"be on, so the session is not on that track[/]"
+                    )
+                    return 1
+                report = drive_the_laps(args.laps, _telemetry_folder())
             except DriveError as error:
                 console.print(f"[red]{error}[/]")
                 return 1
-            finally:
-                stop(controls)
 
             console.print(
                 f"  driven {len(report.laps)} laps, best {min(report.laps) / 1000:.3f} s"
@@ -1012,7 +1044,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
                     "  the setup is also written to the file the game keeps; "
                     "the session is restarted and the car drives again"
                 )
-                controls.set_session(restart=True)
+                session_control.restart()
                 time.sleep(RESTART_SETTLE_S)
             else:
                 console.print(
@@ -1027,18 +1059,21 @@ def cmd_tune(args: argparse.Namespace) -> int:
                 found.prescription.rule_id,
             )
     finally:
-        stop(controls)
-        controls.close()
+        session_control.close()
 
     if previous_log is not None and last_change is not None:
         _verify_round(paths, args, atlas, previous_log, log, *last_change)
     return 0
 
 
+def _telemetry_folder() -> Path:
+    """Where the bridge writes the logs of the sessions."""
+    return Path(__file__).resolve().parents[2] / "var" / "telemetry"
+
+
 def _newest_log(paths: AcPaths) -> Path | None:
     """The newest log the bridge wrote."""
-    folder = Path(__file__).resolve().parents[2] / "var" / "telemetry"
-    logs = sorted(folder.glob("*.csv"), key=lambda path: path.stat().st_mtime)
+    logs = sorted(_telemetry_folder().glob("*.csv"), key=lambda path: path.stat().st_mtime)
     return logs[-1] if logs else None
 
 
@@ -1340,16 +1375,24 @@ def cmd_chat(args: argparse.Namespace) -> int:
 
 
 def cmd_drive(args: argparse.Namespace) -> int:
-    """Drive the car round the track by itself, and say what it did."""
+    """Drive the car round the track by itself, and say what it did.
+
+    The game's own autopilot drives: it follows the racing line, and the
+    game's own counter says which laps count.
+    """
     from .ac.tracks import read_track
-    from .reference.csp import CarControls, published
-    from .reference.driver import Driver
+    from .reference.csp import published
+    from .reference.driver import distance_to_line
     from .reference.game import GameError, start_game
     from .reference.readiness import readiness
-    from .reference.session import DriveError, drive, stop
+    from .reference.session import (
+        TRACK_TOLERANCE_M,
+        DriveError,
+        drive_the_laps,
+        wait_for_the_session,
+    )
 
     paths = _paths(args)
-    spec = read_car(paths.install_root, args.car)
     track_data = read_track(paths.install_root, args.track, args.layout)
     if track_data.ai_line is None:
         console.print(
@@ -1370,47 +1413,32 @@ def cmd_drive(args: argparse.Namespace) -> int:
     for note in state.notes():
         console.print(f"[dim]{note}[/]")
 
-    try:
-        driver = Driver.for_car(
-            track_data.ai_line,
-            spec,
-            lookahead_m=args.lookahead,
-            max_speed_ms=args.max_speed / 3.6,
-        )
-    except ValueError as error:
-        console.print(f"[red]{error}[/]")
-        return 1
-
     console.print(
-        f"[bold]{args.car}[/] at {args.track}: the line is "
-        f"{driver.path.length_m:.0f} m, the car will look {args.lookahead:.0f} m ahead "
-        f"and will not go faster than {args.max_speed:.0f} km/h"
+        f"[bold]{args.car}[/] at {args.track}: the game's own autopilot drives, "
+        f"and the game's own counter says which laps count"
     )
 
-    # The request for the car is open before the game starts, because the
-    # patch looks for it when the session's cars are set up. A request that
-    # arrives after the session is running is not seen.
-    controls = CarControls(index=args.car_index)
+    if args.launch and not published():
+        console.print("starting the game")
+        try:
+            start_game(paths.install_root)
+        except GameError as error:
+            console.print(f"[red]{error}[/]")
+            return 1
+
     try:
-        if args.launch and not published():
-            console.print("starting the game")
-            try:
-                start_game(paths.install_root)
-            except GameError as error:
-                console.print(f"[red]{error}[/]")
-                return 1
-        report = drive(
-            controls,
-            driver,
-            laps=args.laps,
-            connect_timeout_s=args.wait,
-        )
+        car_state = wait_for_the_session(args.car_index, timeout_s=args.wait)
+        distance = distance_to_line(track_data.ai_line, car_state)
+        if distance > TRACK_TOLERANCE_M:
+            console.print(
+                f"[red]the car is {distance:.0f} m from the racing line it should be "
+                f"on, so the session is not on that track[/]"
+            )
+            return 1
+        report = drive_the_laps(args.laps, _telemetry_folder())
     except DriveError as error:
         console.print(f"[red]{error}[/]")
         return 1
-    finally:
-        stop(controls)
-        controls.close()
 
     if not report.laps:
         console.print("[yellow]the car did not finish a lap[/]")
@@ -1800,18 +1828,12 @@ def build_parser() -> argparse.ArgumentParser:
     drive_cmd.add_argument("--layout", default="", help="the layout, when the track has several")
     drive_cmd.add_argument("--laps", type=int, default=3, help="how many laps to drive")
     drive_cmd.add_argument(
-        "--lookahead", type=float, default=12.0, help="how far ahead to aim, in metres"
-    )
-    drive_cmd.add_argument(
-        "--max-speed", type=float, default=260.0, help="the fastest the car is driven, in km/h"
-    )
-    drive_cmd.add_argument(
         "--car-index", type=int, default=0, help="the car's index in the session"
     )
     drive_cmd.add_argument(
         "--launch",
         action="store_true",
-        help="start the game first, so the session starts with the request open",
+        help="start the game first, so the session is running when the car is asked for",
     )
     drive_cmd.add_argument(
         "--wait",

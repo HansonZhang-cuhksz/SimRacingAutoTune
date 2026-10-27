@@ -3,8 +3,10 @@ from __future__ import annotations
 import contextlib
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
-from .csp import CarControls, Controls, CspError
+from ..telemetry.live import LiveLaps
+from .csp import CarControls, Controls, CspError, PublicState
 from .driver import Driver
 
 #: How often the controls are written, in seconds.
@@ -47,6 +49,13 @@ CAR_TAKEN_TIMEOUT_S = 90.0
 #: fraction of the lap jumps with it. A lap is only a lap when the car has
 #: been moving.
 MOVING_KMH = 5.0
+
+#: How long the program waits for the game to count a lap before it says the
+#: car is not driving, in seconds.
+FIRST_LAP_TIMEOUT_S = 120.0
+
+#: How often the program looks at the log the bridge is writing, in seconds.
+POLL_INTERVAL_S = 0.5
 
 
 class DriveError(RuntimeError):
@@ -185,3 +194,72 @@ def stop(controls: CarControls) -> None:
     with contextlib.suppress(CspError):
         # The game may have gone already, and there is nothing left to tell.
         controls.apply(Controls(gas=0.0, brake=1.0))
+
+
+def wait_for_the_session(index: int = 0, timeout_s: float = CONNECT_TIMEOUT_S) -> PublicState:
+    """Wait for the patch to publish the car's state, and give it back.
+
+    The patch publishes the state of every car of a running session, so the
+    car can be watched without asking for it. Asking for it is what makes
+    the patch swap the car's controller for one the program feeds, and that
+    is wanted when the program drives and not wanted when the game does.
+    """
+    from .csp import public_state
+
+    deadline = time.monotonic() + timeout_s
+    while True:
+        state = public_state(index)
+        if state is not None:
+            return state
+        if time.monotonic() > deadline:
+            raise DriveError(
+                "the game did not start a session: the session has to be the one the "
+                "game's own session file describes, and the game has to be running"
+            )
+        time.sleep(0.1)
+
+
+def drive_the_laps(
+    laps: int,
+    telemetry_folder: Path,
+    timeout_s: float = LAP_TIMEOUT_S,
+    poll_s: float = POLL_INTERVAL_S,
+) -> DriveReport:
+    """Wait for the game to count the laps, and give their times back.
+
+    The car's own autopilot drives, and the game's own counter says which
+    laps count. The bridge writes that counter into the log it writes while
+    the session runs, so the laps are read from the log as it grows.
+    """
+    report = DriveReport()
+    watcher = LiveLaps(telemetry_folder)
+    started = time.monotonic()
+    deadline = started + timeout_s * max(laps, 1)
+    counted = 0
+    last_progress = started
+
+    while True:
+        watcher.read()
+        if watcher.count >= laps:
+            break
+        now = time.monotonic()
+        if watcher.count > counted:
+            counted = watcher.count
+            last_progress = now
+        elif now - last_progress > FIRST_LAP_TIMEOUT_S:
+            raise DriveError(
+                f"the game counted {counted} lap(s) and then nothing for "
+                f"{FIRST_LAP_TIMEOUT_S:.0f} seconds; the car is not driving"
+            )
+        if now > deadline:
+            raise DriveError(
+                f"the game counted {counted} of {laps} laps in "
+                f"{timeout_s * max(laps, 1):.0f} seconds"
+            )
+        time.sleep(poll_s)
+
+    report.laps = watcher.times_ms[-laps:]
+    report.best_ms = min(report.laps) if report.laps else 0
+    report.connected = True
+    report.stopped = True
+    return report

@@ -453,6 +453,77 @@ def published(index: int = 0) -> bool:
         return False
 
 
+def public_state(index: int = 0) -> PublicState | None:
+    """The state the patch publishes for a car of the running session.
+
+    The patch writes this for every car of a session, so a car can be
+    watched without asking for it. Asking for the car is what makes the
+    patch swap the car's controller for one the program feeds, and that is
+    wanted when the program drives and not wanted when the game does.
+    """
+    try:
+        with Mapping(_mapping_name("CarPublic", index), PUBLIC_STATE_SIZE, False) as mapping:
+            return unpack_public(mapping.read())
+    except CspError:
+        return None
+
+
+class SessionControl:
+    """The session's own controls: the pause, the restart and the time scale.
+
+    These belong to the session and not to a car, so they are written without
+    asking for any car: the program can restart a session whose car the game
+    is driving itself.
+    """
+
+    def __init__(self) -> None:
+        self._sim: Mapping | None = None
+        self._sim_v1: Mapping | None = None
+
+    def apply(
+        self,
+        pause: bool = False,
+        restart: bool = False,
+        time_scale: float = 1.0,
+        disable_collisions: bool = False,
+    ) -> None:
+        """Control the session the car is in.
+
+        `restart` asks for the session to start again, which is how a lap
+        can be repeated without a human pressing anything.
+
+        Both versions of the file are written: the first one carries the
+        pause, the restart and the collision switch, and the second adds
+        the speed at which time passes.
+
+        The restart is a request and not a state, so the caller takes it
+        back once the patch has acted on it.
+        """
+        if self._sim is None:
+            self._sim = Mapping(_session_name("v0"), SIM_STATE_SIZE, True)
+            self._sim_v1 = Mapping(_session_name("v1"), SIM_STATE_V1_SIZE, True)
+        flags = (int(pause), int(restart), int(disable_collisions))
+        self._sim.write(struct.pack("<3Bb", *flags, 0))
+        self._sim_v1.write(struct.pack("<3Bbf", *flags, 0, time_scale))
+
+    def restart(self) -> None:
+        """Ask for the session to start again."""
+        self.apply(restart=True)
+
+    def close(self) -> None:
+        for mapping in (self._sim, self._sim_v1):
+            if mapping is not None:
+                mapping.close()
+        self._sim = None
+        self._sim_v1 = None
+
+    def __enter__(self) -> SessionControl:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+
 class CarControls:
     """The controls of one car, and the state of it.
 
@@ -470,8 +541,7 @@ class CarControls:
         self._controls = Mapping(_mapping_name("CarControls", index), CONTROLS_SIZE, True)
         self._state: Mapping | None = None
         self._public: Mapping | None = None
-        self._sim: Mapping | None = None
-        self._sim_v1: Mapping | None = None
+        self._session: SessionControl | None = None
 
     @property
     def connected(self) -> bool:
@@ -528,30 +598,31 @@ class CarControls:
                     time_scale: float = 1.0, disable_collisions: bool = False) -> None:
         """Control the session the car is in.
 
-        `restart` asks for the session to start again, which is how a lap
-        can be repeated without a human pressing anything.
-
-        Both versions of the file are written: the first one carries the
-        pause, the restart and the collision switch, and the second adds
-        the speed at which time passes.
+        The session control has no car number: it is one file for the whole
+        session, and it comes in two versions. The first carries the pause,
+        the restart and the collision switch, and the second adds the speed
+        at which time passes.
 
         The restart is a request and not a state, so the caller takes it
         back once the patch has acted on it.
         """
-        if self._sim is None:
-            self._sim = Mapping(_session_name("v0"), SIM_STATE_SIZE, True)
-            self._sim_v1 = Mapping(_session_name("v1"), SIM_STATE_V1_SIZE, True)
-        flags = (int(pause), int(restart), int(disable_collisions))
-        self._sim.write(struct.pack("<3Bb", *flags, 0))
-        self._sim_v1.write(struct.pack("<3Bbf", *flags, 0, time_scale))
+        if self._session is None:
+            self._session = SessionControl()
+        self._session.apply(
+            pause=pause,
+            restart=restart,
+            time_scale=time_scale,
+            disable_collisions=disable_collisions,
+        )
 
     def close(self) -> None:
-        for mapping in (self._state, self._sim, self._sim_v1, self._controls):
+        for mapping in (self._state, self._controls):
             if mapping is not None:
                 mapping.close()
+        if self._session is not None:
+            self._session.close()
         self._state = None
-        self._sim = None
-        self._sim_v1 = None
+        self._session = None
         self._controls = None
 
     def __enter__(self) -> CarControls:
