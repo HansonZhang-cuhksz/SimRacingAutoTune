@@ -259,7 +259,7 @@ class Driver:
         return Controls(
             gas=gas,
             brake=brake,
-            clutch=0.0,
+            clutch=1.0,
             steer=steer,
             handbrake=0.0,
             autoclutch_on_start=True,

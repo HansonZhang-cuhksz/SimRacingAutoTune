@@ -19,6 +19,9 @@ candidates:
     counter_effect: >
       The rear runs hotter and the rear end becomes less stable on the
       throttle.
+    signature:
+      - measure: braking_rear_slip
+        direction: falls
   - parameter: FRONT_BIAS
     change: higher
     amount: 1
@@ -29,6 +32,11 @@ candidates:
     counter_effect: >
       More braking goes to the front, so the front tyres are closer to
       locking and the car understeers on entry.
+    signature:
+      - measure: braking_front_share
+        direction: rises
+      - measure: braking_rear_slip
+        direction: falls
 falsifier: >
   If the rear still locks with the bias moved forward, the rear tyres are
   not the problem -- check the brake pedal travel and the brake bias

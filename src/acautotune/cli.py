@@ -1373,7 +1373,6 @@ def cmd_drive(args: argparse.Namespace) -> int:
             driver,
             laps=args.laps,
             connect_timeout_s=args.wait,
-            restart_session=True,
         )
     except DriveError as error:
         console.print(f"[red]{error}[/]")

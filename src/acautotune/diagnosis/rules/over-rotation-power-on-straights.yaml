@@ -19,6 +19,9 @@ candidates:
     counter_effect: >
       More preload makes the car resist rotation on the throttle and can
       bring back push on the straights.
+    signature:
+      - measure: power_rear_slip
+        direction: falls
   - parameter: ARB_REAR
     change: stiffer
     amount: 1
@@ -29,6 +32,11 @@ candidates:
     counter_effect: >
       The rear is harsher over the kerbs and the car feels less compliant in
       the slow corners.
+    signature:
+      - measure: rear_roll_share
+        direction: rises
+      - measure: power_rear_slip
+        direction: falls
   - parameter: DAMP_BUMP_LR
     change: stiffer
     amount: 1
@@ -39,6 +47,9 @@ candidates:
     counter_effect: >
       The car is harsh over the exit kerbs and less willing to absorb a
       bump.
+    signature:
+      - measure: power_rear_slip
+        direction: falls
 falsifier: >
   If the over-rotation survives the differential preload change, the
   differential is not the cause -- check the wheel speeds in the log for a

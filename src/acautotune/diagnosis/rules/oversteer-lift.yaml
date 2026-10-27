@@ -20,6 +20,11 @@ candidates:
     counter_effect: >
       The rear settles more slowly after a bump, and the car can feel vague
       for a corner.
+    signature:
+      - measure: exit_understeer_ratio
+        direction: falls
+      - measure: understeer_ratio
+        direction: falls
   - parameter: ARB_REAR
     change: softer
     amount: 1

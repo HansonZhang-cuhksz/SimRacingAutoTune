@@ -136,12 +136,20 @@ def test_the_temperature_spread_across_the_tyre_is_measured() -> None:
         for corner in ("FL", "FR", "RL", "RR")
         for part in range(3)
     ]
-    rows = [row + [70.0, 80.0, 90.0] * 4 for row in _lap(1, 0.0, 1.1, 0.58)]
+    rows: list[list[float | None]] = []
+    time = 0.0
+    for number in range(1, 7):
+        rows.extend(
+            [row + [70.0, 80.0, 90.0] * 4 for row in _lap(number, time, 1.1, 0.58)]
+        )
+        time += 2.0
     log = TelemetryLog(path=Path("synthetic.csv"), columns=columns, rows=rows, meta={})
 
     report = measure(log)
 
     assert report.tyre_temperature_spread == pytest.approx(20.0)
+    # The middle is ten degrees cooler than the hotter of the two edges.
+    assert report.tyre_temperature_middle_excess == pytest.approx(-10.0)
 
 
 def test_measures_the_balance_a_lap_was_driven_with() -> None:

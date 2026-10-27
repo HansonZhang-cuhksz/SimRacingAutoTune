@@ -47,6 +47,11 @@ candidates:
     counter_effect: >
       The car is harsher over the kerbs and less willing to absorb a bump
       mid-corner.
+    signature:
+      - measure: entry_understeer_ratio
+        direction: falls
+      - measure: understeer_ratio
+        direction: falls
 falsifier: >
   If the entry oversteer does not fall after the rear spring change, the
   rear is not rolling -- check whether the driver is lifting and trailing

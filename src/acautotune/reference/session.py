@@ -130,7 +130,7 @@ def drive(
             "session is not on that track"
         )
 
-    controls.apply(driver.control(state))
+    controls.apply(driver.control(state), controls.index)
     if restart_session:
         _take_the_car(controls)
 
@@ -146,7 +146,7 @@ def drive(
         state = controls.public_state()
         if state is None:
             raise DriveError("the patch stopped publishing the car's state")
-        controls.apply(driver.control(state))
+        controls.apply(driver.control(state), controls.index)
 
         if state.speed_kmh > MOVING_KMH:
             moved = True
@@ -174,7 +174,7 @@ def drive(
                 f"at {state.speed_kmh:.0f} km/h"
             )
 
-    controls.apply(driver.control(state))
+    controls.apply(driver.control(state), controls.index)
     report.best_ms = min(report.laps) if report.laps else 0
     report.stopped = True
     return report

@@ -20,6 +20,11 @@ candidates:
     counter_effect: >
       The rear takes the kerbs harder and the car can feel harsh over the
       exit kerbs.
+    signature:
+      - measure: exit_understeer_ratio
+        direction: falls
+      - measure: power_rear_slip
+        direction: falls
   - parameter: ARB_REAR
     change: stiffer
     amount: 1

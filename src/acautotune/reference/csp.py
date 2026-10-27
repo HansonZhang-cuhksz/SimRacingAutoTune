@@ -225,7 +225,7 @@ class Controls:
     turbo_dn: bool = False
     drs: bool = False
     kers: bool = False
-    autoshift_active: bool = False
+    autoshift_active: bool = True
 
     def pack(self) -> bytes:
         """The structure as the patch expects it.
@@ -514,7 +514,7 @@ class CarControls:
                 return None
         return unpack_public(self._public.read())
 
-    def apply(self, controls: Controls) -> None:
+    def apply(self, controls: Controls, car: int = 0) -> None:
         """Tell the car what to do.
 
         The controls go into the patch's shared memory file and into the
@@ -522,7 +522,7 @@ class CarControls:
         this machine, and the app applies them instead.
         """
         self._controls.write(controls.pack())
-        channel.write(controls)
+        channel.write(controls, car)
 
     def set_session(self, pause: bool = False, restart: bool = False,
                     time_scale: float = 1.0, disable_collisions: bool = False) -> None:

@@ -19,6 +19,11 @@ candidates:
     counter_effect: >
       The car sits higher, so it loses grip over the crest and the centre of
       gravity rises.
+    signature:
+      - measure: bottoming_events
+        direction: falls
+      - measure: understeer_ratio
+        direction: falls
   - parameter: SPRING_RATE_RR
     change: softer
     amount: 5
@@ -43,6 +48,11 @@ candidates:
     counter_effect: >
       The rear takes longer to settle after the bump, and the car can feel
       vague for a corner.
+    signature:
+      - measure: understeer_ratio
+        direction: falls
+      - measure: front_roll_share
+        direction: rises
 falsifier: >
   If the snap survives the ride-height change, the kerb is not bottoming the
   suspension out -- look at where the driver picks up the throttle and at the

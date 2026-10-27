@@ -20,6 +20,9 @@ candidates:
     counter_effect: >
       A lower pressure runs the sidewalls harder, so the sidewall
       temperatures rise and the tyre takes longer to warm up.
+    signature:
+      - measure: tyre_temperature_middle_excess
+        direction: falls
   - parameter: PRESSURE_LR
     change: less
     amount: 0.5
@@ -30,6 +33,9 @@ candidates:
     counter_effect: >
       A lower pressure runs the sidewalls harder and the rear takes longer to
       warm up out of the pits.
+    signature:
+      - measure: tyre_temperature_middle_excess
+        direction: falls
 falsifier: >
   If the middle is still the hot spot after the pressure change, the heat is
   coming from the camber rather than from the inflation -- go to alignment

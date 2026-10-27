@@ -19,6 +19,11 @@ candidates:
     counter_effect: >
       More braking goes to the rear, so the rear tyres are closer to locking
       and the car can become unstable under heavy braking.
+    signature:
+      - measure: braking_front_share
+        direction: falls
+      - measure: braking_front_slip
+        direction: falls
   - parameter: PRESSURE_LF
     change: less
     amount: 0.5
@@ -28,6 +33,11 @@ candidates:
     counter_effect: >
       The front runs hotter and wears faster, and the front can feel nervous
       on the first corner after a long straight.
+    signature:
+      - measure: entry_understeer_ratio
+        direction: falls
+      - measure: braking_front_slip
+        direction: falls
 falsifier: >
   If the understeer on entry survives a rearward brake bias, the bias is not
   what is pushing the car wide -- the front tyres are simply out of grip, so

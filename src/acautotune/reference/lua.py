@@ -17,6 +17,11 @@ APP_NAME = "ACAutoTune"
 #: Where the game's Lua apps live.
 APPS_FOLDER = Path("apps") / "lua"
 
+#: Where the patch puts an app that has stopped the game.
+#:
+#: The patch moves an app aside rather than let it stop the game again.
+OFF_FOLDER = Path("apps") / "lua-off"
+
 _VERSION = re.compile(r"""^\s*VERSION\s*=\s*([0-9.]+)\s*$""", re.MULTILINE)
 
 
@@ -27,6 +32,7 @@ class LuaState:
     expected: str | None
     installed: str | None
     path: Path | None
+    moved_aside: bool = False
 
     @property
     def current(self) -> bool:
@@ -36,6 +42,12 @@ class LuaState:
     @property
     def description(self) -> str:
         """One line saying what is installed and what it means."""
+        if self.moved_aside:
+            return (
+                f"the app that drives the car was moved aside by the patch, which is what "
+                f"the patch does with an app that has stopped the game; it belongs in "
+                f"{APPS_FOLDER / APP_NAME}"
+            )
         if self.path is None:
             return (
                 f"the app that drives the car is not installed in the game; it belongs "
@@ -63,8 +75,22 @@ def state(install_root: Path) -> LuaState:
     """The app in the game, against the app this project ships."""
     shipped = Path(__file__).resolve().parents[3] / "lua" / APP_NAME / "manifest.ini"
     installed = install_root / APPS_FOLDER / APP_NAME / "manifest.ini"
+    if installed.is_file():
+        return LuaState(
+            expected=_version_of(shipped),
+            installed=_version_of(installed),
+            path=installed,
+        )
+    aside = install_root / OFF_FOLDER / APP_NAME / "manifest.ini"
+    if aside.is_file():
+        return LuaState(
+            expected=_version_of(shipped),
+            installed=_version_of(aside),
+            path=aside,
+            moved_aside=True,
+        )
     return LuaState(
         expected=_version_of(shipped),
-        installed=_version_of(installed) if installed.is_file() else None,
-        path=installed if installed.is_file() else None,
+        installed=None,
+        path=None,
     )

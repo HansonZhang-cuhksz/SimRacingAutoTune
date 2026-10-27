@@ -134,6 +134,9 @@ class LapBalance:
     entry_samples: int = 0
     midcorner_samples: int = 0
     exit_samples: int = 0
+    rear_roll_share: float | None = None
+    tyre_temperature_spread: float | None = None
+    tyre_temperature_middle_excess: float | None = None
     corners: tuple[CornerBalance, ...] = ()
 
     @property
@@ -159,6 +162,10 @@ class BalanceReport:
     midcorner_understeer_ratio: float | None = None
     exit_understeer_ratio: float | None = None
     tyre_temperature_spread: float | None = None
+    braking_front_slip: float | None = None
+    braking_rear_slip: float | None = None
+    rear_roll_share: float | None = None
+    tyre_temperature_middle_excess: float | None = None
 
     def attribute(self, name: str) -> tuple[float, ...]:
         """The per-lap values of one measure, for the ones that have it."""
@@ -226,6 +233,16 @@ def _is_clean(
     return not (speed and speed[row] < MIN_SPEED_KMH)
 
 
+def _temperature_parts(
+    log: TelemetryLog,
+) -> list[tuple[list[float | None], list[float | None], list[float | None]]]:
+    """The inner edge, the middle and the outer edge of each tyre."""
+    parts = []
+    for inner, middle, outer in corner_part_columns(log, "tyre_temp"):
+        parts.append((log.column(inner), log.column(middle), log.column(outer)))
+    return parts
+
+
 def measure_lap(
     log: TelemetryLog,
     lap: Lap,
@@ -267,11 +284,30 @@ def measure_lap(
     # looked at one by one.
     per_corner: dict[str, dict[str, float]] = {}
 
+    # The three parts of each tyre: the inner edge, the middle and the outer
+    # edge. The difference between the outer and the inner says where the
+    # heat sits on the tread.
+    temperatures = _temperature_parts(log)
+    spread_total = 0.0
+    spread_samples = 0
+    middle_total = 0.0
+    middle_samples = 0
+
     for row in range(lap.start_row, min(lap.end_row + 1, len(speed))):
         if not _is_clean(loads, vertical, speed, row):
             continue
         clean += 1
         g = abs(lateral[row]) if lateral else 0.0
+
+        for inner, middle, outer in temperatures:
+            if row >= len(inner) or row >= len(middle) or row >= len(outer):
+                continue
+            if inner[row] is None or middle[row] is None or outer[row] is None:
+                continue
+            spread_total += outer[row] - inner[row]
+            spread_samples += 1
+            middle_total += middle[row] - max(inner[row], outer[row])
+            middle_samples += 1
 
         if g > CORNER_G and slip and len(slip) == 4:
             corners_found += 1
@@ -426,6 +462,9 @@ def measure_lap(
         entry_samples=phase_samples["entry"],
         midcorner_samples=phase_samples["mid_corner"],
         exit_samples=phase_samples["exit"],
+        rear_roll_share=1.0 - roll_share if roll_share is not None else None,
+        tyre_temperature_spread=spread_total / spread_samples if spread_samples else None,
+        tyre_temperature_middle_excess=middle_total / middle_samples if middle_samples else None,
         corners=tuple(corner_rows),
     )
 
@@ -438,35 +477,6 @@ def _ratio(front: float, rear: float, samples: float) -> float | None:
     if rear_mean <= 1e-9:
         return None
     return (front / samples) / rear_mean
-
-
-def _temperature_spread(log: TelemetryLog) -> float | None:
-    """How much hotter the outer edge of the tyre is than the inner edge.
-
-    A tyre that is working has a temperature that rises towards the outside
-    of the contact patch, because that is where the car leans on it. A tyre
-    that is too cold, or one that is standing on one edge, shows a spread
-    that is too small or too large.
-
-    The measure is in degrees, because the game's tyre temperatures are in
-    degrees.
-    """
-    groups = corner_part_columns(log, "tyre_temp")
-    if not groups:
-        return None
-    spreads = []
-    for inner, _middle, outer in groups:
-        pairs = [
-            (inside, outside)
-            for inside, outside in zip(_column(log, inner), _column(log, outer), strict=True)
-            if inside is not None and outside is not None
-        ]
-        if not pairs:
-            continue
-        spreads.append(sum(outside - inside for inside, outside in pairs) / len(pairs))
-    if not spreads:
-        return None
-    return sum(spreads) / len(spreads)
 
 
 def measure(
@@ -532,5 +542,25 @@ def measure(
         entry_understeer_ratio=median_of("entry_understeer_ratio"),
         midcorner_understeer_ratio=median_of("midcorner_understeer_ratio"),
         exit_understeer_ratio=median_of("exit_understeer_ratio"),
-        tyre_temperature_spread=_temperature_spread(log),
+        tyre_temperature_spread=median_of("tyre_temperature_spread"),
+        braking_front_slip=mean_of("braking_front_slip"),
+        braking_rear_slip=mean_of("braking_rear_slip"),
+        rear_roll_share=mean_of("rear_roll_share"),
+        tyre_temperature_middle_excess=median_of("tyre_temperature_middle_excess"),
     )
+
+
+def _rear_roll_share(laps: tuple[LapBalance, ...]) -> float | None:
+    """The rear axle's share of the body's roll moment.
+
+    The roll moment goes to the two axles, so the rear's share is what is
+    left of the front's.
+    """
+    shares = [
+        1.0 - lap.front_roll_share
+        for lap in laps
+        if lap.front_roll_share is not None
+    ]
+    if not shares:
+        return None
+    return sum(shares) / len(shares)

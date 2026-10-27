@@ -20,6 +20,9 @@ candidates:
     counter_effect: >
       The rear takes longer to settle and the car can feel vague after a
       hard stop.
+    signature:
+      - measure: braking_rear_slip
+        direction: falls
   - parameter: ARB_REAR
     change: softer
     amount: 1
@@ -29,6 +32,9 @@ candidates:
     counter_effect: >
       The rear becomes more nervous on turn-in and the car may step out
       earlier than intended.
+    signature:
+      - measure: braking_rear_slip
+        direction: falls
   - parameter: FRONT_BIAS
     change: lower
     amount: 1
@@ -39,6 +45,11 @@ candidates:
     counter_effect: >
       The rear is braked less, so the braking distance grows and the car
       understeers a little more on entry.
+    signature:
+      - measure: braking_front_share
+        direction: falls
+      - measure: braking_rear_slip
+        direction: falls
 falsifier: >
   If the rear keeps dancing after the rear damper is softened, the
   instability is not the rear axle -- check the brake bias and the tyres for

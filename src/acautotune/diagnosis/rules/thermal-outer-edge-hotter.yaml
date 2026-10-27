@@ -20,6 +20,9 @@ candidates:
     counter_effect: >
       More camber moves the heat inboard, so the inner edge runs hotter, and
       the car may start to understeer as the front works harder.
+    signature:
+      - measure: tyre_temperature_spread
+        direction: falls
   - parameter: CAMBER_LR
     change: more
     amount: 0.5
@@ -29,6 +32,9 @@ candidates:
     counter_effect: >
       More camber moves the heat inboard and gives the rear more mechanical
       grip, which can make the car more prone to oversteer.
+    signature:
+      - measure: tyre_temperature_spread
+        direction: falls
 falsifier: >
   If the outer edge is still the hot spot after the camber change, the camber
   is not the cause -- check the pressure and the toe, because a toe setting

@@ -20,6 +20,9 @@ candidates:
     counter_effect: >
       The front runs hotter and wears faster, and the car can feel nervous
       on the first corner after a long straight.
+    signature:
+      - measure: braking_front_slip
+        direction: falls
   - parameter: FRONT_BIAS
     change: lower
     amount: 1
@@ -30,6 +33,11 @@ candidates:
     counter_effect: >
       More braking goes to the rear, so the rear tyres are closer to locking
       and the car can become unstable under heavy braking.
+    signature:
+      - measure: braking_front_share
+        direction: falls
+      - measure: braking_front_slip
+        direction: falls
 falsifier: >
   If the front still locks with the bias moved rearward, the rear axle is
   the constraint -- raise the bias again and check the brake discs and pads

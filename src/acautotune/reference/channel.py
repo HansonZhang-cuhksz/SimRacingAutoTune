@@ -19,13 +19,14 @@ CHANNEL_FILE = Path(__file__).resolve().parents[3] / "var" / "telemetry" / "cont
 #: The order the controls are written in.
 #:
 #: The in-game app reads them in the same order, so the two sides cannot
-#: disagree about what is in the file.
-ORDER = ("gas", "brake", "clutch", "steer", "handbrake")
+#: disagree about what is in the file. The last number is the car the
+#: program wants driven.
+ORDER = ("gas", "brake", "clutch", "steer", "handbrake", "car")
 
 
-def write(controls: object) -> None:
+def write(controls: object, car: int = 0) -> None:
     """Write the controls the program wants the car to have."""
-    values = [getattr(controls, name) for name in ORDER]
+    values = [getattr(controls, name) for name in ORDER[:-1]] + [float(car)]
     CHANNEL_FILE.parent.mkdir(parents=True, exist_ok=True)
     CHANNEL_FILE.write_text(
         " ".join(f"{value:.6f}" for value in values) + "\n",

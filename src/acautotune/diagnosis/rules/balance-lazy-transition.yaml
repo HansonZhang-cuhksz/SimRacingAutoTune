@@ -20,6 +20,9 @@ candidates:
     counter_effect: >
       The front is harsher over the bumps and the car can skate more over
       the kerbs.
+    signature:
+      - measure: entry_understeer_ratio
+        direction: falls
   - parameter: ARB_FRONT
     change: stiffer
     amount: 1
@@ -29,6 +32,11 @@ candidates:
     counter_effect: >
       The front rolls less but works the tyres harder, so the car understeers
       more in the slow corners and the kerbs are taken harder.
+    signature:
+      - measure: front_roll_share
+        direction: falls
+      - measure: entry_understeer_ratio
+        direction: falls
   - parameter: ARB_REAR
     change: stiffer
     amount: 1
@@ -38,6 +46,11 @@ candidates:
     counter_effect: >
       The rear is less compliant over the kerbs and the car becomes more
       prone to oversteer at the fast corners.
+    signature:
+      - measure: rear_roll_share
+        direction: rises
+      - measure: entry_understeer_ratio
+        direction: falls
 falsifier: >
   If the car is still lazy after the front damper change, the front roll is
   not the cause -- check the pressures and the ride height, because a tyre

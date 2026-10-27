@@ -20,6 +20,9 @@ candidates:
     counter_effect: >
       Less negative camber costs lateral grip at the front at high speed, so
       the car may push a little more at the fast corners.
+    signature:
+      - measure: tyre_temperature_spread
+        direction: rises
   - parameter: CAMBER_LR
     change: less
     amount: 0.5
@@ -29,6 +32,9 @@ candidates:
     counter_effect: >
       Less negative camber costs lateral grip at the rear, so the car may
       become more prone to oversteer at the fast corners.
+    signature:
+      - measure: tyre_temperature_spread
+        direction: rises
 falsifier: >
   If the inner edge is still the hot spot after the camber change, the camber
   is not the cause -- check the pressure and the toe, because a toe setting

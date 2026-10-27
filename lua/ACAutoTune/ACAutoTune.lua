@@ -35,7 +35,7 @@ local function readNumber(key, fallback)
   return number
 end
 
-local function applyGear(car, controls)
+local function applyGear(car, controls, index)
   -- Shift up when the car is going faster than the gear can hold, and down
   -- when the gear below can hold it.
   local gear = car.gear
@@ -46,10 +46,10 @@ local function applyGear(car, controls)
   -- put in gear first.
   if gear < 1 then
     controls.requestedGearIndex = 1
-    physics.engageGear(0, 1)
+    physics.engageGear(index, 1)
     return
   end
-  local top = ac.getCarMaxSpeedWithGear(0, gear)
+  local top = ac.getCarMaxSpeedWithGear(index, gear)
   if top == nil or top <= 0 then
     return
   end
@@ -59,7 +59,7 @@ local function applyGear(car, controls)
     return
   end
   if gear > 1 then
-    local below = ac.getCarMaxSpeedWithGear(0, gear - 1)
+    local below = ac.getCarMaxSpeedWithGear(index, gear - 1)
     if below ~= nil and below > 0 and speed < below * SHIFT_AT then
       controls.requestedGearIndex = gear - 1
     end
@@ -72,8 +72,10 @@ local function apply()
   local clutch = readNumber(PREFIX .. ".clutch", 0.0)
   local steer = readNumber(PREFIX .. ".steer", 0.0)
   local handbrake = readNumber(PREFIX .. ".handbrake", 0.0)
+  -- The car the program wants driven.
+  local index = readNumber(PREFIX .. ".car", 0.0)
 
-  local controls = ac.overrideCarControls(0)
+  local controls = ac.overrideCarControls(index)
   if controls == nil then
     return
   end
@@ -81,7 +83,7 @@ local function apply()
   -- The car has to be under the game's own control before the patch reads
   -- the controls a program asks for, so the autopilot is switched on for it
   -- once. The car state says whether that has happened.
-  local car = ac.getCar(0)
+  local car = ac.getCar(index)
   if car ~= nil and car.isAIControlled ~= true then
     physics.setCarAutopilot(true)
   end
@@ -101,7 +103,7 @@ local function apply()
   physics.overrideUserSteering(steer, 1.0)
 
   if car ~= nil then
-    applyGear(car, controls)
+    applyGear(car, controls, index)
   end
 
   -- What the app has been asked for and what the game made of it, once a
@@ -126,10 +128,11 @@ local function apply()
         state.gas, state.brake, state.steer, state.clutch)
     end
     ac.log(string.format(
-      "ACAutoTune: gas %.3f brake %.3f clutch %.3f steer %.3f handbrake %.3f active %s speed %.1f rpm %.0f gear %s ai %s game %s",
+      "ACAutoTune: gas %.3f brake %.3f clutch %.3f steer %.3f handbrake %.3f active %s speed %.1f rpm %.0f gear %s ai %s pit %s game %s",
       gas, brake, clutch, steer, handbrake, active, speed,
       car and car.rpm or 0.0, car and tostring(car.gear) or "-",
-      car and tostring(car.isAIControlled) or "-", inputs))
+      car and tostring(car.isAIControlled) or "-",
+      car and tostring(car.isInPit) or "-", inputs))
   end
 end
 

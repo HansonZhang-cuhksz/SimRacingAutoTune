@@ -1172,6 +1172,46 @@ why.
   so the lap times of a driven session may have to come from the program's
   own count rather than from the game's counter.
 
+## 2026-10-27 -- every rule candidate carries a signature
+
+### The rule book can now be checked
+
+Twenty-nine of the fifty candidates in the rule book carried no signature: the
+rule said what should happen, and nothing said what to look at to find out
+whether it did. The measures they needed now exist, so every candidate
+carries one.
+
+The new measures:
+
+- the spread across the tyre's tread, the outer edge against the inner one,
+  and how much hotter the middle of the tread is than the hotter of the two
+  edges. The bridge already logs the three temperatures of each tyre.
+- the front's and the rear's share of the braking, and the front's and the
+  rear's slip under the brakes, so the brake bias and the lockups can be
+  checked.
+- the rear axle's share of the body's roll moment, which is what the front
+  does not have.
+
+The thermal rules are signed against the temperature profile of the tread:
+a higher pressure brings the centre of the tread back onto the road, so the
+middle gets hotter than the edges, and a camber change moves the heat from
+one edge to the other.
+
+### The guard
+
+A test walks the rule book and says what it finds: every candidate carries a
+signature, every signature names a measure the lap carries, and every
+signature says which way the measure should move. A measure that does not
+exist, or a direction that is not one of the two, fails the test rather than
+quietly making the check unclear.
+
+### The app that drives the car
+
+The patch moved the app aside. It does that with an app that has stopped the
+game, and one of the app's calls is the likely cause. The tool now says so
+plainly instead of reporting that the app is missing, and the app is not put
+back until the call that stops the game has been found.
+
 ## 2026-10-27 -- the gear and the autopilot
 
 The app switches the game's autopilot on for the car, which puts it in first
