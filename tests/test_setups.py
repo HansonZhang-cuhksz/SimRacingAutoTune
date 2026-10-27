@@ -104,9 +104,11 @@ def test_a_parameter_the_car_does_not_declare_cannot_be_changed(z4, saved) -> No
     """The compound selector is stored in the setup but not declared in setup.ini.
 
     Its range lives in the tyres file, not the setup file, so the tool knows
-    the value exists and refuses to change it rather than guessing.
+    the value exists and refuses to change it rather than guessing. Which
+    compound the file holds is the game's business: the game rewrites the
+    file when the driver picks another one.
     """
-    assert saved.get("TYRES") == 0
+    assert saved.get("TYRES") is not None
     with pytest.raises(SetupError, match="does not declare"):
         set_physical(z4, saved, "TYRES", 1)
 

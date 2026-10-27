@@ -29,6 +29,7 @@ from .features import (
     SessionAnalysis,
     analyse,
     corner_columns,
+    corner_part_columns,
 )
 from .ingest import TelemetryLog
 
@@ -157,6 +158,7 @@ class BalanceReport:
     entry_understeer_ratio: float | None = None
     midcorner_understeer_ratio: float | None = None
     exit_understeer_ratio: float | None = None
+    tyre_temperature_spread: float | None = None
 
     def attribute(self, name: str) -> tuple[float, ...]:
         """The per-lap values of one measure, for the ones that have it."""
@@ -438,6 +440,35 @@ def _ratio(front: float, rear: float, samples: float) -> float | None:
     return (front / samples) / rear_mean
 
 
+def _temperature_spread(log: TelemetryLog) -> float | None:
+    """How much hotter the outer edge of the tyre is than the inner edge.
+
+    A tyre that is working has a temperature that rises towards the outside
+    of the contact patch, because that is where the car leans on it. A tyre
+    that is too cold, or one that is standing on one edge, shows a spread
+    that is too small or too large.
+
+    The measure is in degrees, because the game's tyre temperatures are in
+    degrees.
+    """
+    groups = corner_part_columns(log, "tyre_temp")
+    if not groups:
+        return None
+    spreads = []
+    for inner, _middle, outer in groups:
+        pairs = [
+            (inside, outside)
+            for inside, outside in zip(_column(log, inner), _column(log, outer), strict=True)
+            if inside is not None and outside is not None
+        ]
+        if not pairs:
+            continue
+        spreads.append(sum(outside - inside for inside, outside in pairs) / len(pairs))
+    if not spreads:
+        return None
+    return sum(spreads) / len(spreads)
+
+
 def measure(
     log: TelemetryLog,
     session: SessionAnalysis | None = None,
@@ -501,4 +532,5 @@ def measure(
         entry_understeer_ratio=median_of("entry_understeer_ratio"),
         midcorner_understeer_ratio=median_of("midcorner_understeer_ratio"),
         exit_understeer_ratio=median_of("exit_understeer_ratio"),
+        tyre_temperature_spread=_temperature_spread(log),
     )

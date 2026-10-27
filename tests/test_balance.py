@@ -124,6 +124,26 @@ def _session(
     return _log(rows)
 
 
+def test_the_temperature_spread_across_the_tyre_is_measured() -> None:
+    """The outer edge of a working tyre is hotter than the inner edge.
+
+    The game reports the temperature of the inner, the middle and the outer
+    edge of each tyre, and the difference between the outer edge and the
+    inner one says how the tyre is working.
+    """
+    columns = COLUMNS + [
+        f"tyre_temp_{corner}_{part}"
+        for corner in ("FL", "FR", "RL", "RR")
+        for part in range(3)
+    ]
+    rows = [row + [70.0, 80.0, 90.0] * 4 for row in _lap(1, 0.0, 1.1, 0.58)]
+    log = TelemetryLog(path=Path("synthetic.csv"), columns=columns, rows=rows, meta={})
+
+    report = measure(log)
+
+    assert report.tyre_temperature_spread == pytest.approx(20.0)
+
+
 def test_measures_the_balance_a_lap_was_driven_with() -> None:
     report = measure(_session(laps=6, slip_ratio=1.25, roll_share=0.58))
 

@@ -263,6 +263,22 @@ def corner_columns(log: TelemetryLog, base: str) -> list[str]:
     return []
 
 
+def corner_part_columns(log: TelemetryLog, base: str) -> list[list[str]]:
+    """The columns of each corner for a channel that has a part per corner.
+
+    A log written by the current bridge names the corner and then the part:
+    `tyre_temp_FL_0` is the inner edge of the front left, `_1` the middle
+    and `_2` the outer edge. The four groups come back in the game's own
+    corner order.
+    """
+    groups = []
+    for corner in ("FL", "FR", "RL", "RR"):
+        columns = [f"{base}_{corner}_{part}" for part in range(3)]
+        if all(log.has(column) for column in columns):
+            groups.append(columns)
+    return groups
+
+
 def _corner_groups(log: TelemetryLog) -> list[tuple[str, list[str]]]:
     """The groups of four columns that should be one per corner."""
     groups: list[tuple[str, list[str]]] = []
