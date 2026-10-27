@@ -41,6 +41,13 @@ LAP_FRACTION = 0.95
 #: program's hands, so it says when the car is being driven.
 CAR_TAKEN_TIMEOUT_S = 90.0
 
+#: The speed above which the car counts as moving, in km/h.
+#:
+#: A session that starts again puts the car back at the line, and the
+#: fraction of the lap jumps with it. A lap is only a lap when the car has
+#: been moving.
+MOVING_KMH = 5.0
+
 
 class DriveError(RuntimeError):
     """Raised when the car cannot be driven."""
@@ -88,7 +95,7 @@ def drive(
     laps: int = 3,
     connect_timeout_s: float = CONNECT_TIMEOUT_S,
     lap_timeout_s: float = LAP_TIMEOUT_S,
-    restart_session: bool = True,
+    restart_session: bool = False,
 ) -> DriveReport:
     """Take the car and drive it round the track, lap after lap.
 
@@ -131,7 +138,9 @@ def drive(
     done = 0
     previous = state.spline_position
     travelled = 0.0
+    moved = False
     lap_started = time.monotonic()
+    last_lap_at: float | None = None
 
     while done < laps:
         time.sleep(WRITE_INTERVAL_S)
@@ -140,6 +149,9 @@ def drive(
             raise DriveError("the patch stopped publishing the car's state")
         controls.apply(driver.control(state))
 
+        if state.speed_kmh > MOVING_KMH:
+            moved = True
+
         current = state.spline_position
         if current >= previous:
             travelled += current - previous
@@ -147,10 +159,14 @@ def drive(
             # The car crossed the line, which is where the fraction of the
             # lap wraps round from one to none.
             travelled += current + 1.0 - previous
-        if travelled >= LAP_FRACTION:
+        if travelled >= LAP_FRACTION and moved:
             done += 1
-            report.laps.append(state.lap_time_ms)
+            now = time.monotonic()
+            if last_lap_at is not None:
+                report.laps.append(int((now - last_lap_at) * 1000.0))
+            last_lap_at = now
             travelled = 0.0
+            moved = False
         previous = current
 
         if time.monotonic() - lap_started > lap_timeout_s:

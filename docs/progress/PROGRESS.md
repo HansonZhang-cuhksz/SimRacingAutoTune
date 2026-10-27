@@ -1061,16 +1061,17 @@ different change from the command that prints the prescription. The
 corners now reach every path, and the ordering and the atlas's refusals
 live in one place, so the two cannot disagree.
 
-## 2026-10-27 -- the car drives itself, and the patch's interface is read
+## 2026-10-27 -- the patch's interface is read, and the car is not driven
 
-### The first live drive
+### What the live session found
 
-The reference driver was run against the game for the first time. The car
-drove: the Cadillac CT5V Blackwing at Miami F1, two laps, with the program
-writing the controls and nothing else.
+The reference driver was run against the game for the first time. The patch
+saw the request and published the car's state; the car did not move, and its
+inputs stayed the game's own. A request for full throttle left the car
+standing still with the game's brake on for five minutes.
 
-Getting there meant reading the patch's interface out of the game rather
-than assuming it:
+Reading the patch's interface out of the game rather than assuming it was
+most of the work:
 
 - The request for the car has to exist before the session starts. The patch
   looks for it while the session's cars are set up, so a request that
@@ -1084,26 +1085,22 @@ than assuming it:
   handing the wheels' numbers to a second unpacker, so every drive stopped
   at the first wheel, and the session control was written to a name the
   patch never reads.
-- The patch takes a car over only after the session has been restarted with
-  the request open, and it keeps the car only when the car is marked for the
-  extended physics. The BMW Z4 GT3 says `VERSION=1` in its own `car.ini`,
-  and the patch ignored the controls completely: a request for full throttle
-  left the car standing still with the game's own brake on. The Cadillac
-  says `VERSION=extended-2`, and the car drove. On this machine exactly one
-  car carries the mark.
-
-The track has to carry the mark as well, and the mark is in the game's own
-files: the `extended-` prefix on the `WAV_PITCH` of the first surface, and
-`[_EXTRA_PERMISSIONS] ALLOW_CUSTOM_AI_MANIPULATION=1`. Magione and the Miami
-layout now carry both. The tool does not write them.
+- Every condition the patch's own documentation lists was met: the custom AI
+  is enabled in the patch's configuration, the track allows the manipulation
+  and carries the `extended-` mark on the `WAV_PITCH` of its first surface,
+  and the car carries the `extended-` mark in its own `car.ini`. On this
+  machine exactly one car carries the car's mark: the Cadillac CT5V
+  Blackwing. It did not move either. The mark is therefore not what was
+  missing, and what is missing is not yet known.
 
 ### What the program does by itself now
 
 `acautotune drive --car ... --track ... --laps ... --launch` opens the
 request, starts the game, waits for the session, checks that the car is on
-the racing line it was asked to follow, and drives. The lap is counted from
-how much of the lap the car has covered, so the part of a lap a session
-starts with is not counted as a lap.
+the racing line it was asked to follow, and reads the car's state. A lap is
+counted only when the car has been moving: a session that starts again puts
+the car back at the line, and the jump of the fraction of the lap is not a
+lap. The lap time is the program's own clock between two counted laps.
 
 ### The bridge carries the patch's own channels
 
@@ -1121,8 +1118,9 @@ thermal rules will be signed against.
 
 ### What is still open
 
-- The lap times the patch publishes are not where its own description says
-  they are, so the tool reads the lap times from the game's own channels.
+- The car is not driven. The route the patch's own scripting interface
+  offers is the next one: it can override the steering and the pedals of the
+  user's car directly.
 - The session the program drives is the one the game's session file
   describes. Changing the car or the track is the owner's action, in the
   same way as loading a setup.
