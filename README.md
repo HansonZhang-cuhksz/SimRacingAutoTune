@@ -59,6 +59,8 @@ acautotune telemetry                  # the logs the in-game bridge wrote
 acautotune laps                       # the laps of the last session, from the telemetry the game wrote itself
 acautotune analyse --file <log>       # the per-lap features of a log
 acautotune diagnose --file <log> --car bmw_z4_gt3      # the diagnosis, and the one change the order asks for
+acautotune predict --car bmw_z4_gt3 --at magione --file <log> --set WING_2=6
+                                       # what the time layer says a change is worth, before it is driven
 acautotune atlas --car bmw_z4_gt3 --at magione          # what this car has been told here, and what one step of a change does
 acautotune verify --file <log> --car bmw_z4_gt3        # check a prescription against the session that followed it
 acautotune drive --car bmw_z4_gt3 --track magione      # the car driven by the game's own autopilot
@@ -72,6 +74,15 @@ The `nudge` command is a dry run unless `--save` is given, and it writes a
 `diagnose` prints the damper histogram as well: the bands are the boundaries the
 car declares in its own suspension file, and the samples are sorted by the rate the
 travel moves at, with the counts of the samples the log cannot show.
+
+`predict` is the time layer. It works from a lap the car actually drove, adds the
+car's own aerodynamic tables, and says what a setup change is worth in lap time
+before the stint that would test it. It prices the wings and the ride height, which
+are the adjustments the car's aero describes, and it says so rather than inventing a
+number for a spring, a damper or a pressure. On the Z4 GT3 at Magione it reproduces
+the measured lap to eight milliseconds; a change written in a unit the car does not
+declare is refused, and the ride height's unit is derived from the car's own files
+(`docs/decisions/ADR-0023-*.md`).
 
 `drive`, `tune` and `chat` need the game running and the telemetry bridge installed,
 and `drive` and `tune` refuse to start a stint when the installed bridge is not the
@@ -91,6 +102,7 @@ src/acautotune/     the package
   telemetry/         ingest -> response features
   diagnosis/         the causal knowledge base
   assistant/         the conversation layer
+  optimization/      the time layer: the reference lap, the car, the speed profile, what a change is worth
   reference/         the game as it is found: settings, the session control, the Lua app, the shared-memory channel
 bridge/              code that runs inside the game (Python 3.3 compatible)
 tools/teardown/      competitive reference tooling
