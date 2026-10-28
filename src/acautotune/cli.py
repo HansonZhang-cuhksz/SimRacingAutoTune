@@ -1389,6 +1389,11 @@ def _apply_the_change(paths: AcPaths, args: argparse.Namespace, spec, plan_resul
 
     The file is new and its name says what it is, so the driver can load it
     in the game and see what the program decided.
+
+    When the game is running, the change is also asked for in the running
+    session, so that it reaches the car without the driver loading the file
+    by hand. The answer the app gives is printed, because a change that did
+    not take is not a change.
     """
     from .ac.setups import write_setup
 
@@ -1408,7 +1413,31 @@ def _apply_the_change(paths: AcPaths, args: argparse.Namespace, spec, plan_resul
     )
     target = _setup_folder(paths, args.car) / name
     write_setup(target, updated)
+    _ask_the_game_to_make_the_change(change)
     return target
+
+
+def _ask_the_game_to_make_the_change(change) -> None:
+    """Ask the app in the game to make the change in the running session.
+
+    The app asks the game for it, through the game's own setup API, and the
+    game answers. Nothing is said when the game is not running: there is
+    then no session for the change to be made in.
+    """
+    from .reference.csp import published
+    from .reference.session import ask_for_the_setup_change
+
+    if not published():
+        return
+    answer = ask_for_the_setup_change(
+        change.parameter, change.after_stored, int(time.time())
+    )
+    if answer is None:
+        console.print(
+            "[yellow]the app in the game did not answer the change of the setup[/]"
+        )
+        return
+    console.print(f"  the app says: {answer.get('result', '?')}")
 
 
 def cmd_chat(args: argparse.Namespace) -> int:

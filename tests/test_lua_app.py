@@ -212,6 +212,25 @@ def test_a_change_is_not_made_twice() -> None:
     assert len(game.spinners) == 1
 
 
+def test_a_request_with_a_new_number_is_made_even_when_it_is_lower() -> None:
+    """The program numbers its requests as it likes, so a new number is a new
+    request however it compares with the last one."""
+    game = Game()
+    script = _app(game)
+    game.storage["acautotune.setup.key"] = "ARB_FRONT"
+    game.storage["acautotune.setup.value"] = 4.0
+    game.storage["acautotune.setup.request"] = 1.0
+
+    script.simUpdate(0.02)
+    game.spinners.clear()
+    game.storage["acautotune.setup.value"] = 2.0
+    game.storage["acautotune.setup.request"] = 2.0
+    game.clock += 2.0
+    script.simUpdate(0.02)
+
+    assert game.spinners["ARB_FRONT"] == 2.0
+
+
 def test_a_change_that_did_not_take_is_reported() -> None:
     """The value the car has afterwards is the one that counts."""
     game = Game()

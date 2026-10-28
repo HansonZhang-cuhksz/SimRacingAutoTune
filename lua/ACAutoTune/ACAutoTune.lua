@@ -105,10 +105,11 @@ end
 
 local function applySetup()
   -- The change the program asks for is a request with a number in it, and
-  -- a change is made only when the number is one that has not been made
-  -- before.
+  -- a change is made only when the number is one the app has not acted on.
+  -- The number only has to be different: the program numbers its requests
+  -- as it likes, and a request that is new is a request to act on.
   local request = readNumber(PREFIX .. ".setup.request", 0.0)
-  if request <= appliedRequest then
+  if request == appliedRequest then
     return
   end
   appliedRequest = request

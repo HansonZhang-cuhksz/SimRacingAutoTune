@@ -1615,5 +1615,18 @@ the file the game keeps. The game may well write that file over the
 program's copy when the session restarts, so the two routes cover each
 other, and the check is what says which of them the round was measured on.
 
+### The conversation can tune the car, not only explain it
+
+Typing `apply` in the conversation now asks the app in the game to make the
+change in the running session, through the game's own setup API, and prints
+what the app answered. The change still reaches the car in the game's hands
+rather than by a file the driver has to load, and a change that did not take
+is said so.
+
+The app acts on a request whose number is one it has not acted on, whatever
+that number compares with, because the program numbers its requests as it
+likes: the loop numbers them by the round and the conversation by the
+moment. The app in the game is version 2.3.
+
 
 
