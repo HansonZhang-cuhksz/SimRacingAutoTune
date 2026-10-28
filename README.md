@@ -40,7 +40,10 @@ Assetto Corsa and Content Manager are discovered automatically. The defaults mat
 - Content Manager — `C:\Users\zshha\OneDrive\Desktop\Content Manager.exe`
 - User data — `%USERPROFILE%\Documents\Assetto Corsa`
 
-All three can be overridden. See `acautotune/paths.py` and `acautotune/config.py`.
+All three can be overridden by the `--install`, `--documents` and `--content-manager`
+flags, or by the environment variables `ACAUTOTUNE_AC_INSTALL`,
+`ACAUTOTUNE_AC_DOCUMENTS` and `ACAUTOTUNE_CONTENT_MANAGER`. The discovery is in
+[`src/acautotune/paths.py`](src/acautotune/paths.py).
 
 ## What it does so far
 
@@ -52,10 +55,26 @@ acautotune setups --car bmw_z4_gt3 --track generic
 acautotune bests                      # the personal bests the game has recorded
 acautotune sessions --driver Hanson   # one driver's laps, best, and pace variation
 acautotune nudge --car bmw_z4_gt3 --track generic --key ARB_FRONT --clicks 1
+acautotune telemetry                  # the logs the in-game bridge wrote
+acautotune laps                       # the laps of the last session, from the telemetry the game wrote itself
+acautotune analyse --file <log>       # the per-lap features of a log
+acautotune diagnose --file <log> --car bmw_z4_gt3      # the diagnosis, and the one change the order asks for
+acautotune verify --file <log> --car bmw_z4_gt3        # check a prescription against the session that followed it
+acautotune drive --car bmw_z4_gt3 --track magione      # the car driven by the game's own autopilot
+acautotune tune --car bmw_z4_gt3 --track magione       # drive, measure, change one thing, drive again
+acautotune chat --file <log> --car bmw_z4_gt3          # talk about the car with the assistant
 ```
 
 The `nudge` command is a dry run unless `--save` is given, and it writes a
 *new* setup file rather than touching the one the game is using.
+
+`diagnose` prints the damper histogram as well: the bands are the boundaries the
+car declares in its own suspension file, and the samples are sorted by the rate the
+travel moves at, with the counts of the samples the log cannot show.
+
+`drive`, `tune` and `chat` need the game running and the telemetry bridge installed,
+and `drive` and `tune` refuse to start a stint when the installed bridge is not the
+build the tool was written against.
 
 
 
@@ -68,7 +87,7 @@ src/acautotune/     the package
   telemetry/         ingest -> response features
   diagnosis/         the causal knowledge base
   assistant/         the conversation layer
-  optimization/      surrogate and optimizer
+  reference/         the game as it is found: settings, the session control, the Lua app, the shared-memory channel
 bridge/              code that runs inside the game (Python 3.3 compatible)
 tools/teardown/      competitive reference tooling
 tests/               the test suite
