@@ -1531,6 +1531,25 @@ def cmd_tune(args: argparse.Namespace) -> int:
                 return 1
             console.print(f"  measured {log.name}")
 
+            # The change the round before this one made is checked now, because
+            # its laps have only just been driven. Each round is checked against
+            # the round before it, so every change the search made is verified
+            # and recorded and not only the last one: a search that remembers
+            # one round out of many cannot say which of its rounds was fastest,
+            # and that is the answer it is looking for.
+            if previous_log is not None and last_change is not None:
+                _verify_round(
+                    paths,
+                    args,
+                    atlas,
+                    previous_log,
+                    log,
+                    *last_change,
+                    spec.damper_zones,
+                )
+                previous_log = None
+                last_change = None
+
             session = analyse(read_log(log))
             balance = measure(
                 read_log(log), session, _corners_for(paths, args.track), spec.damper_zones
@@ -1621,8 +1640,6 @@ def cmd_tune(args: argparse.Namespace) -> int:
     finally:
         session_control.close()
 
-    if previous_log is not None and last_change is not None:
-        _verify_round(paths, args, atlas, previous_log, log, *last_change, spec.damper_zones)
     _report_the_best(paths, args, atlas)
     return 0
 
