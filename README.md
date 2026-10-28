@@ -74,7 +74,10 @@ travel moves at, with the counts of the samples the log cannot show.
 
 `drive`, `tune` and `chat` need the game running and the telemetry bridge installed,
 and `drive` and `tune` refuse to start a stint when the installed bridge is not the
-build the tool was written against.
+build the tool was written against, or when the app that hands the car to the game's
+own autopilot is not in the game. The app lives in this project's `lua/ACAutoTune`
+folder and belongs in the game's `apps/lua/ACAutoTune` folder; `acautotune telemetry`
+says which of the two the game has.
 
 
 
