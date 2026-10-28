@@ -1569,5 +1569,37 @@ placeholder for one. A key of more than twenty characters under
 `options.apiKey` is a credential; a shorter one is a placeholder, and the
 program says which it is.
 
+### The loop does not repeat a direction that cost time
+
+The loop's decision path, run against the session of 27 October and the
+atlas, was about to prescribe the front anti-roll bar softer again. On 26
+October that bar was moved from mark 4 to mark 1: the understeer ratio fell
+from 1.210 to 1.175 and the front's share of the roll from 0.581 to 0.548,
+so the mechanism held, and the best lap went from 72.015 s to 72.656 s. The
+change made the car 0.641 s slower, which is what the rule's own counter
+effect says: the car becomes more nervous on turn-in.
+
+So a direction in which a change made the car slower is refused, even when
+its mechanism held. The difference is measured against the yardstick the
+atlas carries, which is how much the best lap of a round moves on its own
+on this car here, and it has to clear twice that, because the difference of
+two rounds carries the scatter of both. Below three rounds there is no
+yardstick and the tool says so.
+
+And a plan that cannot be made now carries the reasons. The tool says, for
+this car at this track:
+
+```
+PRESSURE_LR less 0.5: PRESSURE_LR would fall to 15 psi, below the 16 psi
+  the car is set up with when cold
+SPRING_RATE_LF softer 5: SPRING_RATE_LF has already been at 160 here:
+  confirmed on 2026-10-26
+WING_2 more 1: WING_2 has already been at 6 here: unclear on 2026-10-27
+ARB_FRONT softer 1: ARB_FRONT was moved from 4 to 1 on 2026-10-26 and the
+  car was 0.641 s slower; it will not be moved again in that direction
+```
+
+Recorded in ADR-0021.
+
 
 

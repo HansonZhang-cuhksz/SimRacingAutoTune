@@ -214,12 +214,23 @@ class Playbook:
 
 @dataclass(frozen=True)
 class Plan:
-    """The change to make now, and what became of the other candidates."""
+    """The change to make now, and what became of the other candidates.
 
-    prescription: Prescription
-    change: object
-    candidate: Candidate
-    skipped: tuple[tuple[Candidate, str], ...]
+    A plan with no change is a plan in which every candidate was passed
+    over, and the reasons they were passed over are the answer: a driver
+    told that nothing can be changed needs to know why, and the reasons are
+    the whole of what the tool has to say.
+    """
+
+    prescription: Prescription | None = None
+    change: object | None = None
+    candidate: Candidate | None = None
+    skipped: tuple[tuple[Candidate, str], ...] = ()
+
+    @property
+    def made(self) -> bool:
+        """Whether a change was found."""
+        return self.change is not None
 
 
 def refuses_tried(
@@ -227,11 +238,23 @@ def refuses_tried(
 ) -> Callable[[str, float, float], str | None]:
     """The reason not to offer a change the car has already had, or None.
 
-    Two things are refused. A value the car has already had on this track:
-    the answer to it is already known, and the atlas holds it. And a change
-    that moved nothing in the same direction: the rule's own advice is what
-    comes next, and the atlas says what happened.
+    Three things are refused. A value the car has already had on this track:
+    the answer to it is already known, and the atlas holds it. A change that
+    moved nothing in the same direction: the rule's own advice is what
+    comes next, and the atlas says what happened. And a change that made
+    the car slower in the same direction, however well its mechanism held:
+    the lap time is the objective, and a change that cost time is not worth
+    repeating.
+
+    The last one is measured against the yardstick the atlas carries: how
+    much the best lap of a round moves on its own on this car here. A
+    difference smaller than that is the driving, and the driving is not a
+    reason to refuse anything. The difference has to clear twice the
+    yardstick, because the difference of two rounds carries the scatter of
+    both of them.
     """
+    scatter = atlas.lap_time_scatter(car_id, track_id)
+    limit = None if scatter is None else 2.0 * scatter
 
     def refuse(parameter: str, before: float, after: float) -> str | None:
         found = atlas.find(car_id, track_id, parameter, after)
@@ -241,19 +264,35 @@ def refuses_tried(
                 f"on {found.measured_at[:10]}"
             )
         for response in atlas.history(car_id, track_id, parameter):
-            if response.verdict not in ("unclear", "falsified"):
-                break
             same_direction = (after > before) == (response.after > response.before)
             if not same_direction:
                 break
-            return (
-                f"{parameter} was moved from {response.before:g} to "
-                f"{response.after:g} on {response.measured_at[:10]} and "
-                f"{response.verdict}; it will not be moved again in that direction"
-            )
+            if response.verdict in ("unclear", "falsified"):
+                return (
+                    f"{parameter} was moved from {response.before:g} to "
+                    f"{response.after:g} on {response.measured_at[:10]} and "
+                    f"{response.verdict}; it will not be moved again in that direction"
+                )
+            slower = _slower_by(response)
+            if slower is not None and (limit is None or slower > limit):
+                return (
+                    f"{parameter} was moved from {response.before:g} to "
+                    f"{response.after:g} on {response.measured_at[:10]} and the car was "
+                    f"{slower:.3f} s slower; it will not be moved again in that direction"
+                )
         return None
 
     return refuse
+
+
+def _slower_by(response: object) -> float | None:
+    """How much slower the car was after a change, when both times are known."""
+    before = getattr(response, "lap_time_before_s", None)
+    after = getattr(response, "lap_time_after_s", None)
+    if before is None or after is None:
+        return None
+    difference = float(after) - float(before)
+    return difference if difference > 0 else None
 
 
 def plan(
@@ -261,13 +300,16 @@ def plan(
     setup: object,
     diagnosis: object,
     tried: Callable[[str, float, float], str | None] | None = None,
-) -> Plan | None:
+) -> Plan:
     """The first change to make for the symptoms found, in the tuning order.
 
     The order is a gate and not a preference: every candidate of every rule
     that matched is put in the global tuning order, and the first one that
     can actually be made on this car is the one to make. What became of the
     others is kept, so that the answer can say why they were passed over.
+
+    A plan with no change is one in which every candidate was passed over,
+    and it carries the reasons.
 
     `tried` is asked whether a value has been tried here before, and
     answers with the reason to pass it over. A value the car has already
@@ -326,4 +368,4 @@ def plan(
             candidate=candidate,
             skipped=tuple(skipped),
         )
-    return None
+    return Plan(skipped=tuple(skipped))

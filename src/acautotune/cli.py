@@ -833,10 +833,10 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
         diagnosis,
         refuses_tried(atlas, args.car, track_id),
     )
-    change = found.change if found is not None else None
-    chosen = found.prescription if found is not None else None
-    chosen_candidate = found.candidate if found is not None else None
-    resolutions = list(found.skipped) if found is not None else []
+    change = found.change
+    chosen = found.prescription
+    chosen_candidate = found.candidate
+    resolutions = list(found.skipped)
 
     if change is None or chosen is None:
         console.print("[yellow]no change can be made on this car:[/]")
@@ -1079,8 +1079,10 @@ def cmd_tune(args: argparse.Namespace) -> int:
             diagnosis = diagnose(balance, session)
 
             found = plan(spec, _fitted_setup(paths, args.car), diagnosis)
-            if found is None:
-                console.print("[yellow]nothing more to change on this car[/]")
+            if not found.made:
+                console.print("[yellow]nothing more to change on this car:[/]")
+                for candidate, reason in found.skipped:
+                    console.print(f"  {candidate.parameter}: {reason}")
                 return 0
 
             change = found.change
@@ -1374,7 +1376,7 @@ def _apply_the_change(paths: AcPaths, args: argparse.Namespace, spec, plan_resul
     """
     from .ac.setups import write_setup
 
-    if plan_result is None:
+    if plan_result is None or not plan_result.made:
         return None
     change = plan_result.change
     setup = _fitted_setup(paths, args.car)
