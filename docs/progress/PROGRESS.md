@@ -2004,3 +2004,42 @@ remembering the response exists to prevent.
 
 - The stint in the game still waits for the owner.
 - The conversation still has no provider on this machine that answers.
+
+## 2026-10-28 -- the grip is recorded, so the atlas says why
+
+Work is on the branch `local-agent`.
+
+### Landed
+
+- **Every round and every verification records the grip** beside the measures
+  the rule names. The grip is what says *why* a change worked and not only
+  whether it did: a spring that moved the understeer ratio has also moved how
+  much of the tyre the car is using, and the two together are the difference
+  between a car that is better balanced and a car that is simply faster.
+- **It is recorded as a measure and nothing else changed.** The atlas's priors
+  iterate the measures of every response, so a measure named `grip` becomes a
+  prior without `priors` learning anything about it. On a recorded change of
+  one step of the front bar it reads "one step of ARB_FRONT moved grip by
+  +0.0080 on this car here, and the best lap by -0.115 s".
+- **A grip that could not be taken is not recorded as zero.** A car that does
+  not declare its mass, or one with no curve to read, records no grip at all,
+  because the two are not the same statement.
+- **A stored sweep keeps its sample count.** The grip figure in a sweep point
+  now carries how many samples it came from, because a grip taken from fifty
+  samples is not the same statement as one taken from twenty thousand, and a
+  number whose reliability was not recorded cannot be compared with anything
+  later. That was a defect in the sweep record written earlier the same day.
+
+### What it means
+
+ADR-0019 says the lap time is the report and the car's behaviour is the
+signal. The grip is now one of those signals, recorded on every change, so a
+round that cost time can say what it did to the tyre as well as what it did to
+the clock. It also gives the sweep and the loop one measure in common, which is
+what will let the first live session's pressure law be compared with the rounds
+that follow it.
+
+### Blocked
+
+- The stint in the game still waits for the owner.
+- The conversation still has no provider on this machine that answers.

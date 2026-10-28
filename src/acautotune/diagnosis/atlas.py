@@ -115,6 +115,11 @@ class Swept:
     It is kept apart from the responses for that reason, and it is kept at
     all because the law it measures is per car, per compound and per track
     temperature, and throwing it away would mean measuring it again.
+
+    `grip_samples` goes with the grip figure because a grip taken from a few
+    dozen samples is not the same statement as one taken from twenty
+    thousand, and a number whose reliability was not recorded cannot be
+    compared with anything later.
     """
 
     value: float
@@ -122,6 +127,7 @@ class Swept:
     median_lap_s: float | None = None
     pace_variation: float | None = None
     grip: float | None = None
+    grip_samples: int = 0
     laps: int = 0
 
 
@@ -508,12 +514,14 @@ def _swept_from_json(entry: object, path: Path, where: str, index: int) -> Swept
     if not isinstance(entry, dict):
         raise AtlasError(f"the atlas at {path}: {spot} is not an object")
     laps = _optional_number(entry, "laps", path, spot)
+    samples = _optional_number(entry, "grip_samples", path, spot)
     return Swept(
         value=_number(entry, "value", path, spot),
         best_lap_s=_optional_number(entry, "best_lap_s", path, spot),
         median_lap_s=_optional_number(entry, "median_lap_s", path, spot),
         pace_variation=_optional_number(entry, "pace_variation", path, spot),
         grip=_optional_number(entry, "grip", path, spot),
+        grip_samples=0 if samples is None else int(samples),
         laps=0 if laps is None else int(laps),
     )
 
@@ -532,6 +540,7 @@ def _sweep_to_json(sweep: SweepRecord) -> dict[str, object]:
                 "median_lap_s": _round(point.median_lap_s),
                 "pace_variation": _round(point.pace_variation),
                 "grip": _round(point.grip),
+                "grip_samples": point.grip_samples,
                 "laps": point.laps,
             }
             for point in sweep.points

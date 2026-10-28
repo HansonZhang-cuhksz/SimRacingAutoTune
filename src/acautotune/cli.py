@@ -1900,6 +1900,7 @@ def cmd_sweep(args: argparse.Namespace) -> int:
                     median_lap_s=point.median_lap_s,
                     pace_variation=point.pace_variation,
                     grip=point.grip,
+                    grip_samples=point.grip_samples,
                     laps=point.laps,
                 )
                 for point in sweep.points
@@ -2005,6 +2006,42 @@ def _write_setup(paths, args, spec, setup, change, round_number: int) -> Path:
     return target
 
 
+def _grip_of(paths: AcPaths, car_id: str, before_log, after_log):
+    """The grip the tyres made in the session before and the one after.
+
+    A change is judged by its measures and by its lap time, and the grip is
+    the third reading: it says how much of the tyre was used, which is why a
+    change worked rather than only whether it did. It is None on both sides
+    when the car does not declare its mass or no curve can be read, because a
+    grip that was not measured is not a grip of zero.
+    """
+    from .ac.cars import read_car, read_car_file
+    from .ac.tyres import read_tyres
+    from .optimization.grip import GripError
+    from .optimization.grip import measure as measure_grip
+
+    spec = read_car(paths.install_root, car_id)
+    if not spec.mass_kg:
+        return None, None
+
+    tyres = read_tyres(lambda name: read_car_file(paths.install_root, car_id, name))
+    curve = None
+    if tyres and tyres[0].performance_curve.points:
+        curve = tyres[0].performance_curve
+
+    found = []
+    for log in (before_log, after_log):
+        try:
+            measured = measure_grip(log, spec.mass_kg, curve)
+        except GripError:
+            found.append(None)
+            continue
+        found.append(
+            measured.mu_corrected if measured.mu_corrected is not None else measured.mu
+        )
+    return found[0], found[1]
+
+
 def _verify_round(
     paths: AcPaths,
     args: argparse.Namespace,
@@ -2042,6 +2079,18 @@ def _verify_round(
 
     result = verify(before, after, signature)
     console.print(f"[bold]the change[/] {parameter} {before_value:g} -> {after_value:g}")
+
+    # The grip the tyres made, which is what says why a change worked and not
+    # only whether it did. It is recorded as a measure beside the rule's own,
+    # so the atlas's priors quote it without any knowledge of where it came
+    # from.
+    grip_before, grip_after = _grip_of(paths, args.car, before_log_data, after_log_data)
+    if grip_before is not None and grip_after is not None:
+        console.print(
+            f"  grip {grip_before:.3f} -> {grip_after:.3f} "
+            f"({grip_after - grip_before:+.3f})"
+        )
+
     for measured in result.measurements:
         console.print(
             f"  {measured.measure}: {measured.before:.4f} -> {measured.after:.4f} "
@@ -2055,6 +2104,13 @@ def _verify_round(
     # reached is not a measurement of the change, and saying so is the
     # difference between a result and a guess.
     from .diagnosis.atlas import Measure, Response
+
+    recorded = list(
+        Measure(name=item.measure, before=item.before, after=item.after)
+        for item in result.measurements
+    )
+    if grip_before is not None and grip_after is not None:
+        recorded.append(Measure(name="grip", before=grip_before, after=grip_after))
 
     fitted = session_setup(paths.setups_root, args.car, after_log)
     fitted_value = None if fitted is None else fitted.get(parameter)
@@ -2123,10 +2179,7 @@ def _verify_round(
             before=before_value,
             after=after_value,
             measured_at=datetime.now().isoformat(timespec="seconds"),
-            measures=tuple(
-                Measure(name=item.measure, before=item.before, after=item.after)
-                for item in result.measurements
-            ),
+            measures=tuple(recorded),
             lap_time_before_s=lap_before,
             lap_time_after_s=lap_after,
             pace_before=before_session.pace_variation,
@@ -2778,8 +2831,22 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
     # What the car did is kept, because the next prescription has to be able
     # to see it: the same change on the same car has to be judged against
-    # what the last time round it actually did.
+    # what the last time round it actually did. The grip is recorded beside
+    # the rule's own measures, because it is what says why the change worked
+    # and not only whether it did.
     from .diagnosis.atlas import Atlas, Measure, Response
+
+    recorded = list(
+        Measure(name=item.measure, before=item.before, after=item.after)
+        for item in result.measurements
+    )
+    grip_before, grip_after = _grip_of(paths, car, before_log, after_log)
+    if grip_before is not None and grip_after is not None:
+        console.print(
+            f"  grip: {grip_before:.3f} -> {grip_after:.3f} "
+            f"({grip_after - grip_before:+.3f})"
+        )
+        recorded.append(Measure(name="grip", before=grip_before, after=grip_after))
 
     atlas_path = (
         Path(__file__).resolve().parents[2]
@@ -2797,10 +2864,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
             before=before_value,
             after=after_value,
             measured_at=datetime.now().isoformat(timespec="seconds"),
-            measures=tuple(
-                Measure(name=item.measure, before=item.before, after=item.after)
-                for item in result.measurements
-            ),
+            measures=tuple(recorded),
             lap_time_before_s=before_session.best_lap_s,
             lap_time_after_s=after_session.best_lap_s,
             pace_before=before.pace_variation,
