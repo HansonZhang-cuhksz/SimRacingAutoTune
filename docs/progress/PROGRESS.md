@@ -2043,3 +2043,54 @@ that follow it.
 
 - The stint in the game still waits for the owner.
 - The conversation still has no provider on this machine that answers.
+
+## 2026-10-28 -- the values are checked, and every command is run
+
+Work is on the branch `local-agent`.
+
+### The audit
+
+Two defects of the same shape were found today by accident, so the shape was
+looked for on purpose: a value that is legitimate, and a default that quietly
+replaces it. The search was for `something.get(...) or default` on numbers.
+
+One real case: the step an adjustment is moved in was read with
+`get_float("STEP", 1.0) or 1.0`, so a car declaring `STEP = 0` was silently
+given a grid of one. The rest of the code already guards against a zero step --
+the click count, the snapping and the per-step priors all check for it -- so
+those guards could never fire. No car on this install declares a zero step, so
+nothing was wrong here; the tool would have been wrong, quietly, on a car that
+did. A declared step is now kept as declared, and the change that would need it
+is refused.
+
+The refusal also learned to say which fact it is. A car with no grid and a car
+at the end of its range are two different answers: "MY_ADJUSTMENT declares no
+step (0), so there is no grid to place a change on" rather than "at the end of
+its range".
+
+Everything else the search turned up was either a string fallback, where an
+empty value and a missing one mean the same thing, or an `or 0` on a number
+where zero is the default anyway.
+
+### The commands
+
+`scripts/check_commands.py` runs every command that works without the game, in
+its own process, against the real install, and says which crashed. It checks
+the distinction that matters rather than a bare exit code: a refusal is a
+command that exits non-zero with a message, which is the right answer for data
+that is not there, and a fault is a traceback or nothing printed at all.
+
+On this machine all seventeen run or refuse plainly. The one refusal is `laps`,
+because the game's own telemetry dump holds no lap the game counted, and its
+message now gives the path, says when the dump is written, and points at
+`acautotune telemetry` for the other route.
+
+The script also found that the log it was giving the commands was the wrong
+one: the newest file in `var/telemetry` is a fragment that holds no counted
+lap, and three honest refusals looked like faults. It now takes the newest log
+that holds a lap the game counted.
+
+### Blocked
+
+- The stint in the game still waits for the owner.
+- The conversation still has no provider on this machine that answers.
