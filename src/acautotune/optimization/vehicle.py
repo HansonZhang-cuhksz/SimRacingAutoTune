@@ -119,6 +119,11 @@ def rod_scale_m(declared: dict[str, float], physical: dict[str, float]) -> float
     the units the car declares. A car whose corners disagree, or whose ratio
     is not a power of ten, has not given an answer, and None is returned: a
     scale this project guessed would put the wrong height on the car.
+
+    Two corners have to agree before the scale is accepted. One corner is a
+    coincidence -- a driver who happened to set one corner, a car assembled
+    away from the default -- and two corners landing on the same power of ten
+    is what makes it a unit rather than an accident.
     """
     scales: list[float] = []
     for axle, rod in declared.items():
@@ -134,7 +139,7 @@ def rod_scale_m(declared: dict[str, float], physical: dict[str, float]) -> float
             if abs(exponent - round(exponent)) > POWER_OF_TEN_TOLERANCE:
                 return None
             scales.append(ratio)
-    if not scales:
+    if len(scales) < 2:
         return None
     first = scales[0]
     for scale in scales[1:]:

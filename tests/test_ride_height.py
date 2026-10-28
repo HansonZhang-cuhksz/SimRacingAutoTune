@@ -46,9 +46,27 @@ def test_a_ratio_that_is_not_a_power_of_ten_is_not_a_unit() -> None:
     """The ratio has to be a whole power of ten, because that is how the game
     writes its units. Anything else is not a conversion."""
     declared = {"front": 0.006}
-    physical = {"ROD_LENGTH_LF": 47.0}
+    physical = {"ROD_LENGTH_LF": 47.0, "ROD_LENGTH_RF": 47.0}
 
     assert rod_scale_m(declared, physical) is None
+
+
+def test_one_corner_is_not_enough_to_set_the_unit() -> None:
+    """Two corners landing on the same power of ten is what makes it a unit;
+    one corner is a coincidence."""
+    declared = {"front": 0.006, "rear": 0.020}
+    physical = {"ROD_LENGTH_LF": 60.0}
+
+    assert rod_scale_m(declared, physical) is None
+
+
+def test_an_axle_the_car_declares_at_zero_is_left_out() -> None:
+    """The tatuusfa1 declares a front rod length of zero, which says it has not
+    stated one. The other axle still carries the derivation."""
+    declared = {"front": 0.0, "rear": 0.007}
+    physical = {"ROD_LENGTH_LF": 60.0, "ROD_LENGTH_LR": 70.0, "ROD_LENGTH_RR": 70.0}
+
+    assert rod_scale_m(declared, physical) == pytest.approx(1e-4)
 
 
 def test_corners_that_disagree_give_no_answer() -> None:
