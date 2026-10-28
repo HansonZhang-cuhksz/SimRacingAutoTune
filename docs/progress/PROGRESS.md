@@ -2261,3 +2261,58 @@ is told not to choose numbers.
 ### Blocked
 
 - The stint in the game still waits for the owner.
+
+## 2026-10-28 -- the first round was measured and thrown away
+
+Work is on the branch `local-agent`.
+
+### How it was found
+
+`laps` had refused every time it was run in this session, and I had been
+repeating that as a real absence without checking it. So I read the dump: it
+holds a 10.2 second session and no lap in it, so the refusal is honest.
+
+Checking it led somewhere else. The loop's first round changes nothing and
+measures the car as it is -- and that measurement was being thrown away,
+because it is not a response to a prescription and only responses were
+recorded. Three consequences, in order of how much they cost:
+
+- the search could say which of its own rounds was fastest and not whether it
+  had improved on where it began;
+- a run of one round measured the car and kept nothing at all, and the report
+  at the end then said no round had been timed, which was false;
+- the lap time's own scatter, which needs three rounds, stayed empty for the
+  first sessions, so every refusal that uses it had no yardstick.
+
+### What landed
+
+A baseline is a record of its own in the atlas, beside the responses and the
+sweeps: the best lap, the median, the pace, the number of laps, the grip and
+the setup the car came in with. It counts as a round for the scatter, because a
+car measured and left alone is the clearest example of the driving moving the
+number, and it counts as a run when the fastest setup is chosen.
+
+The report at the end of a run compares against it. A search that never beat the
+car it started from says so and writes nothing: a file of the same values would
+be a second copy of the setup already in the car, and handing over a slower one
+while calling it the fastest is the failure the whole reporting step exists to
+prevent.
+
+### The defect inside the fix
+
+The first version of the report printed the comparison and then fell through to
+the fastest response anyway, so a run whose baseline won would have written a
+slower setup while the headline said the baseline was fastest. That is the same
+failure it was written to prevent, one branch further on, and it was caught by
+writing the sentence "if the fastest run is the baseline, there is nothing to
+write" as a branch rather than as prose.
+
+### What it means
+
+ADR-0018 says the driver is left with the fastest setup that was measured. It
+was true only among the rounds that followed a change. It is now true among all
+the measurements of the car, up to and including the one it arrived with.
+
+### Blocked
+
+- The stint in the game still waits for the owner.
