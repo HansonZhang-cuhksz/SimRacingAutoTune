@@ -725,10 +725,19 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     if atlas.responses:
         console.print("[bold]what this car has tried here:[/]")
         for response in atlas.responses:
+            worth = ""
+            if (
+                response.lap_time_before_s is not None
+                and response.lap_time_after_s is not None
+            ):
+                worth = (
+                    f", the best lap {response.lap_time_before_s:.3f} s -> "
+                    f"{response.lap_time_after_s:.3f} s"
+                )
             console.print(
                 f"  {response.measured_at[:10]}  {response.parameter} "
                 f"{response.before:g} -> {response.after:g}  "
-                f"({response.rule_id}, {response.verdict})"
+                f"({response.rule_id}, {response.verdict}{worth})"
             )
 
     console.print(
@@ -1113,7 +1122,49 @@ def cmd_tune(args: argparse.Namespace) -> int:
 
     if previous_log is not None and last_change is not None:
         _verify_round(paths, args, atlas, previous_log, log, *last_change, spec.damper_zones)
+    _report_the_best(paths, args, atlas)
     return 0
+
+
+def _report_the_best(paths: AcPaths, args: argparse.Namespace, atlas) -> None:
+    """The fastest setup the loop found, and where the driver can load it.
+
+    The lap time is the objective of the search. A change whose mechanism
+    held can still have made the car slower, so the setup the driver is
+    left with is the fastest one that was measured, and not the last one
+    that was tried.
+    """
+    from .ac.setups import SetupValues, last_setup_path, read_setup, write_setup
+
+    best = atlas.best(args.car, args.track)
+    if best is None or best.lap_time_after_s is None:
+        console.print("[yellow]no round of this loop was timed[/]")
+        return
+    console.print(
+        f"[bold]the fastest setup[/]: {best.lap_time_after_s:.3f} s on "
+        f"{best.measured_at[:10]}, after {best.parameter} "
+        f"{best.before:g} -> {best.after:g}"
+    )
+    if not best.setup:
+        console.print("[yellow]the setup of that round was not recorded[/]")
+        return
+
+    game_file = last_setup_path(paths.setups_root, args.car)
+    if game_file is None:
+        console.print("[yellow]the game keeps no setup for this car[/]")
+        return
+    current = read_setup(game_file)
+    setup = SetupValues(
+        values={**current.values, **best.setup},
+        metadata=current.metadata,
+        model=current.model,
+    )
+    target = paths.setups_root / args.car / args.track / f"autotune-{args.car}-best.ini"
+    write_setup(target, setup)
+    console.print(f"[green]written[/] {target}")
+    if args.apply:
+        write_setup(game_file, setup)
+        console.print("the game is left with that setup")
 
 
 def _telemetry_folder() -> Path:
@@ -1176,8 +1227,10 @@ def _verify_round(
 
     before_log_data = read_log(before_log)
     after_log_data = read_log(after_log)
-    before = measure(before_log_data, analyse(before_log_data), zones=zones)
-    after = measure(after_log_data, analyse(after_log_data), zones=zones)
+    before_session = analyse(before_log_data)
+    after_session = analyse(after_log_data)
+    before = measure(before_log_data, before_session, zones=zones)
+    after = measure(after_log_data, after_session, zones=zones)
 
     signature = ()
     for rule in default_rules():
@@ -1198,7 +1251,30 @@ def _verify_round(
     colour = {"confirmed": "green", "falsified": "red"}.get(result.verdict, "yellow")
     console.print(f"[{colour}]{result.verdict}[/]: {result.reason}")
 
+    # What the change was worth in lap time. This is the objective of the
+    # search: the measures say whether the mechanism held, and the lap time
+    # says whether the car got faster. The pace is what says whether the
+    # difference can be believed, because a car that went faster because it
+    # was driven better is not a confirmed hypothesis.
+    lap_before = before_session.best_lap_s
+    lap_after = after_session.best_lap_s
+    if lap_before is not None and lap_after is not None:
+        difference = lap_after - lap_before
+        console.print(
+            f"  best lap {lap_before:.3f} s -> {lap_after:.3f} s "
+            f"({difference:+.3f} s)"
+        )
+        console.print(
+            f"  pace variation {before_session.pace_variation * 100:.2f} % -> "
+            f"{after_session.pace_variation * 100:.2f} %"
+        )
+
     from .diagnosis.atlas import Measure, Response
+
+    # The setup the measured session ran, as the game recorded it. It is the
+    # setup the change is judged against, and it is what the fastest run
+    # has to be named with.
+    fitted = session_setup(paths.setups_root, args.car, after_log)
 
     atlas.record(
         Response(
@@ -1213,8 +1289,13 @@ def _verify_round(
                 Measure(name=item.measure, before=item.before, after=item.after)
                 for item in result.measurements
             ),
+            lap_time_before_s=lap_before,
+            lap_time_after_s=lap_after,
+            pace_before=before_session.pace_variation,
+            pace_after=after_session.pace_variation,
             verdict=result.verdict,
             log=after_log.name,
+            setup=dict(fitted.values) if fitted is not None else {},
         )
     )
     console.print(f"[dim]recorded in {atlas.path}[/]")
@@ -1372,6 +1453,13 @@ def cmd_chat(args: argparse.Namespace) -> int:
                 *(
                     f"{response.measured_at[:10]}  {response.parameter} "
                     f"{response.before:g} -> {response.after:g}  ({response.verdict})"
+                    + (
+                        ""
+                        if response.lap_time_before_s is None
+                        or response.lap_time_after_s is None
+                        else f", the best lap {response.lap_time_before_s:.3f} s -> "
+                        f"{response.lap_time_after_s:.3f} s"
+                    )
                     for response in atlas.responses
                 ),
             ),

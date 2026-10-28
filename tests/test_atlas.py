@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -57,6 +58,53 @@ def test_recording_appends_and_keeps_the_earlier_response(tmp_path: Path) -> Non
     again = Atlas.load(path)
 
     assert [response.after for response in again.responses] == [1.0, 2.0]
+
+
+def test_the_fastest_run_is_the_one_the_driver_is_left_with(tmp_path: Path) -> None:
+    """The lap time is the objective of the search."""
+    path = tmp_path / "atlas.json"
+    atlas = Atlas.load(path)
+    atlas.record(_response(after=1.0))
+    atlas.record(
+        replace(_response(after=2.0), lap_time_after_s=72.9, parameter="ARB_REAR")
+    )
+    atlas.record(
+        replace(_response(after=3.0), lap_time_after_s=71.4, parameter="PRESSURE_LF")
+    )
+
+    best = Atlas.load(path).best("bmw_z4_gt3", "magione")
+
+    assert best is not None
+    assert best.lap_time_after_s == pytest.approx(71.4)
+    assert best.parameter == "PRESSURE_LF"
+
+
+def test_a_run_that_was_not_timed_is_not_the_fastest_one(tmp_path: Path) -> None:
+    """A round that was not timed says nothing about how fast the car was."""
+    path = tmp_path / "atlas.json"
+    atlas = Atlas.load(path)
+    atlas.record(
+        Response(
+            car_id="bmw_z4_gt3",
+            track_id="magione",
+            rule_id="understeer-overall",
+            parameter="ARB_FRONT",
+            before=4.0,
+            after=1.0,
+            measured_at="2026-10-25T18:57:50",
+        )
+    )
+
+    assert Atlas.load(path).best("bmw_z4_gt3", "magione") is None
+
+
+def test_the_fastest_run_of_another_car_is_not_this_car_s(tmp_path: Path) -> None:
+    path = tmp_path / "atlas.json"
+    atlas = Atlas.load(path)
+    atlas.record(_response(after=1.0))
+
+    assert Atlas.load(path).best("cadillac_ct5v_blackwing_c", "magione") is None
+
 
 
 def test_the_store_finds_what_was_tried_before(tmp_path: Path) -> None:

@@ -1432,4 +1432,29 @@ The machine's own configuration now holds one provider, whose key is a
 placeholder, so the conversation still cannot happen here. The program says
 so plainly, and the conversation layer is built and tested.
 
+### What the change was worth
+
+The atlas had the fields for the lap time and the pace, and the standalone
+check filled them, but the loop's own verification did not: the rounds the
+program drove itself were recorded without the number that says what they
+were worth. Every round now records its lap time and its pace, and they are
+printed with the verdict.
+
+The lap time is the objective of the search, and the measures are not. A
+change can move the measures the way the rule said and still make the car
+slower, and a search that leaves the driver with the last change it tried
+has found the last thing it did rather than the fastest one. The atlas now
+names the fastest run of the car at the track, and the loop ends by writing
+that setup to a new file in the user's own setups folder and, with
+`--apply`, by leaving the game with it. Recorded in ADR-0018.
+
+The pace travels with the lap time, because the pace is what says whether
+the difference can be believed: a car that went faster because it was
+driven better is not a confirmed hypothesis.
+
+The driver and the model are told the lap time of every change the car has
+already had here, so the conversation can say what worked and not only what
+was tried.
+
+
 

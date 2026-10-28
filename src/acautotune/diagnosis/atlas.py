@@ -198,6 +198,28 @@ class Atlas:
         ]
         return tuple(reversed(found))
 
+    def best(self, car_id: str, track_id: str) -> Response | None:
+        """The fastest run this car has had here, when there is one.
+
+        The lap time is the objective of the whole search: a change that
+        made the car slower is a step back, however well its mechanism
+        held. The response that carries the fastest lap time is the one the
+        driver should be left with.
+
+        A response with no lap time is not a candidate, because a round
+        that was not timed says nothing about how fast the car was.
+        """
+        timed = [
+            response
+            for response in self.responses
+            if response.car_id.casefold() == car_id.casefold()
+            and response.track_id.casefold() == track_id.casefold()
+            and response.lap_time_after_s is not None
+        ]
+        if not timed:
+            return None
+        return min(timed, key=lambda response: response.lap_time_after_s)
+
 
 # --- reading and writing ------------------------------------------------
 
