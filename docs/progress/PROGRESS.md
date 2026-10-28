@@ -2730,6 +2730,19 @@ now says so instead of starting a second copy.
 `tests/test_game_start.py` covers both, with the game's window and the
 published file stood in for.
 
+### The loop can start the game as well
+
+`drive` could start the game and `tune` could not, so the search -- the part
+that is the point of the program -- could only be run against a game somebody
+had opened by hand. `tune` has `--launch` now, and the whole run is the
+program's: it starts the game, presses Drive, drives the rounds, changes the
+car between them and leaves the driver with the fastest setup.
+
+And a game that is not running is said so, rather than waited for in silence
+until the timeout: "the game is not running, so there is no Drive button to
+press -- start the game and run this again, or pass --launch and the program
+starts it and presses Drive itself".
+
 ### Blocked
 
 - The stint in the game still waits for the owner.

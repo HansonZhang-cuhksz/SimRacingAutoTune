@@ -275,6 +275,9 @@ def test_the_wait_presses_drive_when_the_session_does_not_come(
     from acautotune.reference.session import DriveError
 
     monkeypatch.setattr(cli, "_session_hint", lambda _paths: "press Drive")
+    monkeypatch.setattr(
+        "acautotune.reference.screen.the_game_window", lambda: (0, 0, 800, 600)
+    )
     pressed: list[str] = []
     waits: list[float] = []
 
@@ -324,6 +327,31 @@ def test_the_wait_does_not_press_when_the_session_is_already_running(
     assert "pressed Drive" not in capsys.readouterr().out
 
 
+def test_a_game_that_is_not_running_is_said_so(monkeypatch, capsys) -> None:
+    """A game that is not up has no Drive button to press, and that is said."""
+    from acautotune import cli
+    from acautotune.reference.session import DriveError
+
+    monkeypatch.setattr(cli, "_session_hint", lambda _paths: "press Drive")
+    monkeypatch.setattr("acautotune.reference.screen.the_game_window", lambda: None)
+    waits: list[float] = []
+
+    def fake_wait(timeout_s, _hint):
+        waits.append(timeout_s)
+        if len(waits) == 1:
+            raise DriveError("no session yet")
+        return "the car's state"
+
+    monkeypatch.setattr("acautotune.reference.screen.press_drive", lambda: None)
+
+    state = cli._wait_for_the_session(fake_wait, None, 120.0)
+
+    assert state == "the car's state"
+    printed = capsys.readouterr().out
+    assert "the game is not running" in printed
+    assert "--launch" in printed
+
+
 def test_a_game_that_is_not_showing_its_menu_is_not_a_fault(
     monkeypatch, capsys
 ) -> None:
@@ -332,6 +360,9 @@ def test_a_game_that_is_not_showing_its_menu_is_not_a_fault(
     from acautotune.reference.session import DriveError
 
     monkeypatch.setattr(cli, "_session_hint", lambda _paths: "press Drive")
+    monkeypatch.setattr(
+        "acautotune.reference.screen.the_game_window", lambda: (0, 0, 800, 600)
+    )
     waits: list[float] = []
 
     def fake_wait(timeout_s, _hint):

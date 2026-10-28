@@ -1524,6 +1524,23 @@ def cmd_tune(args: argparse.Namespace) -> int:
     previous_log: Path | None = None
     last_change: tuple[str, float, float] | None = None
 
+    # The game is started by the program when it is asked for, so that the
+    # search needs nobody at the keyboard from the first round to the last.
+    if getattr(args, "launch", False):
+        from .reference.csp import published
+        from .reference.game import GameError, start_game
+        from .reference.screen import the_game_window
+
+        if published() or the_game_window() is not None:
+            console.print("[dim]the game is already up[/]")
+        else:
+            console.print("starting the game")
+            try:
+                start_game(paths.install_root)
+            except GameError as error:
+                console.print(f"[red]{error}[/]")
+                return 1
+
     try:
         for round_number in range(1, args.rounds + 1):
             console.print(f"[bold]round {round_number} of {args.rounds}[/]")
@@ -2972,13 +2989,23 @@ def _wait_for_the_session(wait, paths: AcPaths, timeout_s: float):
     A game that is not showing its menu is not a fault here. The program says
     what it saw and keeps waiting, because the session may still start.
     """
-    from .reference.screen import ScreenError, press_drive
+    from .reference.screen import ScreenError, press_drive, the_game_window
 
     try:
         return wait(PRESS_DRIVE_AFTER_S, _session_hint(paths))
     except Exception:
         # The wait gave up, which means there is no session yet.
         pass
+
+    if the_game_window() is None:
+        console.print(
+            "[yellow]the game is not running, so there is no Drive button to press[/]"
+        )
+        console.print(
+            "  start the game and run this again, or pass --launch and the program "
+            "starts it and presses Drive itself"
+        )
+        return wait(timeout_s, _session_hint(paths))
 
     console.print(
         "no session yet, so the program is looking for the Drive button on the "
@@ -3612,6 +3639,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     tune_cmd.add_argument(
         "--car-index", type=int, default=0, help="the car's index in the session"
+    )
+    tune_cmd.add_argument(
+        "--launch",
+        action="store_true",
+        help="start the game first, so the program can press Drive and drive the "
+        "whole search by itself",
     )
     tune_cmd.set_defaults(func=cmd_tune)
 
