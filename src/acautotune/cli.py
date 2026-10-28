@@ -1608,10 +1608,13 @@ def cmd_tune(args: argparse.Namespace) -> int:
                 pricer,
             )
             if not found.made:
+                # The search has finished, which is an ending and not an exit:
+                # the driver is still owed the fastest setup that was measured,
+                # so this breaks to the report rather than returning past it.
                 console.print("[yellow]nothing more to change on this car:[/]")
                 for candidate, reason in found.skipped:
                     console.print(f"  {candidate.parameter}: {reason}")
-                return 0
+                break
 
             change = found.change
             console.print(
@@ -1678,10 +1681,13 @@ def cmd_tune(args: argparse.Namespace) -> int:
                 else:
                     console.print(f"  the app says: {answer.get('result', '?')}")
             else:
+                # The loop cannot go on without somebody loading the file, but
+                # what it has measured so far is still the answer it owes, so
+                # this breaks to the report rather than returning past it.
                 console.print(
                     "[yellow]load that setup in the game and the loop continues[/]"
                 )
-                return 0
+                break
             previous_log = log
             last_change = (
                 change.parameter,
