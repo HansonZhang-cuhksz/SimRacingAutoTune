@@ -346,6 +346,42 @@ def test_the_pricer_refuses_a_ride_height_whose_unit_is_not_settled() -> None:
     assert pricer.worth("ROD_LENGTH_LR", 40.0, 39.0) is None
 
 
+def test_a_change_that_costs_more_than_the_yardstick_is_refused_with_a_reason() -> None:
+    """The reason names the cost and the yardstick, so the driver can see
+    what overruled the rule book and by how much."""
+    from acautotune.optimization.pricing import make_pricer
+
+    reference = measure_reference(_log(), "test", "test_track")
+    vehicle = _height_sensitive_vehicle()
+    spec = _spec_for(vehicle, ride_height=True)
+    setup = _setup_for_spec(vehicle, ride_height=True)
+    # a yardstick small enough that raising the car clears it
+    pricer = make_pricer(reference, vehicle, spec, setup, {"rear": 0.075}, yardstick_s=1e-6)
+
+    worth = pricer.worth("ROD_LENGTH_LR", 40.0, 41.0)
+    reason = pricer.refusal("ROD_LENGTH_LR", 40.0, 41.0)
+
+    assert worth is not None and worth > 0.0
+    assert reason is not None
+    assert "the time layer" in reason
+    assert f"{worth:.3f}" in reason
+
+
+def test_a_change_inside_the_yardstick_is_not_refused() -> None:
+    """A difference the lap time makes on its own is the driving, and the
+    driving is not a reason to refuse anything."""
+    from acautotune.optimization.pricing import make_pricer
+
+    reference = measure_reference(_log(), "test", "test_track")
+    vehicle = _height_sensitive_vehicle()
+    spec = _spec_for(vehicle, ride_height=True)
+    setup = _setup_for_spec(vehicle, ride_height=True)
+    # a yardstick wide enough to swallow the change
+    pricer = make_pricer(reference, vehicle, spec, setup, {"rear": 0.075}, yardstick_s=10.0)
+
+    assert pricer.refusal("ROD_LENGTH_LR", 40.0, 41.0) is None
+
+
 def test_a_log_with_no_counted_lap_is_refused() -> None:
     log = TelemetryLog(path=Path("synthetic.csv"), columns=COLUMNS, rows=[], meta={})
 

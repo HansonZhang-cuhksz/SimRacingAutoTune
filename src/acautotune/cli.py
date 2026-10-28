@@ -1308,7 +1308,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
     from .ac.tracks import read_track
     from .diagnosis.atlas import Atlas
     from .diagnosis.classify import diagnose
-    from .diagnosis.playbook import plan
+    from .diagnosis.playbook import plan, refuses_tried
     from .reference.csp import SessionControl
     from .reference.driver import distance_to_line
     from .reference.readiness import readiness
@@ -1400,7 +1400,20 @@ def cmd_tune(args: argparse.Namespace) -> int:
             )
             diagnosis = diagnose(balance, session)
 
-            found = plan(spec, _fitted_setup(paths, args.car), diagnosis)
+            # A round is a stint of the car, and the time layer can price the
+            # change before that stint is spent on it. A change the model says
+            # costs more than this car's lap time moves on its own here is
+            # passed over, so a round is not spent finding out what the car's
+            # own aero tables already say.
+            fitted = _fitted_setup(paths, args.car)
+            pricer = _pricer_for(paths, spec, fitted, args.car, args.track, log)
+            found = plan(
+                spec,
+                fitted,
+                diagnosis,
+                refuses_tried(atlas, args.car, args.track),
+                pricer,
+            )
             if not found.made:
                 console.print("[yellow]nothing more to change on this car:[/]")
                 for candidate, reason in found.skipped:
@@ -1412,6 +1425,11 @@ def cmd_tune(args: argparse.Namespace) -> int:
                 f"  rule {found.prescription.rule_id}: {change.parameter} "
                 f"{change.before_stored:g} -> {change.after_stored:g}"
             )
+            if found.worth_s is not None and found.worth_s != 0.0:
+                sign = "faster" if found.worth_s < 0 else "slower"
+                console.print(
+                    f"  the time layer: {abs(found.worth_s):.3f} s a lap {sign}"
+                )
 
             if round_number == args.rounds:
                 break
