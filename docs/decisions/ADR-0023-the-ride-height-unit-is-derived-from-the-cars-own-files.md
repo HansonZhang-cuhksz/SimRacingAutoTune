@@ -40,7 +40,13 @@ refuses when either fails:
 
 1. the ratio must be a whole power of ten, because that is how the game
    writes its units; and
-2. every corner the car declares must agree on the same ratio.
+2. at least two corners the car declares must agree on the same ratio.
+
+The second is there because one corner is a coincidence: a driver who set
+one corner, or a car assembled away from its default, gives the same
+reading. Two corners landing on the same power of ten is what makes it a
+unit. An axle the car declares at zero is left out rather than counted,
+because a zero says the car has not stated a rod length there.
 
 A car whose corners disagree has either been set up away from its default
 or does not work this way, and neither case gives a unit. The tool then says
