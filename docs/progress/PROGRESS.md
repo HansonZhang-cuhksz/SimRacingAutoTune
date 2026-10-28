@@ -1516,5 +1516,21 @@ A number quoted rounded is the same number, and the values of the
 adjustments and the lap times are in the facts' own text, so the driver is
 entitled to hear them again.
 
+### The app is run, not only read
+
+The app switched the game's autopilot on once and remembered that it had.
+When the session started again between two rounds of the loop, the car came
+back under the driver's control and nothing switched it over again: the
+second round would have stood still. Reading the app did not show it,
+because the reading did not run it.
+
+The app is now run in the test suite, on the same Lua engine the game
+embeds, with a stand-in for the game's own API. The tests say when the car
+is handed over, when it is left alone, when it is handed over again after
+the session starts again, that the switch is made at most once a second,
+that a change of the setup is made once and read back, and that a failure
+in the setup leaves the car driving. The app in the game is version 2.1.
+Recorded in ADR-0020.
+
 
 

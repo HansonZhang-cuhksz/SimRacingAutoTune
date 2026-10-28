@@ -13,12 +13,12 @@
 
 local PREFIX = "acautotune"
 
---: How often the app says what it is doing, in seconds.
-local REPORT_INTERVAL_S = 1.0
-
---: Whether the autopilot has been switched on. The switch invalidates the
---: lap it is made in, so it is made once and once only.
-local autopilotOn = false
+--: How often the app looks at the car, in seconds.
+--:
+--: The autopilot is switched on at most this often, because the switch
+--: invalidates the lap it is made in. Once a second is quick enough for a
+--: session that starts again, and slow enough not to spoil a lap.
+local TICK_S = 1.0
 
 --: The change the program asked for last, so that a change is made once.
 local appliedRequest = 0
@@ -30,7 +30,11 @@ local setupBroken = false
 --: The value that says the setup has no such adjustment.
 local NO_SUCH_VALUE = -2147483648
 
-local lastReport = 0.0
+--: When the app last looked at the car.
+local lastTick = 0.0
+
+--: Whether the app has handed the car over at all.
+local switched = false
 
 local function readNumber(key, fallback)
   local value = ac.load(key)
@@ -52,29 +56,32 @@ local function apply()
     return
   end
 
+  local now = os.time()
+  if lastTick ~= 0.0 and now - lastTick < TICK_S then
+    return
+  end
+  lastTick = now
+
   -- The autopilot is the game's own driver and it drives the player's car.
   -- A car the game already drives by itself is left alone, and the switch
-  -- is made once: it invalidates the lap it is made in.
-  if not autopilotOn and car.isAIControlled ~= true then
+  -- is made again when the session starts again and the car is back under
+  -- the driver's control.
+  if car.isAIControlled ~= true then
     physics.setCarAutopilot(true)
-    autopilotOn = true
+    switched = true
   end
 
-  -- What the game made of it, once a second, so that a session that does not
-  -- drive says why.
-  local now = os.time()
-  if lastReport == 0.0 or now - lastReport >= REPORT_INTERVAL_S then
-    lastReport = now
-    ac.log(string.format(
-      "ACAutoTune: car %d ai %s user %s pit %s speed %.1f gear %s autopilot %s",
-      index,
-      tostring(car.isAIControlled),
-      tostring(car.isUserControlled),
-      tostring(car.isInPit),
-      car.speedKmh or 0.0,
-      tostring(car.gear),
-      tostring(autopilotOn)))
-  end
+  -- What the game made of it, once a second, so that a session that does
+  -- not drive says why.
+  ac.log(string.format(
+    "ACAutoTune: car %d ai %s user %s pit %s speed %.1f gear %s autopilot %s",
+    index,
+    tostring(car.isAIControlled),
+    tostring(car.isUserControlled),
+    tostring(car.isInPit),
+    car.speedKmh or 0.0,
+    tostring(car.gear),
+    tostring(switched)))
 end
 
 local function applySetup()

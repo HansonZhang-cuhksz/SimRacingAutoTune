@@ -44,6 +44,7 @@ dev = [
     "ruff>=0.4",
     "mypy>=1.10",
     "luaparser>=4.2",
+    "lupa>=2.4",
 ]
 
 [project.scripts]
