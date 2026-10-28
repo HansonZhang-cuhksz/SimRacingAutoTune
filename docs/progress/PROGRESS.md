@@ -2384,31 +2384,49 @@ while every record in the atlas said the rounds were being compared fairly.
 ### What landed
 
 `_verify_round` now returns what it measured, and the loop asks it whether the
-loss is bigger than the lap time moves on its own here. When it is,
+loss is bigger than the driving could have made it. When it is,
 `_take_the_change_back` puts the adjustment back where it was, by both of the
 routes that carry a change: a setup file of its own named for the revert, and,
 with `--apply`, the file the game keeps and a request to the app in the running
 session. A revert that reached only one of the two would leave the car and the
 file disagreeing, which is the confusion the two routes exist to prevent.
 
-A loss inside the scatter is the driving, and a change is not undone on the
+The limit is the one the refusal already uses, and it is now one constant rather
+than a factor written down twice: twice the scatter of a single round, because
+the difference of two rounds carries the scatter of both. Reverting on a weaker
+number than the refusal would undo changes the atlas still considers worth
+offering.
+
+Three things come back with the change. The other corner of the same axle, when
+the rule moved both, because that pair is one prescription and undoing half of
+it leaves the car asymmetric. The instruction that asked for the change, which
+is retracted and named, because a contract left standing goes on asking for a
+change the car no longer has. And the two numbers that decided it, printed
+beside the change so the driver is told why their setup file moved.
+
+A loss inside the limit is the driving, and a change is not undone on the
 strength of the driving. The two questions stay separate: whether the mechanism
 held, and whether the car got faster. A falsified change that gained time is
-not reverted, and a change that was confirmed and cost two tenths is.
-
-The revert is asked of the app as request zero, because it is not a
-prescription and must not be mistaken for one.
+not reverted, and a change that was confirmed and cost four tenths where the
+scatter is seven hundredths is. The revert is asked of the app as request zero,
+because it is not a prescription and must not be mistaken for one. `ADR-0025`
+records the decision.
 
 ### The tests
 
-Seven in `tests/test_revert.py` on the number alone: a loss bigger than the
-scatter, a loss inside it, a gain, a car that stood still, no scatter to compare
-with, one of the two sessions untimed, and a falsified change that still reports
-its cost. Two more in `tests/test_loop.py` run the loop with the check supplied
-and prove the wiring: the revert file is written, the same adjustment comes back
-out, the app is asked for the old value as request zero, and the file the game
-keeps is put back as well. The second of those proves the other branch, that a
-difference the driving could have made writes nothing and asks nothing.
+Nine in `tests/test_revert.py` on the number alone: a loss too big for the
+driving, a loss inside the scatter, a loss that clears one scatter and not two,
+a gain, a car that stood still, no scatter to compare with, one of the two
+sessions untimed, a falsified change that still reports its cost, and the limit
+itself -- that the revert and the refusal read the same factor and that a loss
+exactly at the limit is not called one.
+
+Three more in `tests/test_loop.py` run the loop with the check supplied and
+prove the wiring: the revert file is written, the same adjustment comes back
+out, the app is asked for the old value as request zero, every value of the file
+the game keeps is put back as it was, and the instruction is retracted. The
+second proves the other branch, that a difference the driving could have made
+writes nothing and asks nothing.
 
 ### Blocked
 
