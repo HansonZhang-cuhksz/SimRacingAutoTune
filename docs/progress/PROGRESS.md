@@ -2425,7 +2425,7 @@ Three more in `tests/test_loop.py` run the loop with the check supplied and
 prove the wiring: the revert file is written, the same adjustment comes back
 out, the app is asked for the old value as request zero, every value of the file
 the game keeps is put back as it was, and the instruction is retracted. The
-second proves the other branch, that a difference the driving could have made
+third proves the other branch, that a difference the driving could have made
 writes nothing and asks nothing.
 
 ### Blocked
