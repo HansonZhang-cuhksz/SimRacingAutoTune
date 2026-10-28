@@ -231,6 +231,19 @@ def resolve(
     direction = direction_of(parameter, candidate.change)
     amount = candidate.amount if candidate.amount is not None else 1.0
 
+    # An adjustment the car declares with no step has no grid, and a change
+    # cannot be placed on one. That is a different answer from being out of
+    # range, and saying which is which is what lets the driver know whether
+    # the car can be adjusted at all.
+    if not parameter.stores_click_index and parameter.step <= 0.0:
+        return Resolution(
+            candidate=candidate,
+            reason=(
+                f"{parameter.key} declares no step ({parameter.step:g}), so there is no "
+                "grid to place a change on"
+            ),
+        )
+
     after = _target(parameter, current, direction, amount, candidate.amount_unit)
     if after is None:
         return Resolution(

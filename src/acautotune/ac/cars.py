@@ -371,13 +371,19 @@ def _parameters_from_setup_ini(text: str) -> dict[str, SetupParameter]:
             # Not an adjustment: `[DISPLAY_METHOD]`, `[GEARS]` and similar
             # declare behaviour rather than a value.
             continue
+        # A step the car declares is kept as it declares it, even a zero.
+        # A zero step says the adjustment has no grid, and the rest of the
+        # tool refuses a change it cannot place on one; folding it to 1.0
+        # here would silently move the value onto a grid the car never
+        # described. Only a step the car does not declare at all falls back.
+        declared_step = section.get_float("STEP")
         parameters[section.name.upper()] = SetupParameter(
             key=section.name.upper(),
             name=section.get("NAME", section.name) or section.name,
             tab=section.get("TAB", "") or "",
             minimum=minimum,
             maximum=maximum,
-            step=section.get_float("STEP", 1.0) or 1.0,
+            step=1.0 if declared_step is None else declared_step,
             show_clicks=section.get_int("SHOW_CLICKS", 0) or 0,
             help_key=section.get("HELP", "") or "",
         )
