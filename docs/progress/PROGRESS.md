@@ -1601,5 +1601,19 @@ ARB_FRONT softer 1: ARB_FRONT was moved from 4 to 1 on 2026-10-26 and the
 
 Recorded in ADR-0021.
 
+### A round that measured the wrong car says so
+
+The game records the setup it ran and the log does not, so the loop's own
+verification now checks that the car in the round that followed really was
+running the change. A round that measured a car the change never reached is
+not a measurement of the change, and the tool says so and records the
+verdict as unclear rather than as a result.
+
+This matters because the change reaches the car by two routes at once: the
+app asks the game to make it in the running session, and the program writes
+the file the game keeps. The game may well write that file over the
+program's copy when the session restarts, so the two routes cover each
+other, and the check is what says which of them the round was measured on.
+
 
 

@@ -1234,7 +1234,7 @@ def _verify_round(
 ) -> None:
     """Check the last round's change against the round before it."""
     from .diagnosis.rules import default_rules
-    from .diagnosis.verify import verify
+    from .diagnosis.verify import Verification, verify
     from .telemetry.balance import measure
     from .telemetry.features import analyse
     from .telemetry.ingest import read_log
@@ -1264,6 +1264,29 @@ def _verify_round(
         )
     colour = {"confirmed": "green", "falsified": "red"}.get(result.verdict, "yellow")
     console.print(f"[{colour}]{result.verdict}[/]: {result.reason}")
+
+    # Did the car actually run the change? The game recorded the setup it ran
+    # and the log did not. A round that measured a car the change never
+    # reached is not a measurement of the change, and saying so is the
+    # difference between a result and a guess.
+    from .diagnosis.atlas import Measure, Response
+
+    fitted = session_setup(paths.setups_root, args.car, after_log)
+    fitted_value = None if fitted is None else fitted.get(parameter)
+    if fitted_value is not None and abs(fitted_value - after_value) > 1e-9:
+        console.print(
+            f"[yellow]the session ran {parameter} = {fitted_value:g}, not "
+            f"{after_value:g}: the change did not reach the car, so this round "
+            f"measures the car as it was[/]"
+        )
+        result = Verification(
+            verdict=result.verdict if result.verdict == "unclear" else "unclear",
+            measurements=result.measurements,
+            reason=(
+                "the change was not fitted to the car, so the measures are about the "
+                "car as it was"
+            ),
+        )
 
     # What the change was worth in lap time. This is the objective of the
     # search: the measures say whether the mechanism held, and the lap time
@@ -1305,13 +1328,6 @@ def _verify_round(
             f"  the best laps of the rounds measured here move by {scatter:.3f} s on "
             f"their own, so this difference is {difference / scatter:.0f} times that"
         )
-
-    from .diagnosis.atlas import Measure, Response
-
-    # The setup the measured session ran, as the game recorded it. It is the
-    # setup the change is judged against, and it is what the fastest run
-    # has to be named with.
-    fitted = session_setup(paths.setups_root, args.car, after_log)
 
     atlas.record(
         Response(
