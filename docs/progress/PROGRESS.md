@@ -1643,6 +1643,26 @@ priors, and the prescription quotes the prior for the adjustment it is
 about to change: the rule says what should happen, and the prior says what
 happened here.
 
+### The time layer starts from the car's own data
+
+Every car declares how much lift and drag each of its wings makes at each
+angle of attack, in a table of its own, and how much of that the ride
+height takes away. The tool reads those tables and works out the force a
+wing makes at a speed: the pressure of the air, times the area of the wing,
+times the coefficient the table gives.
+
+On the Z4 GT3 the rear wing makes 0.4015 of lift at the five degrees the
+car declares and 0.425 at six, so one more click of it adds 96 N of
+downforce at 200 km/h, 54 N at 150 and 149 N at 250. The car's own report
+says so.
+
+What is not built is the other half of the time layer: the grip the tyres
+give with that load, the speed profile it produces over the racing line and
+the lap time that follows. The grip needs the tyre model the car declares,
+and the calibration needs the patch's own physics, which is off on this
+machine, so the aero channels the game would read downforce from read zero
+here.
+
 ### A round that measured the wrong car says so
 
 The game records the setup it ran and the log does not, so the loop's own

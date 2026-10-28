@@ -87,6 +87,30 @@ def _physics_note(paths: AcPaths, spec) -> str:
     )
 
 
+def _aero_note(spec) -> None:
+    """What the car declares about its wings, and what one click of a wing does.
+
+    The lift and the drag of a wing come from the car's own tables, so the
+    force a wing makes at a speed is a fact about the car rather than an
+    estimate by this tool. The angle the wing is shown at is the one the car
+    declares, which is the angle it runs at before anybody moves it.
+    """
+    from .ac.aero import downforce_difference_n
+
+    for wing in spec.aero.wings:
+        if wing.section not in spec.parameters:
+            continue
+        before = wing.angle_deg
+        difference = downforce_difference_n(
+            spec.aero, 200.0, {wing.section: before}, {wing.section: before + 1.0}
+        )
+        console.print(
+            f"the {wing.name.lower()} wing: the car declares it at {before:g} degrees "
+            f"of angle, and one more click at 200 km/h adds {difference:.0f} N of "
+            f"downforce"
+        )
+
+
 def cmd_cars(args: argparse.Namespace) -> int:
     paths = _paths(args)
     kinds = classify_cars(paths.install_root)
@@ -115,6 +139,7 @@ def cmd_cars(args: argparse.Namespace) -> int:
             f"{front if front is not None else '?'} / {rear if rear is not None else '?'} psi"
         )
     console.print(_physics_note(paths, spec))
+    _aero_note(spec)
     table = Table("parameter", "name", "tab", "range", "step", "stored as")
     for parameter in spec.parameters.values():
         table.add_row(

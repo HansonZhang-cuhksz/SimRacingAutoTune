@@ -31,10 +31,11 @@ for one car is wrong for the next.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .acd import AcdArchive
+from .aero import Aero, read_aero
 from .ini import find_section, read_ini
 
 
@@ -157,6 +158,7 @@ class CarSpec:
     steer_ratio: float | None = None
     wheelbase_m: float | None = None
     version: str | None = None
+    aero: Aero = field(default_factory=lambda: Aero(car_id=""))
     damper_zones: tuple[DamperZone, ...] = ()
 
     @property
@@ -451,6 +453,11 @@ def read_car(install_root: Path, car_id: str) -> CarSpec:
     handling = _handling_from_car_files(install_root, car_id)
     suspension_text, _ = _read_data_file(install_root, car_id, "suspensions.ini")
 
+    def read_data(name: str) -> str | None:
+        """One of the car's own data files, loose or out of the packed archive."""
+        text, _source = _read_data_file(install_root, car_id, name)
+        return text
+
     return CarSpec(
         car_id=car_id,
         root=car_root,
@@ -465,6 +472,7 @@ def read_car(install_root: Path, car_id: str) -> CarSpec:
         damper_zones=damper_zones_from_sections(read_ini(suspension_text))
         if suspension_text
         else (),
+        aero=read_aero(read_data, car_id),
     )
 
 
