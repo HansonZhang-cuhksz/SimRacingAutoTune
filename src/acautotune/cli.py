@@ -41,6 +41,11 @@ console = Console()
 #: How long the car is given to settle after the session is restarted.
 RESTART_SETTLE_S = 3.0
 
+#: How long the program waits for a session before it looks at the screen for
+#: the Drive button. A session that is already running appears at once, and
+#: the game takes a few seconds to show its menu.
+PRESS_DRIVE_AFTER_S = 6.0
+
 #: The word that makes the conversation write the change it was given.
 APPLY_COMMAND = "apply"
 
@@ -1525,10 +1530,10 @@ def cmd_tune(args: argparse.Namespace) -> int:
             try:
                 if round_number == 1:
                     console.print(
-                        "[dim]waiting for the session; press Drive in the game if it is "
-                        "at its main menu[/]"
+                        "[dim]waiting for the session; the program presses Drive in the "
+                        "game if it is at its main menu[/]"
                     )
-                car_state = rig.wait(args.wait, _session_hint(paths))
+                car_state = _wait_for_the_session(rig.wait, paths, args.wait)
                 distance = distance_to_line(track_data.ai_line, car_state)
                 if distance > TRACK_TOLERANCE_M:
                     console.print(
@@ -1862,6 +1867,17 @@ def cmd_sweep(args: argparse.Namespace) -> int:
     best_log: Path | None = None
 
     try:
+        # The sweep needs a session before it can restart one, so the session
+        # is asked for first -- and the game is pressed to start one if it is
+        # waiting at its menu.
+        _wait_for_the_session(
+            lambda timeout, hint: wait_for_the_session(
+                args.car_index, timeout_s=timeout, hint=hint
+            ),
+            paths,
+            args.wait,
+        )
+
         for index, value in enumerate(values, start=1):
             console.print(f"[bold]value {index} of {len(values)}: {key} = {value:g}[/]")
 
@@ -2944,6 +2960,42 @@ def cmd_chat(args: argparse.Namespace) -> int:
             )
 
 
+def _wait_for_the_session(wait, paths: AcPaths, timeout_s: float):
+    """Wait for the session, and press Drive if the game is waiting for one.
+
+    The game waits at its menu for somebody to press Drive, and the program
+    presses it itself: the button is found on the screen and clicked. The wait
+    is given a short while first, so that a session that is already running is
+    not disturbed, and the button is only pressed when the session has not come
+    on its own.
+
+    A game that is not showing its menu is not a fault here. The program says
+    what it saw and keeps waiting, because the session may still start.
+    """
+    from .reference.screen import ScreenError, press_drive
+
+    try:
+        return wait(PRESS_DRIVE_AFTER_S, _session_hint(paths))
+    except Exception:
+        # The wait gave up, which means there is no session yet.
+        pass
+
+    console.print(
+        "no session yet, so the program is looking for the Drive button on the "
+        "screen"
+    )
+    try:
+        clicked = press_drive()
+        console.print(
+            f"  pressed Drive at {clicked.x}, {clicked.y}; the button's picture agreed "
+            f"to {clicked.score:.2f}"
+        )
+    except ScreenError as error:
+        console.print(f"  [yellow]{error}[/]")
+
+    return wait(timeout_s, _session_hint(paths))
+
+
 def _session_hint(paths: AcPaths) -> str:
     """What the game is waiting for, in the words the game uses.
 
@@ -2962,6 +3014,36 @@ def _session_hint(paths: AcPaths) -> str:
     )
 
 
+def cmd_drive_button(args: argparse.Namespace) -> int:
+    """Take a picture of the Drive button, or press it.
+
+    The button's picture is taken once, by a person, with the mouse over the
+    button. Every run after that is automatic: the program finds the button on
+    the screen by that picture and clicks it.
+    """
+    from .reference.screen import ScreenError, capture_template, press_drive
+
+    if args.capture:
+        try:
+            path = capture_template()
+        except ScreenError as error:
+            console.print(f"[red]{error}[/]")
+            return 1
+        console.print(f"[green]taken[/] the picture is at {path}")
+        return 0
+
+    try:
+        clicked = press_drive()
+    except ScreenError as error:
+        console.print(f"[red]{error}[/]")
+        return 1
+    console.print(
+        f"[green]pressed[/] Drive at {clicked.x}, {clicked.y}; the button's picture "
+        f"agreed to {clicked.score:.2f}, and it was found on look {clicked.found_in}"
+    )
+    return 0
+
+
 def cmd_drive(args: argparse.Namespace) -> int:
     """Drive the car round the track by itself, and say what it did.
 
@@ -2977,7 +3059,6 @@ def cmd_drive(args: argparse.Namespace) -> int:
         TRACK_TOLERANCE_M,
         DriveError,
         drive_the_laps,
-        wait_for_the_session,
     )
 
     paths = _paths(args)
@@ -3018,8 +3099,8 @@ def cmd_drive(args: argparse.Namespace) -> int:
 
     session_control = SessionControl()
     try:
-        car_state = wait_for_the_session(
-            args.car_index, timeout_s=args.wait, hint=_session_hint(paths)
+        car_state = _wait_for_the_session(
+            _rig_for(args).wait, paths, args.wait
         )
         distance = distance_to_line(track_data.ai_line, car_state)
         if distance > TRACK_TOLERANCE_M:
@@ -3473,6 +3554,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="how long to wait for the session, in seconds",
     )
     drive_cmd.set_defaults(func=cmd_drive)
+
+    button_cmd = sub.add_parser(
+        "drive-button",
+        help="take or press the Drive button on the game's menu",
+    )
+    button_cmd.add_argument(
+        "--capture",
+        action="store_true",
+        help="take a picture of the button, with the mouse over it, instead of "
+        "pressing it",
+    )
+    button_cmd.set_defaults(func=cmd_drive_button)
 
     chat_cmd = sub.add_parser(
         "chat",
