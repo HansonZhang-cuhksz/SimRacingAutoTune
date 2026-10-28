@@ -94,3 +94,37 @@ def test_the_bridge_log_directory_is_inside_the_project() -> None:
     output = Path(match.group(1).strip())
     project = Path(__file__).resolve().parent.parent
     assert project in output.parents, f"{output} is not inside {project}"
+
+#: Library functions that appeared after 3.3. The parse above cannot see these:
+#: `contextlib.suppress` is a perfectly ordinary expression in the 3.4 grammar
+#: and simply does not exist in the game's interpreter, where it would raise
+#: AttributeError in the middle of a session. This is a list of the traps, not
+#: a proof of compatibility -- the proof is running on 3.3 -- but combined with
+#: the parse and the import list it covers the ways this has actually gone wrong.
+TOO_NEW_TO_CALL = {
+    "suppress": "contextlib.suppress, 3.4",
+    "isclose": "math.isclose, 3.5",
+    "scandir": "os.scandir, 3.5",
+    "removeprefix": "str.removeprefix, 3.9",
+    "removesuffix": "str.removesuffix, 3.9",
+    "nullcontext": "contextlib.nullcontext, 3.7",
+    "fromisoformat": "datetime.fromisoformat, 3.7",
+    "cache": "functools.cache, 3.9",
+    "reciprocal": "math.reciprocal, 3.11",
+}
+
+
+@pytest.mark.parametrize("path", SOURCES, ids=lambda p: p.name)
+def test_the_bridge_calls_nothing_the_game_does_not_have(path: Path) -> None:
+    """A call the parser accepts and the interpreter lacks is the worst kind.
+
+    It loads, it runs, and it raises inside the session, which is where the
+    game swallows it without saying so.
+    """
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Attribute):
+            continue
+        trap = TOO_NEW_TO_CALL.get(node.attr)
+        if trap is not None:
+            pytest.fail(f"{path.name} calls {node.attr}, which is {trap}")

@@ -12,6 +12,20 @@ from acautotune.ac.ini import find_section, read_ini
 AC_ROOT = Path(r"C:\SteamLibrary\steamapps\common\assettocorsa")
 HAS_AC = (AC_ROOT / "content" / "cars").is_dir()
 
+#: The two cars these tests name, and whether this machine has them. A test
+#: that fails because a car was uninstalled is measuring the machine's content
+#: and not the code, and the content changes while the project is worked on.
+#:
+#: The Cadillac is skipped when it is absent, because it is a second example
+#: used to show a difference and its absence is not a defect. The Z4 GT3 is
+#: deliberately not skipped on: it is this project's reference case, every
+#: number in the plan and the progress log is about that car, and a suite that
+#: stayed green without it would be quiet about the one thing it cannot do.
+CADILLAC = AC_ROOT / "content" / "cars" / "cadillac_ct5v_blackwing_c"
+Z4 = AC_ROOT / "content" / "cars" / "bmw_z4_gt3"
+HAS_CADILLAC = CADILLAC.is_dir()
+HAS_Z4 = Z4.is_dir()
+
 
 def test_ini_keeps_repeated_sections_apart() -> None:
     """`[FRONT]` and `[FRONT_1]` are different compounds and must not merge."""
@@ -118,7 +132,9 @@ def test_the_damper_bands_are_read_from_the_cars_own_file() -> None:
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(not HAS_AC, reason="Assetto Corsa is not installed")
+@pytest.mark.skipif(
+    not HAS_CADILLAC, reason="the Cadillac is not installed on this machine"
+)
 def test_reads_ideal_pressures_from_the_tyres_file() -> None:
     car = read_car(AC_ROOT, "cadillac_ct5v_blackwing_c")
     assert car.compounds
@@ -195,7 +211,11 @@ def test_a_car_without_a_version_declares_none(tmp_path: Path) -> None:
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(not HAS_AC, reason="Assetto Corsa is not installed")
+@pytest.mark.skipif(
+    not (HAS_Z4 and HAS_CADILLAC),
+    reason="two cars of different data versions are needed, and this machine has "
+    "no Cadillac or no Z4 GT3",
+)
 def test_the_cars_of_the_machine_declare_the_version_they_run() -> None:
     """Only the cars whose data is in the patch's own format run its physics."""
     from acautotune.reference.settings import car_runs_patch_physics
