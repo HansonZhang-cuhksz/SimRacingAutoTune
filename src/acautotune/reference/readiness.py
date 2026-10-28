@@ -100,6 +100,13 @@ class Readiness:
         lines = [self.physics.description, self.custom_ai.description]
         if not self.physics.value:
             lines.append(
+                "the patch's own physics is off for every car, so the channels it "
+                "would read the downforce and the suspension forces from read zero; the "
+                "car's behaviour with the patch's own physics on is not the behaviour "
+                "the atlas's priors were measured on, and turning it on is the owner's "
+                "decision"
+            )
+            lines.append(
                 "a car that is not marked for the patch's own physics cannot be driven "
                 "by the program by hand; the game's autopilot drives any car"
             )
