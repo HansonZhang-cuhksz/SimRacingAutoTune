@@ -50,13 +50,23 @@ def game_executable(install_root: Path) -> Path:
 def _wait_for_the_game_to_close(timeout_s: float) -> None:
     """Wait for the game that is running to close.
 
-    The patch publishes a file for every car of a running session, so the
-    file is there exactly while the game is up.
+    The game keeps one instance at a time: a second one starts and closes
+    again at once. So the program waits for the game that was running to go
+    before it starts a new one, and it says so when the game does not come up.
+
+    The game is taken to be running when its window is up, and not only when a
+    session is running: a game sitting at its menu is a game that is running,
+    and starting a second one then would close the second one at once.
     """
+    from .screen import the_game_window
+
+    def running() -> bool:
+        return published() or the_game_window() is not None
+
     deadline = time.monotonic() + timeout_s
-    while published() and time.monotonic() < deadline:
+    while running() and time.monotonic() < deadline:
         time.sleep(0.5)
-    if published():
+    if running():
         raise GameError(
             "the game is already running; close it before the program starts it"
         )
@@ -67,7 +77,14 @@ def start_game(install_root: Path, timeout_s: float = START_TIMEOUT_S) -> None:
 
     The game is started from its own folder, because that is where it looks
     for its own files.
+
+    The game is up when its window is up, and that is what is waited for here.
+    The session is a different thing: the game waits at its menu for Drive to
+    be pressed, and the program presses it, so waiting here for a session that
+    only the press can start would wait for the thing it is meant to cause.
     """
+    from .screen import the_game_window
+
     executable = game_executable(install_root)
     _wait_for_the_game_to_close(CLOSE_TIMEOUT_S)
     try:
@@ -81,10 +98,10 @@ def start_game(install_root: Path, timeout_s: float = START_TIMEOUT_S) -> None:
         raise GameError(f"the game did not start: {error}") from None
 
     deadline = time.monotonic() + timeout_s
-    while not published():
+    while the_game_window() is None:
         if time.monotonic() > deadline:
             raise GameError(
-                f"the game did not come up within {timeout_s:.0f} seconds; it writes a "
-                "file for every car of a running session, and no such file appeared"
+                f"the game did not come up within {timeout_s:.0f} seconds: its window "
+                "did not appear, so the program has nothing to press Drive on"
             )
         time.sleep(0.5)

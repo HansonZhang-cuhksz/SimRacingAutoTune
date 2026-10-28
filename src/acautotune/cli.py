@@ -3090,12 +3090,19 @@ def cmd_drive(args: argparse.Namespace) -> int:
     )
 
     if args.launch and not published():
-        console.print("starting the game")
-        try:
-            start_game(paths.install_root)
-        except GameError as error:
-            console.print(f"[red]{error}[/]")
-            return 1
+        from .reference.screen import the_game_window
+
+        if the_game_window() is None:
+            console.print("starting the game")
+            try:
+                start_game(paths.install_root)
+            except GameError as error:
+                console.print(f"[red]{error}[/]")
+                return 1
+        else:
+            console.print(
+                "[dim]the game is already up; the program presses Drive in it[/]"
+            )
 
     session_control = SessionControl()
     try:

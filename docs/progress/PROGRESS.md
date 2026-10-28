@@ -2709,6 +2709,27 @@ reason names the command and what it needs:
 With the picture there, the check says the other thing: the program presses the
 game's Drive button by itself, so a stint needs nobody at the keyboard.
 
+### Two defects in the path the program will take, found before the stint
+
+Both would have shown up in the first live stint and not in any test, because
+both are about what the game is doing while it is not yet driving.
+
+**Starting the game waited for a session.** A session is published while it is
+running, and a session only starts when Drive is pressed, so `start_game` was
+waiting for the very thing it was meant to cause -- for a hundred and twenty
+seconds, and then a failure. The game is up when its *window* is up, and that
+is what is waited for now.
+
+**Deciding that the game was already running looked only at a published
+session.** A game sitting at its menu is a game that is running -- it is not
+publishing a session, because a session has not started -- and the game keeps
+one instance at a time, so the program would have started a second one, which
+the game closes at once. The window counts as the game being up, and `--launch`
+now says so instead of starting a second copy.
+
+`tests/test_game_start.py` covers both, with the game's window and the
+published file stood in for.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.
