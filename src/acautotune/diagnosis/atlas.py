@@ -97,6 +97,10 @@ class Response:
     lap_time_after_s: float | None = None
     pace_before: float | None = None
     pace_after: float | None = None
+    lap_time_median_before_s: float | None = None
+    lap_time_median_after_s: float | None = None
+    laps_before: int | None = None
+    laps_after: int | None = None
     verdict: str = "unclear"
     log: str = ""
     setup: dict[str, float] = field(default_factory=dict)
@@ -220,6 +224,31 @@ class Atlas:
             return None
         return min(timed, key=lambda response: response.lap_time_after_s)
 
+    def lap_time_scatter(self, car_id: str, track_id: str) -> float | None:
+        """How much the best lap of a round moves on its own, here.
+
+        The best laps of the rounds that were measured on this car at this
+        track say how much the driving alone moves the number, because a
+        round that changed nothing about the car is the only way to see it.
+        The measure is the median absolute deviation, so a round that was
+        genuinely different does not widen it.
+
+        Below three rounds there is nothing to measure it from, and the
+        answer is None: a yardstick that is guessed is worse than none.
+        """
+        times = [
+            float(response.lap_time_after_s)
+            for response in self.responses
+            if response.car_id.casefold() == car_id.casefold()
+            and response.track_id.casefold() == track_id.casefold()
+            and response.lap_time_after_s is not None
+        ]
+        if len(times) < 3:
+            return None
+        middle = _median(times)
+        deviations = [abs(value - middle) for value in times]
+        return 1.4826 * _median(deviations)
+
 
 # --- reading and writing ------------------------------------------------
 
@@ -276,6 +305,14 @@ def _from_json(entry: object, path: Path, index: int) -> Response:
         lap_time_after_s=_optional_number(entry, "lap_time_after_s", path, where),
         pace_before=_optional_number(entry, "pace_before", path, where),
         pace_after=_optional_number(entry, "pace_after", path, where),
+        lap_time_median_before_s=_optional_number(
+            entry, "lap_time_median_before_s", path, where
+        ),
+        lap_time_median_after_s=_optional_number(
+            entry, "lap_time_median_after_s", path, where
+        ),
+        laps_before=_optional_number(entry, "laps_before", path, where),
+        laps_after=_optional_number(entry, "laps_after", path, where),
         verdict=_optional_text(entry, "verdict", path, where, "unclear"),
         log=_optional_text(entry, "log", path, where, ""),
         setup=_setup(entry.get("setup"), path, where),
@@ -338,6 +375,10 @@ def _to_json(response: Response) -> dict[str, object]:
         "lap_time_after_s": _round(response.lap_time_after_s),
         "pace_before": _round(response.pace_before),
         "pace_after": _round(response.pace_after),
+        "lap_time_median_before_s": _round(response.lap_time_median_before_s),
+        "lap_time_median_after_s": _round(response.lap_time_median_after_s),
+        "laps_before": _round(response.laps_before),
+        "laps_after": _round(response.laps_after),
         "verdict": response.verdict,
         "log": response.log,
         "setup": {key: _round(value) for key, value in response.setup.items()},
@@ -380,6 +421,17 @@ def _round(value: float | None) -> float | None:
     if value is None:
         return None
     return round(float(value), PRECISION)
+
+
+def _median(values: list[float]) -> float:
+    """The middle value, which a ruined lap does not move."""
+    if not values:
+        raise ValueError("the median of nothing")
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / 2.0
 
 
 def _write_atomic(path: Path, text: str) -> None:

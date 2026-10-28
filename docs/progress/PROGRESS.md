@@ -1489,5 +1489,22 @@ What is left is the driving test itself, and the tool now refuses to start
 it for nothing: the app is installed and current, the bridge works, and the
 session file says what the game is waiting for.
 
+### What the lap time can carry
+
+The six sessions on disk for the Z4 GT3 at Magione say how much the lap time
+can be trusted. The changes the atlas records moved the understeer ratio at
+every step: 1.210, 1.175, 1.137, 1.130. The lap time over the same steps
+moved +0.641, -0.666, -0.010 and -0.081 seconds. The two agree, and they do
+not agree equally well: the ratio separates the setups at every step, and
+the lap time only when the change was worth about half a second. The mean
+lap time separates nothing at all, because the spread of the laps in a
+stint is ten to seventeen seconds and the ruined laps are in it.
+
+So the search ranks by the car's behaviour and the lap time is the report.
+Every round now records the best lap, the median lap, the number of laps
+and the pace, and the atlas measures how much the best lap of a round moves
+on its own on this car here, so that the report can say how many times
+that the difference is. Recorded in ADR-0019.
+
 
 

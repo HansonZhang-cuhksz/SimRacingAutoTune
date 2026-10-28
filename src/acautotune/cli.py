@@ -1147,6 +1147,12 @@ def _report_the_best(paths: AcPaths, args: argparse.Namespace, atlas) -> None:
         f"{best.measured_at[:10]}, after {best.parameter} "
         f"{best.before:g} -> {best.after:g}"
     )
+    if best.lap_time_median_after_s is not None:
+        console.print(
+            f"  its median lap was {best.lap_time_median_after_s:.3f} s over "
+            f"{best.laps_after or 0} laps, and the pace variation was "
+            f"{(best.pace_after or 0.0) * 100:.2f} %"
+        )
     if not best.setup:
         console.print("[yellow]the setup of that round was not recorded[/]")
         return
@@ -1255,20 +1261,43 @@ def _verify_round(
 
     # What the change was worth in lap time. This is the objective of the
     # search: the measures say whether the mechanism held, and the lap time
-    # says whether the car got faster. The pace is what says whether the
-    # difference can be believed, because a car that went faster because it
-    # was driven better is not a confirmed hypothesis.
+    # says whether the car got faster. The best lap says what the car can
+    # do and the median says what it does most of the time; a change that
+    # moves one and not the other has changed the limit or the consistency.
+    # The pace is what says whether the difference can be believed, because
+    # a car that went faster because it was driven better is not a
+    # confirmed hypothesis.
     lap_before = before_session.best_lap_s
     lap_after = after_session.best_lap_s
+    median_before = before_session.median_lap_s
+    median_after = after_session.median_lap_s
     if lap_before is not None and lap_after is not None:
-        difference = lap_after - lap_before
         console.print(
             f"  best lap {lap_before:.3f} s -> {lap_after:.3f} s "
-            f"({difference:+.3f} s)"
+            f"({lap_after - lap_before:+.3f} s)"
         )
+    if median_before is not None and median_after is not None:
         console.print(
-            f"  pace variation {before_session.pace_variation * 100:.2f} % -> "
-            f"{after_session.pace_variation * 100:.2f} %"
+            f"  median lap {median_before:.3f} s -> {median_after:.3f} s "
+            f"({median_after - median_before:+.3f} s)"
+        )
+    console.print(
+        f"  {len(before_session.valid_laps)} laps then "
+        f"{len(after_session.valid_laps)} laps, pace variation "
+        f"{before_session.pace_variation * 100:.2f} % -> "
+        f"{after_session.pace_variation * 100:.2f} %"
+    )
+
+    # How much of the difference the driving alone could have produced. The
+    # best laps of the rounds measured on this car here say how much the
+    # number moves on its own, so a difference is called a result only when
+    # it is bigger than that.
+    scatter = atlas.lap_time_scatter(args.car, args.track)
+    if scatter is not None and scatter > 0.0 and lap_before is not None and lap_after is not None:
+        difference = abs(lap_after - lap_before)
+        console.print(
+            f"  the best laps of the rounds measured here move by {scatter:.3f} s on "
+            f"their own, so this difference is {difference / scatter:.0f} times that"
         )
 
     from .diagnosis.atlas import Measure, Response
@@ -1295,6 +1324,10 @@ def _verify_round(
             lap_time_after_s=lap_after,
             pace_before=before_session.pace_variation,
             pace_after=after_session.pace_variation,
+            lap_time_median_before_s=median_before,
+            lap_time_median_after_s=median_after,
+            laps_before=len(before_session.valid_laps),
+            laps_after=len(after_session.valid_laps),
             verdict=result.verdict,
             log=after_log.name,
             setup=dict(fitted.values) if fitted is not None else {},

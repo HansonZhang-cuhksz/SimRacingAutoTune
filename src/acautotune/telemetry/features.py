@@ -104,6 +104,23 @@ class SessionAnalysis:
         return min(lap.lap_time_s for lap in laps)
 
     @property
+    def median_lap_s(self) -> float | None:
+        """The middle lap time, which a ruined lap does not move.
+
+        The best lap says what the car can do when everything went right, and
+        the median says what the car does most of the time. A change that
+        moves one and not the other has changed the car's limit or its
+        consistency, and those are different things.
+        """
+        times = sorted(lap.lap_time_s for lap in self.valid_laps if lap.lap_time_s > 0)
+        if not times:
+            return None
+        middle = len(times) // 2
+        if len(times) % 2:
+            return times[middle]
+        return (times[middle - 1] + times[middle]) / 2.0
+
+    @property
     def pace_variation(self) -> float:
         """The spread of lap times as a fraction of their mean.
 

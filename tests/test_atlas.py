@@ -106,6 +106,52 @@ def test_the_fastest_run_of_another_car_is_not_this_car_s(tmp_path: Path) -> Non
     assert Atlas.load(path).best("cadillac_ct5v_blackwing_c", "magione") is None
 
 
+def test_how_much_the_best_lap_moves_on_its_own_is_measured(tmp_path: Path) -> None:
+    """The best laps of the rounds say how much the driving alone moves the
+    number, and one round that was different does not widen it."""
+    path = tmp_path / "atlas.json"
+    atlas = Atlas.load(path)
+    for lap in (71.990, 71.980, 71.899, 72.656):
+        atlas.record(replace(_response(after=1.0), lap_time_after_s=lap))
+
+    scatter = Atlas.load(path).lap_time_scatter("bmw_z4_gt3", "magione")
+
+    assert scatter is not None
+    assert scatter < 0.1, "one round that was different must not widen the yardstick"
+
+
+def test_too_few_rounds_give_no_yardstick(tmp_path: Path) -> None:
+    """A yardstick that is guessed is worse than none."""
+    path = tmp_path / "atlas.json"
+    atlas = Atlas.load(path)
+    atlas.record(_response(after=1.0))
+    atlas.record(replace(_response(after=2.0), lap_time_after_s=71.99))
+
+    assert Atlas.load(path).lap_time_scatter("bmw_z4_gt3", "magione") is None
+
+
+def test_the_shape_of_a_round_survives_a_round_trip(tmp_path: Path) -> None:
+    """The median lap time and the lap count are what say how much the
+    best lap rests on."""
+    path = tmp_path / "atlas.json"
+    Atlas.load(path).record(
+        replace(
+            _response(after=1.0),
+            lap_time_median_after_s=73.087,
+            laps_after=14,
+            lap_time_median_before_s=72.928,
+            laps_before=11,
+        )
+    )
+
+    stored = Atlas.load(path).responses[0]
+
+    assert stored.lap_time_median_after_s == pytest.approx(73.087)
+    assert stored.laps_after == 14
+    assert stored.lap_time_median_before_s == pytest.approx(72.928)
+    assert stored.laps_before == 11
+
+
 
 def test_the_store_finds_what_was_tried_before(tmp_path: Path) -> None:
     path = tmp_path / "atlas.json"
