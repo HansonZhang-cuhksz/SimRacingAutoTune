@@ -145,6 +145,13 @@ deterministic, so it is a check and not a test. What it measures is whether the
 agent hears the driver before the rule book tries to answer: "it won't turn in"
 and "the back steps out" are different cars.
 
+`python scripts/check_complaints.py` asks the rule book the whole complaint space
+-- every symptom it holds, at every phase and every speed regime -- against two
+cars, one that has the adjustments and one that does not. A complaint either gets
+a change the car can make or declines, and a decline is clean when it says why.
+What it reports is how many of each, and any candidate that vanished without a
+reason.
+
 ## Requirements the code must honour
 
 The non-negotiables are in [`AGENTS.md`](AGENTS.md). The three that shape every line of code:
