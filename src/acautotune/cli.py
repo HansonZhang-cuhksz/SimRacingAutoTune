@@ -1533,6 +1533,23 @@ def cmd_tune(args: argparse.Namespace) -> int:
                 console.print(f"[red]{error}[/]")
                 return 1
 
+            if not report.laps:
+                # The likeliest first failure of the whole loop: the session
+                # started, the laps were not completed, and the round has
+                # nothing to measure. Said plainly and named, rather than
+                # failing inside a min() of an empty list.
+                console.print(
+                    "[red]the car finished no lap in this round[/]"
+                )
+                console.print(
+                    "[yellow]the session started but no lap was completed. What to "
+                    "check, in order: that the app in the game took the car over "
+                    "(`acautotune telemetry` says which build is installed and the "
+                    "app reports its own state), and that the laps were driven on the "
+                    f"track named here ({args.track}).[/]"
+                )
+                return 1
+
             console.print(
                 f"  driven {len(report.laps)} laps, best {min(report.laps) / 1000:.3f} s"
             )
