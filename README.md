@@ -152,6 +152,12 @@ a change the car can make or declines, and a decline is clean when it says why.
 What it reports is how many of each, and any candidate that vanished without a
 reason.
 
+`python scripts/check_answers.py` runs the conversation's whole non-interactive
+path over a set of complaints -- the model reads the complaint, the rule book
+prescribes, the facts are built, the model narrates -- and prints each answer.
+What it counts is the answers that carried a number the tool did not take. Its
+own name detection is coarse, so the answers are printed and have to be read.
+
 ## Requirements the code must honour
 
 The non-negotiables are in [`AGENTS.md`](AGENTS.md). The three that shape every line of code:
