@@ -1469,5 +1469,25 @@ the folder to copy and the place to copy it to: the app that hands the car
 to the autopilot, and the bridge build that carries the change of the setup
 between two rounds.
 
+### Both are in place now
+
+The app that hands the car to the autopilot is in the game's own folder of
+Lua apps, and the bridge in the game is the 0.5.0 build. The tool says so:
+the app in the game is 2.0, the current one, and the bridge in the game is
+0.5.0, the current one. The bridge's self-test drives the copy that is
+installed in the game and it writes its rows, so the build in the game is
+known to work rather than taken on trust.
+
+The app's switch to the autopilot is made on the same condition as the
+version that drove the car on 27 October: the car the program names is
+switched over unless the game is already driving it. The extra condition
+that was tried on top of that, asking whether the car is the player's, was
+dropped: it was not measured, and a condition that was not measured is a
+condition that can keep the car standing still.
+
+What is left is the driving test itself, and the tool now refuses to start
+it for nothing: the app is installed and current, the bridge works, and the
+session file says what the game is waiting for.
+
 
 

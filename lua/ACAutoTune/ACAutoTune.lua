@@ -53,8 +53,9 @@ local function apply()
   end
 
   -- The autopilot is the game's own driver and it drives the player's car.
-  -- A car the game already drives by itself is left alone.
-  if not autopilotOn and car.isUserControlled == true and car.isAIControlled ~= true then
+  -- A car the game already drives by itself is left alone, and the switch
+  -- is made once: it invalidates the lap it is made in.
+  if not autopilotOn and car.isAIControlled ~= true then
     physics.setCarAutopilot(true)
     autopilotOn = true
   end
