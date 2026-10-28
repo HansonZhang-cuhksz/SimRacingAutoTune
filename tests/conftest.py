@@ -27,10 +27,19 @@ def no_real_state(tmp_path: Path, monkeypatch):
     """
     from acautotune.diagnosis import instruction as instruction_module
     from acautotune.paths import AcPaths, discover
+    from acautotune.reference import screen
 
     monkeypatch.setattr(
         instruction_module, "DEFAULT_PATH", tmp_path / "instruction.json"
     )
+
+    # The picture of the Drive button is a one-time thing the owner does, like
+    # installing the bridge, and the pre-flight check refuses a stint without
+    # it. A test stands in for a machine where that has been done, with a
+    # picture in the scratch folder that is never looked at.
+    button = tmp_path / "drive-button.png"
+    button.write_bytes(b"")
+    monkeypatch.setattr(screen, "TEMPLATE_PATH", button)
 
     real = discover()
     documents = tmp_path / "documents"

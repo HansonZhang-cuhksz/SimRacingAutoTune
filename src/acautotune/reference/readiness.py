@@ -46,6 +46,11 @@ class Readiness:
     car_id: str | None = None
     telemetry_folder: Path | None = None
     telemetry_writable: bool = True
+    #: Whether the program can press the Drive button by itself, and where the
+    #: picture of the button is. The game offers no way to ask for a session
+    #: from outside, so the button is found on the screen and clicked, and the
+    #: picture it is found by is taken once by a person.
+    drive_button: Path | None = None
 
     @property
     def reasons(self) -> tuple[str, ...]:
@@ -105,6 +110,18 @@ class Readiness:
                 f"it is there"
             )
 
+        # The button the program presses to start a session. Without its
+        # picture the program can wait for a person to press it, but it cannot
+        # start a stint by itself, and the stint is the whole point.
+        if self.drive_button is None:
+            found.append(
+                "the picture of the game's Drive button has not been taken, so the "
+                "program cannot press it and start a session by itself; put the mouse "
+                "over the button at the game's menu and run "
+                "`acautotune drive-button --capture`, which is one press of Enter and "
+                "is done once"
+            )
+
         return tuple(found)
 
     @property
@@ -134,6 +151,11 @@ class Readiness:
                 "a car that is not marked for the patch's own physics cannot be driven "
                 "by the program by hand; the game's autopilot drives any car"
             )
+        if self.drive_button is not None:
+            lines.append(
+                "the program presses the game's Drive button by itself, so a stint "
+                "needs nobody at the keyboard"
+            )
         return tuple(lines)
 
 
@@ -152,6 +174,8 @@ def readiness(
     into.
     """
     versions = bridge_state(install_root)
+    from .screen import TEMPLATE_PATH
+
     return Readiness(
         app=lua_state(install_root),
         bridge=check_bridge(install_root),
@@ -165,6 +189,7 @@ def readiness(
         telemetry_writable=(
             True if telemetry_folder is None else _can_write(telemetry_folder)
         ),
+        drive_button=TEMPLATE_PATH if TEMPLATE_PATH.is_file() else None,
     )
 
 

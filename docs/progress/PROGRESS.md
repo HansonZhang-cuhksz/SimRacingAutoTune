@@ -2696,6 +2696,19 @@ that. The check against the real screen did.
 The capture of the button's picture, once. Until it is taken, the program says
 so plainly and names the command that takes it.
 
+The pre-flight check now carries it, like the bridge and the app. A stint that
+the program cannot start by itself is a stint that would be lost waiting for
+somebody who may not be there, so the run is refused with the reason, and the
+reason names the command and what it needs:
+
+    the picture of the game's Drive button has not been taken, so the program
+    cannot press it and start a session by itself; put the mouse over the
+    button at the game's menu and run `acautotune drive-button --capture`,
+    which is one press of Enter and is done once
+
+With the picture there, the check says the other thing: the program presses the
+game's Drive button by itself, so a stint needs nobody at the keyboard.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.
