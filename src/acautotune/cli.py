@@ -2098,14 +2098,14 @@ def _write_the_instruction(
     return write_instruction(INSTRUCTION_PATH, instruction)
 
 
-def _grip_of(paths: AcPaths, car_id: str, before_log, after_log):
-    """The grip the tyres made in the session before and the one after.
+def _grip_of_log(paths: AcPaths, car_id: str, log):
+    """The grip the tyres made in one session, or None when it cannot be taken.
 
     A change is judged by its measures and by its lap time, and the grip is
     the third reading: it says how much of the tyre was used, which is why a
-    change worked rather than only whether it did. It is None on both sides
-    when the car does not declare its mass or no curve can be read, because a
-    grip that was not measured is not a grip of zero.
+    change worked rather than only whether it did. It is None when the car does
+    not declare its mass or no curve can be read, because a grip that was not
+    measured is not a grip of zero.
     """
     from .ac.cars import read_car, read_car_file
     from .ac.tyres import read_tyres
@@ -2114,24 +2114,26 @@ def _grip_of(paths: AcPaths, car_id: str, before_log, after_log):
 
     spec = read_car(paths.install_root, car_id)
     if not spec.mass_kg:
-        return None, None
+        return None
 
     tyres = read_tyres(lambda name: read_car_file(paths.install_root, car_id, name))
     curve = None
     if tyres and tyres[0].performance_curve.points:
         curve = tyres[0].performance_curve
 
-    found = []
-    for log in (before_log, after_log):
-        try:
-            measured = measure_grip(log, spec.mass_kg, curve)
-        except GripError:
-            found.append(None)
-            continue
-        found.append(
-            measured.mu_corrected if measured.mu_corrected is not None else measured.mu
-        )
-    return found[0], found[1]
+    try:
+        measured = measure_grip(log, spec.mass_kg, curve)
+    except GripError:
+        return None
+    return measured.mu_corrected if measured.mu_corrected is not None else measured.mu
+
+
+def _grip_of(paths: AcPaths, car_id: str, before_log, after_log):
+    """The grip the tyres made in the session before and the one after."""
+    return (
+        _grip_of_log(paths, car_id, before_log),
+        _grip_of_log(paths, car_id, after_log),
+    )
 
 
 def _verify_round(
@@ -2478,20 +2480,22 @@ def cmd_chat(args: argparse.Namespace) -> int:
         bias = float(value) if value is not None else None
 
     diagnosis = diagnose(report, session, declared_brake_bias=bias)
+
+    # The memory is read before the plan is made, because the plan consults it
+    # and the facts the conversation is given include what a sweep measured
+    # here. Reading it once is also what makes the plan, the facts and the
+    # record at the end of the conversation talk about the same history.
+    track_id = args.at or "unknown"
+    atlas_path = (
+        Path(__file__).resolve().parents[2] / "var" / "atlas" / f"{args.car}__{track_id}.json"
+    )
+    atlas = Atlas.load(atlas_path)
+
     plan_result = plan(
         spec,
         _fitted_setup(paths, args.car),
         diagnosis,
-        refuses_tried(
-            Atlas.load(
-                Path(__file__).resolve().parents[2]
-                / "var"
-                / "atlas"
-                / f"{args.car}__{args.at or 'unknown'}.json"
-            ),
-            args.car,
-            args.at or "unknown",
-        ),
+        refuses_tried(atlas, args.car, track_id),
         _pricer_for(
             paths,
             spec,
@@ -2528,25 +2532,51 @@ def cmd_chat(args: argparse.Namespace) -> int:
                 f"the time layer says that change is {abs(plan_result.worth_s):.3f} "
                 f"seconds a lap {sign} on this track."
             )
+
+    # The grip the tyres made, which says how much of the tyre the session
+    # used and not only how fast it was. It is measured from the same log, and
+    # it is left out rather than set to zero where it cannot be taken.
+    grip = _grip_of_log(paths, args.car, log)
+    if grip is not None:
+        lines.append(
+            f"the grip the tyres made in this session, sideways force over the load "
+            f"with the temperature divided out, was {grip:.3f}."
+        )
+
+    # What a sweep measured here, when one was run. A sweep is the strongest
+    # thing the tool knows about an adjustment, because it held the car, the
+    # track and the driver still, and the conversation should be able to say
+    # what it found.
+    swept = atlas.sweeps
+    for sweep in swept:
+        best = sweep.best
+        if best is None:
+            continue
+        lines.append(
+            f"a sweep of {sweep.parameter} on {sweep.measured_at[:10]} drove "
+            f"{len(sweep.timed)} values and {best.value:g} was fastest at "
+            f"{float(best.best_lap_s or 0.0):.3f} seconds."
+        )
+
+    numbers = {
+        **{name: value for name, value in diagnosis.measurements},
+        **(
+            {"lap_time_worth_of_the_change": abs(plan_result.worth_s)}
+            if plan_result is not None and plan_result.worth_s is not None
+            else {}
+        ),
+        **({"grip": grip} if grip is not None else {}),
+        **{
+            f"the_fastest_{sweep.parameter.lower()}": float(sweep.best.value)
+            for sweep in swept
+            if sweep.best is not None
+        },
+    }
     facts = Facts(
         lines=tuple(lines),
-        numbers={
-            **{name: value for name, value in diagnosis.measurements},
-            **(
-                {"lap_time_worth_of_the_change": abs(plan_result.worth_s)}
-                if plan_result is not None and plan_result.worth_s is not None
-                else {}
-            ),
-        },
+        numbers=numbers,
     )
 
-    atlas_path = (
-        Path(__file__).resolve().parents[2]
-        / "var"
-        / "atlas"
-        / f"{args.car}__{args.at or 'unknown'}.json"
-    )
-    atlas = Atlas.load(atlas_path)
     if atlas.responses:
         facts = Facts(
             lines=facts.lines
@@ -2574,6 +2604,11 @@ def cmd_chat(args: argparse.Namespace) -> int:
         "to stop.[/]"
     )
 
+    # What has been said in this conversation, so that an answer to a question
+    # arrives with the question. A clarification read on its own is a sentence
+    # with nothing to attach it to.
+    said: list[str] = []
+
     while True:
         try:
             message = clean_text(input("you: "))
@@ -2589,14 +2624,21 @@ def cmd_chat(args: argparse.Namespace) -> int:
             continue
 
         try:
-            heard = intake(candidates, message)
+            heard = intake(candidates, message, tuple(said))
         except (LlmError, IntakeError) as error:
             console.print(f"[red]{error}[/]")
             continue
 
-        if heard.question:
+        said.append(f"the driver said: {message}")
+        if heard.asks_for_something_open:
             console.print(f"[yellow]{heard.question}[/]")
+            said.append(f"you asked: {heard.question}")
             continue
+        if heard.question:
+            # Everything the rule book keys on was stated, so the answer is
+            # given now and the question is offered as something that would
+            # sharpen it rather than as a condition of answering.
+            console.print(f"[dim]one thing that would sharpen this: {heard.question}[/]")
 
         book = Playbook(default_rules())
         prescription = book.prescribe(heard.complaint)

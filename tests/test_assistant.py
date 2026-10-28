@@ -41,7 +41,7 @@ def test_a_complaint_is_read_from_the_model_s_answer() -> None:
     assert heard.complaint.symptom_class == "understeer"
     assert heard.complaint.phase == "entry"
     assert heard.complaint.context == ("pushes on turn-in",)
-    assert heard.complete
+    assert not heard.asks_for_something_open
 
 
 def test_an_answer_wrapped_in_words_is_still_read() -> None:
@@ -91,8 +91,45 @@ def test_a_missing_thing_the_driver_has_to_say_is_asked_for() -> None:
 
     heard = read_complaint(answer)
 
-    assert not heard.complete
+    assert heard.asks_for_something_open
     assert heard.question == "Is it the slow corners or the fast ones?"
+
+
+def test_a_question_about_a_field_the_driver_stated_is_not_asked() -> None:
+    """A model asked for the one thing that would change its answer always
+    finds something, even when it has been told the phase, the speed and that
+    the symptom repeats. A complaint that stated them is answerable now, and
+    interrogating the driver about it wastes his time."""
+    answer = json.dumps(
+        {
+            "symptom_class": "understeer",
+            "phase": "entry",
+            "speed_regime": "low",
+            "context": ["entry", "low speed", "every lap"],
+            "question": "Does the understeer occur at turn-in or after steering is held?",
+        }
+    )
+
+    heard = read_complaint(answer)
+
+    assert not heard.asks_for_something_open
+    assert heard.question
+    assert heard.complaint.phase == "entry"
+    assert heard.complaint.speed_regime == "low"
+
+
+def test_one_open_field_is_enough_to_ask() -> None:
+    """The phase stated and the speed open is still one thing worth asking."""
+    answer = json.dumps(
+        {
+            "symptom_class": "understeer",
+            "phase": "entry",
+            "speed_regime": "any",
+            "question": "Slow corners or fast ones?",
+        }
+    )
+
+    assert read_complaint(answer).asks_for_something_open
 
 
 def test_the_facts_are_the_numbers_the_tool_measured() -> None:

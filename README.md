@@ -101,12 +101,17 @@ fastest and whether that is a result: the difference has to clear the scatter of
 sweep's own points, and a sweep whose points scatter by more than the gap reports
 that it found nothing.
 
-`drive`, `tune`, `sweep` and `chat` need the game running and the telemetry bridge
-installed, and `drive`, `tune` and `sweep` refuse to start a stint when the installed
-bridge is not the build the tool was written against, or when the app that hands the
-car to the game's own autopilot is not in the game. The app lives in this project's
+`drive`, `tune` and `sweep` need the game running and the telemetry bridge
+installed, and they refuse to start a stint when the installed bridge is not the
+build the tool was written against, or when the app that hands the car to the
+game's own autopilot is not in the game. The app lives in this project's
 `lua/ACAutoTune` folder and belongs in the game's `apps/lua/ACAutoTune` folder;
 `acautotune telemetry` says which of the two the game has.
+
+`chat` needs a log and a model that answers; it does not need the game. It reads
+the session from the log, and it reaches the game only when you type `apply` and
+the game happens to be running, which is what puts the change into the car
+without loading a file by hand.
 
 
 
