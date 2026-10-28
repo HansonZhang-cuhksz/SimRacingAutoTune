@@ -1033,10 +1033,11 @@ def cmd_tune(args: argparse.Namespace) -> int:
         for round_number in range(1, args.rounds + 1):
             console.print(f"[bold]round {round_number} of {args.rounds}[/]")
             try:
-                console.print(
-                    "[dim]waiting for the session; press Drive in the game if it is "
-                    "at its main menu[/]"
-                )
+                if round_number == 1:
+                    console.print(
+                        "[dim]waiting for the session; press Drive in the game if it is "
+                        "at its main menu[/]"
+                    )
                 car_state = wait_for_the_session(
                     args.car_index, timeout_s=args.wait, hint=_session_hint(paths)
                 )
