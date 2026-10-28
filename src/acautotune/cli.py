@@ -632,6 +632,59 @@ def cmd_analyse(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_atlas(args: argparse.Namespace) -> int:
+    """What this car has been told here, and what came of it.
+
+    The record is the history; the knowledge is what a change does on this
+    car, here: how far one step of an adjustment moves the symptom it was
+    meant to move, and what it costs in lap time.
+    """
+    from .diagnosis.atlas import Atlas
+    from .diagnosis.priors import priors
+
+    paths = _paths(args)
+    spec = read_car(paths.install_root, args.car)
+    track_id = args.at or "unknown"
+    atlas = Atlas.load(
+        Path(__file__).resolve().parents[2] / "var" / "atlas" / f"{args.car}__{track_id}.json"
+    )
+
+    if not atlas.responses:
+        console.print(f"[yellow]nothing has been tried on {args.car} at {track_id} yet[/]")
+        return 0
+
+    console.print(f"[bold]what {args.car} has been told at {track_id}:[/]")
+    for response in atlas.responses:
+        console.print(
+            f"  {response.measured_at[:10]}  {response.parameter} "
+            f"{response.before:g} -> {response.after:g}  "
+            f"({response.rule_id}, {response.verdict})"
+        )
+
+    found = priors(atlas, spec, args.car, track_id)
+    if not found:
+        console.print(
+            "[dim]no change has been measured on this car here yet, so there is "
+            "nothing to know about it[/]"
+        )
+        return 0
+
+    console.print("[bold]what one step of an adjustment does on this car here:[/]")
+    for prior in found:
+        console.print(f"  {prior.describe()}")
+    return 0
+
+
+def _prior_note(spec, atlas, car_id: str, track_id: str, parameter: str) -> str | None:
+    """What this car has already shown for the adjustment a change is about."""
+    from .diagnosis.priors import for_parameter
+
+    found = for_parameter(atlas, spec, car_id, track_id, parameter)
+    if not found:
+        return None
+    return "; ".join(prior.describe() for prior in found)
+
+
 def cmd_diagnose(args: argparse.Namespace) -> int:
     """Diagnose a session and prescribe one change."""
     from .diagnosis.classify import diagnose
@@ -857,6 +910,12 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     console.print(f"  expected: {change.expected}")
     console.print(f"  the cost: {change.counter_effect}")
     console.print(f"  if it does not work: {chosen.falsifier}")
+
+    # What this car has already shown for the adjustment the change is
+    # about. The rule says what should happen; this says what happened here.
+    note = _prior_note(spec, atlas, args.car, track_id, change.parameter)
+    if note:
+        console.print(f"  on this car here: {note}")
 
     skipped = [(r, p) for r, p in resolutions if not r.made]
     if skipped:
@@ -2208,6 +2267,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--save", action="store_true", help="write the change into a new setup file"
     )
     diagnose_cmd.set_defaults(func=cmd_diagnose)
+
+    atlas_cmd = sub.add_parser(
+        "atlas",
+        help="what this car has been told here, and what one step of a change does",
+    )
+    atlas_cmd.add_argument("--car", required=True, help="the car")
+    atlas_cmd.add_argument("--at", default="", help="the track")
+    atlas_cmd.set_defaults(func=cmd_atlas)
 
     verify_cmd = sub.add_parser(
         "verify", help="check a prescription against the session that followed it"

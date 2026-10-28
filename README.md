@@ -59,6 +59,7 @@ acautotune telemetry                  # the logs the in-game bridge wrote
 acautotune laps                       # the laps of the last session, from the telemetry the game wrote itself
 acautotune analyse --file <log>       # the per-lap features of a log
 acautotune diagnose --file <log> --car bmw_z4_gt3      # the diagnosis, and the one change the order asks for
+acautotune atlas --car bmw_z4_gt3 --at magione          # what this car has been told here, and what one step of a change does
 acautotune verify --file <log> --car bmw_z4_gt3        # check a prescription against the session that followed it
 acautotune drive --car bmw_z4_gt3 --track magione      # the car driven by the game's own autopilot
 acautotune tune --car bmw_z4_gt3 --track magione       # drive, measure, change one thing, drive again

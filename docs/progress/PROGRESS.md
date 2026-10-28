@@ -1622,6 +1622,27 @@ never computed it. On the Z4 GT3 at Magione the front sits 0.4 mm higher
 than the rear on the average lap, and the analysis prints it beside the dive
 and the squat.
 
+### The priors: what one step of a change does on this car
+
+The atlas stored every attempt, and the knowledge that comes out of it was
+not being taken. The priors are now derived from the atlas and are what a
+race engineer keeps: that one click of the front bar on this car moved the
+understeer ratio by so much and cost so much lap time, and that the springs
+did more for the same symptom.
+
+The effect is given per step, and the step is the car's own: an adjustment
+the car stores as a click index is counted in clicks, and one it stores as
+a physical value is counted in the steps the car declares. On the Z4 GT3 at
+Magione the atlas now says that one click of the front bar moved the
+understeer ratio by 0.0115 and cost 0.214 s a lap, that one step of the
+front spring moved it by 0.0731 and gained 0.025 s, and that one step of
+the rear wing moved it by 0.0023 and gained 0.116 s.
+
+`acautotune atlas --car bmw_z4_gt3 --at magione` prints the history and the
+priors, and the prescription quotes the prior for the adjustment it is
+about to change: the rule says what should happen, and the prior says what
+happened here.
+
 ### A round that measured the wrong car says so
 
 The game records the setup it ran and the log does not, so the loop's own
