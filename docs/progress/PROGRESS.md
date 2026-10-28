@@ -1883,6 +1883,48 @@ The rule only fires on a change the model can price. A candidate the model
 has nothing to say about is not a reason to stop, because nothing is known
 about it.
 
+## 2026-10-28 -- the pressure law is not in the log, and the sweep that would measure it
+
+Work is on the branch `local-agent`.
+
+### The attempt
+
+The tuning order starts at the pressures, and the time layer is silent there,
+so the model says nothing exactly where the search begins. The log carries the
+pressure each tyre ran at, the temperature, the load and the lateral
+acceleration, so a law of grip against pressure looked like it was on disk.
+
+Two readings were made. The first binned every cornering sample by pressure
+after dividing out the car's own temperature curve, and found no shape: 1.10 to
+1.20 with no order to it, because it also mixed a fast sweeper with a hairpin.
+The second held the named corner fixed, which is the tightest comparison the
+log gives, and there six of the ten corners fall with pressure, three rise, and
+one falls then rises.
+
+### What was decided
+
+The law is not derived from this data, and the model keeps saying nothing about
+the pressures. Three reasons, each sufficient on its own: the pressures span 4.4
+psi and a corner's samples span 2 to 3 whole psi, one pressure holds half to
+nine tenths of every corner's samples, and the pressure rises with how hard the
+lap was pushed, so the comparison is confounded by the driving in the same
+direction as the effect. ADR-0024 records it.
+
+What would settle it is a controlled sweep: the same car, track and reference
+driver, with only the cold pressures changed between stints. The reference
+driver is what makes it controlled, because the line and the inputs are then
+the same at every pressure. That is the first thing worth spending on the first
+live session, and it is the first stage of the order anyway.
+
+### What else it found
+
+The grip a corner is taken at varies between corners by about 20 % even after
+the temperature is divided out, so the car is not at one uniform limit round the
+lap. That does not weaken the model's answer, because the model reports a
+change and a proportional change in the limit scales every corner alike. It does
+say that an absolute grip prediction would need the path, and the model does not
+make one.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.
