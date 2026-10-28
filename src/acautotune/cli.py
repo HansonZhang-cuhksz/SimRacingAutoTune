@@ -2423,7 +2423,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
     measurements back. It decides nothing: the numbers in its answer are the
     numbers the tool computed, and the tool prints them too.
     """
-    from .assistant.answer import Facts, answer
+    from .assistant.answer import answer
     from .assistant.client import (
         DEFAULT_CONFIG,
         ENV_API_KEY,
@@ -2506,97 +2506,52 @@ def cmd_chat(args: argparse.Namespace) -> int:
         ),
     )
 
-    lines = [
-        f"The car is a {spec.car_id}.",
-        *(f"{name} = {value:.4f}" for name, value in diagnosis.measurements),
-        *(
-            f"the driver says: {line}"
-            for symptom in diagnosis.symptoms
-            for line in symptom.evidence
-        ),
-        f"the session held {len(report.laps)} laps the game counted.",
-    ]
+    # The facts the model is given are built in the conversation layer, so the
+    # conversation and the check that runs it over a set of complaints are
+    # looking at the same set of numbers.
+    from .assistant.facts import Material, for_the_driver
+
+    change_line = ""
     if plan_result is not None:
         change = plan_result.change
-        lines.append(
-            f"the change the tool would make: {change.parameter} "
-            f"{change.before_stored:g} -> {change.after_stored:g}, by the rule "
-            f"{plan_result.prescription.rule_id}."
+        change_line = (
+            f"{change.parameter} {change.before_stored:g} -> "
+            f"{change.after_stored:g}, by the rule {plan_result.prescription.rule_id}"
         )
-        # What the time layer says the change is worth, so the conversation
-        # can say it. A change the model has nothing to say about adds
-        # nothing here, and the model is not told a number it does not have.
-        if plan_result.worth_s is not None:
-            sign = "faster" if plan_result.worth_s < 0 else "slower"
-            lines.append(
-                f"the time layer says that change is {abs(plan_result.worth_s):.3f} "
-                f"seconds a lap {sign} on this track."
-            )
 
-    # The grip the tyres made, which says how much of the tyre the session
-    # used and not only how fast it was. It is measured from the same log, and
-    # it is left out rather than set to zero where it cannot be taken.
     grip = _grip_of_log(paths, args.car, log)
-    if grip is not None:
-        lines.append(
-            f"the grip the tyres made in this session, sideways force over the load "
-            f"with the temperature divided out, was {grip:.3f}."
-        )
-
-    # What a sweep measured here, when one was run. A sweep is the strongest
-    # thing the tool knows about an adjustment, because it held the car, the
-    # track and the driver still, and the conversation should be able to say
-    # what it found.
-    swept = atlas.sweeps
-    for sweep in swept:
-        best = sweep.best
-        if best is None:
-            continue
-        lines.append(
-            f"a sweep of {sweep.parameter} on {sweep.measured_at[:10]} drove "
-            f"{len(sweep.timed)} values and {best.value:g} was fastest at "
-            f"{float(best.best_lap_s or 0.0):.3f} seconds."
-        )
-
-    numbers = {
-        **{name: value for name, value in diagnosis.measurements},
-        **(
-            {"lap_time_worth_of_the_change": abs(plan_result.worth_s)}
-            if plan_result is not None and plan_result.worth_s is not None
-            else {}
-        ),
-        **({"grip": grip} if grip is not None else {}),
-        **{
-            f"the_fastest_{sweep.parameter.lower()}": float(sweep.best.value)
-            for sweep in swept
-            if sweep.best is not None
-        },
-    }
-    facts = Facts(
-        lines=tuple(lines),
-        numbers=numbers,
+    swept = tuple(
+        (sweep.parameter, sweep.measured_at[:10], len(sweep.timed), float(sweep.best.value),
+         float(sweep.best.best_lap_s or 0.0))
+        for sweep in atlas.sweeps
+        if sweep.best is not None
     )
-
-    if atlas.responses:
-        facts = Facts(
-            lines=facts.lines
-            + (
-                "what this car has already been told here:",
-                *(
-                    f"{response.measured_at[:10]}  {response.parameter} "
-                    f"{response.before:g} -> {response.after:g}  ({response.verdict})"
-                    + (
-                        ""
-                        if response.lap_time_before_s is None
-                        or response.lap_time_after_s is None
-                        else f", the best lap {response.lap_time_before_s:.3f} s -> "
-                        f"{response.lap_time_after_s:.3f} s"
-                    )
-                    for response in atlas.responses
-                ),
-            ),
-            numbers=facts.numbers,
+    history = tuple(
+        f"{response.measured_at[:10]}  {response.parameter} "
+        f"{response.before:g} -> {response.after:g}  ({response.verdict})"
+        + (
+            ""
+            if response.lap_time_before_s is None or response.lap_time_after_s is None
+            else f", the best lap {response.lap_time_before_s:.3f} s -> "
+            f"{response.lap_time_after_s:.3f} s"
         )
+        for response in atlas.responses
+    )
+    facts = for_the_driver(
+        Material(
+            car_id=spec.car_id,
+            measurements=diagnosis.measurements,
+            evidence=tuple(
+                line for symptom in diagnosis.symptoms for line in symptom.evidence
+            ),
+            laps=len(report.laps),
+            change=change_line,
+            worth_s=None if plan_result is None else plan_result.worth_s,
+            grip=grip,
+            sweeps=swept,
+            history=history,
+        )
+    )
 
     console.print(
         "[dim]the assistant reads what you say and says the tool's own measurements "
