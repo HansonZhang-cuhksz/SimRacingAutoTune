@@ -117,3 +117,40 @@ def test_each_round_adds_a_record_and_the_best_is_chosen_from_all_of_them(
     assert best.lap_time_after_s == pytest.approx(
         min(response.lap_time_after_s for response in again.responses)
     )
+
+
+def test_a_round_that_cannot_tell_says_so(
+    tmp_path: Path, short_log: Path, paths, monkeypatch, capsys
+) -> None:
+    """Not being able to tell whether the change reached the car is not the
+    same as its having reached it, and the round says which of the two it is."""
+    from acautotune import cli
+
+    monkeypatch.setattr(cli, "session_setup", lambda *a, **k: None)
+
+    atlas = Atlas.load(tmp_path / "atlas.json")
+    _run(paths, atlas, short_log, "ARB_FRONT", 4.0, 3.0)
+
+    printed = capsys.readouterr().out
+    assert "did not record which setup this session ran" in printed
+    assert "cannot be checked" in printed
+    # the round is still measured, because its laps are real even when the
+    # setup the car ran is unknown
+    assert len(Atlas.load(tmp_path / "atlas.json").responses) == 1
+
+
+def test_a_recorded_setup_that_lacks_the_adjustment_says_so(
+    tmp_path: Path, short_log: Path, paths, monkeypatch, capsys
+) -> None:
+    from acautotune import cli
+    from acautotune.ac.setups import SetupValues
+
+    monkeypatch.setattr(
+        cli, "session_setup", lambda *a, **k: SetupValues(values={"ARB_REAR": 5.0})
+    )
+
+    atlas = Atlas.load(tmp_path / "atlas.json")
+    _run(paths, atlas, short_log, "ARB_FRONT", 4.0, 3.0)
+
+    printed = capsys.readouterr().out
+    assert "does not carry ARB_FRONT" in printed

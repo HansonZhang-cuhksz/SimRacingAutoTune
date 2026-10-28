@@ -2311,7 +2311,20 @@ def _verify_round(
 
     fitted = session_setup(paths.setups_root, args.car, after_log)
     fitted_value = None if fitted is None else fitted.get(parameter)
-    if fitted_value is not None and abs(fitted_value - after_value) > 1e-9:
+    if fitted is None:
+        # Not being able to tell is not the same as its having reached the car.
+        # The round is still measured, but whether it measured the change is
+        # unknown, and the driver is told which of the two it is.
+        console.print(
+            "[yellow]the game did not record which setup this session ran, so "
+            f"whether {parameter} {after_value:g} reached the car cannot be checked[/]"
+        )
+    elif fitted_value is None:
+        console.print(
+            f"[yellow]the setup the game recorded does not carry {parameter}, so "
+            "whether the change reached the car cannot be checked[/]"
+        )
+    elif abs(fitted_value - after_value) > 1e-9:
         console.print(
             f"[yellow]the session ran {parameter} = {fitted_value:g}, not "
             f"{after_value:g}: the change did not reach the car, so this round "
