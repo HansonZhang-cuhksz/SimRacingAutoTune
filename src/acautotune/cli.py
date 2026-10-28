@@ -1621,6 +1621,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
                 setup,
                 log,
                 found.worth_s,
+                args.track,
             )
             console.print(f"  the instruction is written to {instruction_path}")
             if args.apply:
@@ -2048,18 +2049,24 @@ def _write_the_instruction(
     prescription,
     candidate,
     setup,
-    log: Path | None,
+    log: Path,
     worth_s: float | None,
+    track_id: str,
 ) -> Path:
-    """Write the standing instruction for a change the loop is about to make.
+    """Write the standing instruction for a change the tool is about to make.
 
-    The loop asked the car to change one thing, and that is a contract: there is
-    only ever one standing instruction, and the check after the session is made
-    against it rather than against what the loop remembers. Writing it here is
-    what keeps the loop and `acautotune verify` talking about the same change;
-    without it the instruction on disk would be whichever one `diagnose` last
-    wrote, and a check run afterwards would be checking a prescription nobody
-    drove.
+    A change to the car is a contract: there is only ever one standing
+    instruction, and the check after the session is made against it rather
+    than against what the tool remembers. Both places that change the car --
+    the loop and the conversation's `apply` -- write it here, so the two cannot
+    describe the change differently, and neither leaves an older instruction
+    standing.
+
+    The session the prescription came from is required, because it is what the
+    change is measured against. An instruction without one cannot be read back
+    -- the reader refuses a file that does not say which session it is for --
+    so this refuses to write one rather than leaving a file behind that nothing
+    can check.
     """
     from .diagnosis.instruction import DEFAULT_PATH as INSTRUCTION_PATH
     from .diagnosis.instruction import Expectation, Instruction
@@ -2067,12 +2074,12 @@ def _write_the_instruction(
 
     instruction = Instruction(
         car_id=args.car,
-        track_id=args.track,
+        track_id=track_id,
         rule_id=prescription.rule_id,
         parameter=change.parameter,
         before=change.before_stored,
         after=change.after_stored,
-        log=log.name if log is not None else "",
+        log=log.name,
         written_at=datetime.now().isoformat(timespec="seconds"),
         expectations=(
             tuple(
@@ -2340,10 +2347,17 @@ def _apply_the_change(paths: AcPaths, args: argparse.Namespace, spec, plan_resul
     The file is new and its name says what it is, so the driver can load it
     in the game and see what the program decided.
 
+    What is written is the change the *tool* decided on, never a number the
+    model said: the model describes the car and the tool chooses the value.
+
     When the game is running, the change is also asked for in the running
     session, so that it reaches the car without the driver loading the file
     by hand. The answer the app gives is printed, because a change that did
     not take is not a change.
+
+    The standing instruction is written with it, through the same writer the
+    loop uses, so that a session driven after this is checked against this
+    change and not against whatever was written before it.
     """
     from .ac.setups import write_setup
 
@@ -2363,6 +2377,16 @@ def _apply_the_change(paths: AcPaths, args: argparse.Namespace, spec, plan_resul
     )
     target = _setup_folder(paths, args.car) / name
     write_setup(target, updated)
+    _write_the_instruction(
+        args,
+        change,
+        plan_result.prescription,
+        plan_result.candidate,
+        setup,
+        Path(args.file),
+        plan_result.worth_s,
+        args.at or args.track or "unknown",
+    )
     _ask_the_game_to_make_the_change(change)
     return target
 
