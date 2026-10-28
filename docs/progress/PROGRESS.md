@@ -2368,3 +2368,113 @@ tests affordable at all.
 ### Blocked
 
 - The stint in the game still waits for the owner.
+
+## 2026-10-28 -- a change that cost time is taken back out
+
+Work is on the branch `local-agent`.
+
+### The defect
+
+The atlas refuses a direction that lost time, so the search stops repeating it.
+It does not take the change out of the car. The loss stayed fitted, and the next
+round then diagnosed a car worse than the one before it and built its change on
+top of the loss -- a search walking away from the optimum it was asked to find,
+while every record in the atlas said the rounds were being compared fairly.
+
+### What landed
+
+`_verify_round` now returns what it measured, and the loop asks it whether the
+loss is bigger than the lap time moves on its own here. When it is,
+`_take_the_change_back` puts the adjustment back where it was, by both of the
+routes that carry a change: a setup file of its own named for the revert, and,
+with `--apply`, the file the game keeps and a request to the app in the running
+session. A revert that reached only one of the two would leave the car and the
+file disagreeing, which is the confusion the two routes exist to prevent.
+
+A loss inside the scatter is the driving, and a change is not undone on the
+strength of the driving. The two questions stay separate: whether the mechanism
+held, and whether the car got faster. A falsified change that gained time is
+not reverted, and a change that was confirmed and cost two tenths is.
+
+The revert is asked of the app as request zero, because it is not a
+prescription and must not be mistaken for one.
+
+### The tests
+
+Seven in `tests/test_revert.py` on the number alone: a loss bigger than the
+scatter, a loss inside it, a gain, a car that stood still, no scatter to compare
+with, one of the two sessions untimed, and a falsified change that still reports
+its cost. Two more in `tests/test_loop.py` run the loop with the check supplied
+and prove the wiring: the revert file is written, the same adjustment comes back
+out, the app is asked for the old value as request zero, and the file the game
+keeps is put back as well. The second of those proves the other branch, that a
+difference the driving could have made writes nothing and asks nothing.
+
+### Blocked
+
+- The stint in the game still waits for the owner.
+
+## 2026-10-28 -- my own tests wrote into the driver's setup
+
+Work is on the branch `local-agent`. This entry is a defect I caused and what it
+cost, written down because the next person to add a test that runs a command has
+to know it can happen.
+
+### What happened
+
+Seven tests for the tuning loop were added and run. The loop writes the game's
+own `last.ini` when `--apply` is set, and the tests ran it with `apply: True`
+against the real paths. Between 20:44 and 20:48 the user's setup for the BMW Z4
+GT3 at `generic` was overwritten four times with setups the tests made up, and
+four `autotune-*.ini` files were left in their `magione` folder. The standing
+instruction in `var/instruction.json`, which is written by the same rounds, was
+overwritten as well.
+
+The tests passed. Nothing in them said they were writing the driver's files.
+
+### What it cost
+
+Five parameters of a saved setup were changed: `DAMP_BUMP_LF`, `DAMP_BUMP_RF`,
+`TOE_OUT_LF`, `TOE_OUT_RF` and `WING_2`. The car would have been driven on a
+setup nobody chose. The instruction file held a prescription for a log called
+`cut.csv`, which does not exist.
+
+No copy of the original file predated the writes, so it was reconstructed from
+evidence captured earlier in the same session rather than from memory:
+
+  * `DAMP_BUMP_LF = 9`, from a dump of this file printed at the start;
+  * `TOE_OUT_LF = 5` and `TOE_OUT_RF = 5`, from the prescription printed
+    "TOE_OUT_LF: mark 5 -> 4  TOE_OUT_RF: mark 5 -> 4";
+  * `WING_2 = 5`, from "WING_2: 5 -> 6" and the atlas's recorded `before` of 5.0;
+  * `DAMP_BUMP_RF = 9` is **inferred** from the other corner of the same axle
+    and is not evidenced.
+
+The five were put back with the tool's own document machinery, so the rest of
+the file kept its values, order and line endings. `acautotune diagnose` now
+prescribes `TOE_OUT_LF: mark 5 -> 4` again, which is exactly what it prescribed
+before the damage -- the check that the repair is right. The four
+`autotune-*.ini` files the tests created were moved to the trash.
+
+The instruction was rewritten by running `diagnose` on the real session, so it
+now names a change that belongs to a session that exists.
+
+### What now stops it
+
+`tests/test_loop.py` has an autouse fixture that points the command at a scratch
+documents folder holding a copy of the setup, and at a scratch instruction file.
+The loop's writes land there. The seven tests still pass, and the real files are
+no longer touched -- the instruction's modification time is unchanged across a
+full run, which is how the fix was checked.
+
+### The second defect this exposed
+
+`scripts/check_commands.py` had been calling `diagnose` "refused" while it was
+in fact crashing on an `AttributeError`: the command line catches an exception,
+prints `SomeError: message` and exits 1, and the checker could not tell that
+from a refusal it had chosen. It now reads for that shape and calls it a fault.
+That is how the `AttributeError` in `diagnose` was found at all -- it had been
+sitting behind a green check.
+
+### Blocked
+
+- The stint in the game still waits for the owner.
