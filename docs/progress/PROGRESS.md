@@ -1856,6 +1856,20 @@ absence and not a fault.
 The conversation is given the same number as a fact, so when a provider
 answers it can say what a change is worth and not only what it should do.
 
+### And the model chooses within a stage
+
+The tuning order stays a gate: the first stage that has any change to make
+is the stage the change comes out of, and no later stage is looked at while
+it has one. Within that stage the time layer now chooses, because two
+changes that are both mechanically valid are not equally good. A change the
+model says costs time does not win its own stage, and a change the model
+cannot price keeps its place behind the ones it can, ranked as unknown
+rather than as worth nothing.
+
+That is the exit gate of P5 in miniature: between two mechanically valid
+alternatives the faster one wins, and the discipline that decides which
+alternatives are valid is untouched.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.

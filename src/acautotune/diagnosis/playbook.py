@@ -357,11 +357,12 @@ def plan(
     proposals.sort(key=lambda item: (item[0], item[1], item[2]))
 
     skipped: list[tuple[Candidate, str]] = []
-    for _stage, _confidence, _order, prescription, candidate in proposals:
+
+    def passes(candidate: Candidate, prescription: Prescription):
+        """The change this candidate would make, or the reason it cannot be made."""
         resolution = resolve(spec, setup, candidate)
         if not resolution.made:
-            skipped.append((candidate, resolution.reason))
-            continue
+            return None, resolution.reason
         if tried is not None:
             reason = tried(
                 resolution.change.parameter,
@@ -369,28 +370,69 @@ def plan(
                 resolution.change.after_stored,
             )
             if reason is not None:
-                skipped.append((candidate, reason))
-                continue
-        worth = None
-        if price is not None:
-            reason = price.refusal(
-                resolution.change.parameter,
-                resolution.change.before_stored,
-                resolution.change.after_stored,
-            )
-            if reason is not None:
-                skipped.append((candidate, reason))
-                continue
-            worth = price.worth(
-                resolution.change.parameter,
-                resolution.change.before_stored,
-                resolution.change.after_stored,
-            )
-        return Plan(
-            prescription=prescription,
-            change=resolution.change,
-            candidate=candidate,
-            skipped=tuple(skipped),
-            worth_s=worth,
+                return None, reason
+        if price is None:
+            return resolution.change, ""
+        reason = price.refusal(
+            resolution.change.parameter,
+            resolution.change.before_stored,
+            resolution.change.after_stored,
         )
+        if reason is not None:
+            return None, reason
+        return resolution.change, ""
+
+    # Walk the tuning order a stage at a time. The stage is the gate: the
+    # first stage that has any change that can be made is the one the change
+    # comes out of, and no later stage is considered while it has one.
+    index = 0
+    while index < len(proposals):
+        stage = proposals[index][0]
+        end = index
+        while end < len(proposals) and proposals[end][0] == stage:
+            end += 1
+
+        # Within the stage, the time layer chooses. Two changes that are both
+        # mechanically valid are not equally good, and the one the model says
+        # is worth more is the one to spend a stint on. Without a model the
+        # rule's own confidence decides, which is what it always did.
+        made: list[tuple[float, int, object, Prescription, Candidate, float | None]] = []
+        for position in range(index, end):
+            _stage, _confidence, order, prescription, candidate = proposals[position]
+            change, reason = passes(candidate, prescription)
+            if change is None:
+                skipped.append((candidate, reason))
+                continue
+            worth = None if price is None else price.worth(
+                change.parameter, change.before_stored, change.after_stored
+            )
+            # A change the model cannot price is ranked as if it were worth
+            # nothing and reported as worth nothing known: the two are not
+            # the same statement, and the answer has to keep them apart.
+            made.append(
+                (
+                    0.0 if worth is None else worth,
+                    position - index,
+                    change,
+                    prescription,
+                    candidate,
+                    worth,
+                )
+            )
+
+        if made:
+            # The best price wins; a change the model has nothing to say
+            # about keeps its place behind the ones it can price, and the
+            # rule's confidence breaks the tie among those it cannot.
+            made.sort(key=lambda item: (item[0], item[1]))
+            _key, _position, change, prescription, candidate, worth = made[0]
+            return Plan(
+                prescription=prescription,
+                change=change,
+                candidate=candidate,
+                skipped=tuple(skipped),
+                worth_s=worth,
+            )
+
+        index = end
     return Plan(skipped=tuple(skipped))
