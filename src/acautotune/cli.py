@@ -28,6 +28,7 @@ from .ac.setups import (
     nudge,
     read_setup,
     session_setup,
+    set_physical,
     write_setup,
 )
 from .ac.tracks import list_layouts, list_tracks, read_track
@@ -708,6 +709,131 @@ def _prior_note(spec, atlas, car_id: str, track_id: str, parameter: str) -> str 
     if not found:
         return None
     return "; ".join(prior.describe() for prior in found)
+
+
+def _setup_for(paths: AcPaths, car_id: str, track_id: str, name: str):
+    """The setup the command works from: the one named, or the first one.
+
+    A setup filed under the track comes first, because that is the one the
+    driver uses there; the generic folder holds the fallback.
+    """
+    from .ac.setups import SetupValues
+
+    folders = [track_id] if track_id else []
+    folders += [folder for folder in ("generic", "downloaded") if folder not in folders]
+    candidates: list[Path] = []
+    for folder in folders:
+        candidates.extend(list_setups(paths.setups_root, car_id, folder))
+    if name:
+        for candidate in candidates:
+            if candidate.stem == name or candidate.name == name:
+                return read_setup(candidate), candidate
+        return None, None
+    if candidates:
+        return read_setup(candidates[0]), candidates[0]
+    return SetupValues(), None
+
+
+def cmd_predict(args: argparse.Namespace) -> int:
+    """Say what the model makes of a setup on this track.
+
+    The time layer works from a measured lap: the path the reference driver
+    took, the speeds it took it at, and what the car could do under braking
+    and under power. What it adds is the car's own aerodynamics, so that a
+    change of wing can be priced in lap time.
+
+    The baseline is the measured lap, and the model is checked against it
+    before anything is said about a change.
+    """
+    from .optimization.evaluate import predict
+    from .optimization.reference import measure_reference
+    from .optimization.vehicle import read_vehicle, wing_angles
+    from .telemetry.ingest import read_log
+
+    paths = _paths(args)
+    spec = read_car(paths.install_root, args.car)
+    vehicle = read_vehicle(paths, args.car)
+
+    log_path = Path(args.file) if args.file else _newest_log(paths)
+    if log_path is None or not log_path.is_file():
+        console.print("[red]there is no telemetry log to work from[/]")
+        return 2
+
+    reference = measure_reference(read_log(log_path), args.car, args.at or "")
+
+    setup, setup_path = _setup_for(paths, args.car, args.at or "generic", args.setup or "")
+    if setup is None:
+        console.print(f"[red]there is no setup called {args.setup!r} for this car[/]")
+        return 2
+
+    base_angles = wing_angles(spec, setup)
+    base = predict(reference, vehicle, base_angles, base_angles)
+
+    console.print(f"[bold]the time layer on {args.car} at {args.at or 'this track'}:[/]")
+    console.print(f"  the log              : {log_path.name}")
+    console.print(f"  the measured lap     : {reference.lap_time_s:.3f} s over {reference.length_m:.0f} m")
+    if setup_path is not None:
+        console.print(f"  the setup            : {setup_path.name}")
+    console.print(f"  the model's lap      : {base.lap_time_s:.3f} s")
+    console.print(
+        f"  the model is off by  : {base.error_s:+.3f} s "
+        f"({base.error_s / reference.lap_time_s * 100:+.2f} %)"
+    )
+    console.print(
+        "[dim]the model is measured against this lap, so the difference it "
+        "reports for a change is the difference it can see[/]"
+    )
+
+    if not args.set:
+        return 0
+
+    console.print()
+    console.print("[bold]what the change is worth:[/]")
+    for item in args.set:
+        key, _, raw = item.partition("=")
+        key = key.strip().upper()
+        if not key or not raw:
+            console.print(f"[red]{item!r} is not written as NAME=VALUE[/]")
+            return 2
+        try:
+            physical = float(raw)
+        except ValueError:
+            console.print(f"[red]{raw!r} is not a number[/]")
+            return 2
+        if not spec.has(key):
+            console.print(
+                f"[red]{args.car} has no adjustment called {key}[/]"
+            )
+            return 2
+        parameter = spec.parameter(key)
+        if not parameter.physical_is_legal(physical):
+            console.print(
+                f"[red]{key} is outside the range the car declares "
+                f"({parameter.minimum:g} to {parameter.maximum:g})[/]"
+            )
+            return 2
+        changed = set_physical(spec, setup, key, physical)
+        angles = wing_angles(spec, changed)
+        after = predict(reference, vehicle, base_angles, angles)
+        delta = after.lap_time_s - base.lap_time_s
+        stored = setup.get(key)
+        if stored is None:
+            before_physical = base_angles.get(key, parameter.minimum)
+        else:
+            before_physical = parameter.to_physical(stored)
+        how = describe_change(
+            spec,
+            parameter,
+            parameter.from_physical(before_physical),
+            parameter.from_physical(physical),
+        )
+        console.print(f"  {how}: {delta:+.3f} s a lap")
+        if abs(delta) < 1e-9:
+            console.print(
+                "    [dim]this change does not touch the aerodynamics, so this "
+                "model says nothing about it[/]"
+            )
+    return 0
 
 
 def cmd_diagnose(args: argparse.Namespace) -> int:
@@ -2300,6 +2426,26 @@ def build_parser() -> argparse.ArgumentParser:
     atlas_cmd.add_argument("--car", required=True, help="the car")
     atlas_cmd.add_argument("--at", default="", help="the track")
     atlas_cmd.set_defaults(func=cmd_atlas)
+
+    predict_cmd = sub.add_parser(
+        "predict",
+        help="what the time layer makes of a setup on this track",
+    )
+    predict_cmd.add_argument("--car", required=True, help="the car")
+    predict_cmd.add_argument("--at", default="", help="the track")
+    predict_cmd.add_argument("--file", help="the telemetry log to work from")
+    predict_cmd.add_argument(
+        "--setup",
+        help="the setup to work from, by name; the first one otherwise",
+    )
+    predict_cmd.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="a change to price, written in the car's own units",
+    )
+    predict_cmd.set_defaults(func=cmd_predict)
 
     verify_cmd = sub.add_parser(
         "verify", help="check a prescription against the session that followed it"

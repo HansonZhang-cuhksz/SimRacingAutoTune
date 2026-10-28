@@ -326,6 +326,16 @@ def list_cars_with_physics(install_root: Path) -> list[str]:
     return sorted(car_id for car_id, kind in classify_cars(install_root).items() if kind != "stub")
 
 
+def read_car_file(install_root: Path, car_id: str, filename: str) -> str | None:
+    """Read one of a car's own data files, loose or out of the packed archive.
+
+    Most cars ship their data only inside `data.acd`, so the archive is the
+    normal path and the loose folder is the exception.
+    """
+    text, _source = _read_data_file(install_root, car_id, filename)
+    return text
+
+
 def _read_data_file(install_root: Path, car_id: str, filename: str) -> tuple[str | None, str]:
     """Read one of a car's data files, loose or out of the packed archive.
 

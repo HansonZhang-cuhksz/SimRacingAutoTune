@@ -1690,5 +1690,79 @@ that number compares with, because the program numbers its requests as it
 likes: the loop numbers them by the round and the conversation by the
 moment. The app in the game is version 2.3.
 
+## 2026-10-28 -- the time layer, measured against the lap the car drove
+
+Work is on the branch `local-agent`.
+
+### Landed
+
+- **The time layer.** A new package `optimization/` holds the reference, the
+  model and the comparison. The reference is the fastest lap the game counted
+  in a log: the path the reference driver took, the speeds it took it at, and
+  what the car could do under braking and under power at each speed. Which
+  limit governed the car at each point is read from the log: a car that is
+  slowing down is braking, a car that is turning hard is held by the tyres,
+  anything else is pulling.
+- **The path comes from the yaw rate.** The curvature of the path is the yaw
+  rate the car turned at over the speed it was going, which is the shape of
+  the road the reference driver actually took. It lines up with the corners
+  the track itself names: Traliccio, Vecchi Box, Tornantino, Curva Muro,
+  Zampini and Prima Esse all land where the game's own section file says.
+- **The aero is the car's own data, and the log agrees with it.** At 220 km/h
+  the car's tables give 6081 N of downforce over its weight, and the log
+  shows 6082 N. The wing angle comes from the setup, in the car's own
+  representation: a wing the setup offers an adjustment for takes that
+  adjustment's value, and a wing it does not keeps the angle its aero file
+  declares.
+- **The brakes are limited by the tyres, not by the brakes.** The car
+  declares 4000 Nm of brake torque, which is 9 m/s², and the car actually
+  does 15 to 18 m/s². A model that took the declared torque at its word
+  braked far too early and lost three seconds a lap.
+- **The model reproduces the lap it was measured against.** On the Z4 GT3 at
+  Magione the model gives 71.524 s against a measured 71.532 s, a difference
+  of 8 milliseconds, and the speed profile follows the measured one point by
+  point. `acautotune predict --car bmw_z4_gt3 --at magione --file <log> --
+  set WING_2=6` prints the measurement, the model, the error, and what the
+  change is worth: one click of the rear wing is 0.033 s, three clicks are
+  0.087 s, and taking the front splitter off is 0.043 s slower.
+- **A change that is not the aerodynamics moves nothing.** The model says so
+  rather than inventing a number, because a quasi-static model has nothing to
+  say about a spring rate, a damper or a pressure.
+- **The car's tyres, engine, gears and brakes are read from its own files.**
+  `ac/tyres.py` reads the compound, the radius, the ideal pressure and the
+  curve of grip against temperature; `ac/powertrain.py` reads the torque
+  curve, the gears and the brake torque; the lookup table the cars write
+  moved to `ac/tables.py` so that both readers share it.
+- **Tests.** `tests/test_time_layer.py` and `tests/test_vehicle_data.py`:
+  fifteen tests, of which the ones that need the game are skipped when it is
+  not installed.
+
+### What it means
+
+The plan asked for a quasi-static speed-profile evaluator over the reference
+line, calibrated against telemetry. That is what this is, with the reference
+line measured rather than assumed, and the calibration done by construction:
+the baseline reproduces the measured lap, and the number the tool reports is
+the difference the model can see. The decision is ADR-0022.
+
+The measured grip is stronger than the model needs: the car pulled 1.33 g of
+lateral acceleration as an average over the corners and 1.85 g at the fast
+ones. A model that carried the weight transfer would not have to scale the
+corner speeds at all.
+
+### Next
+
+- The ride height is not covered: the aero tables carry how much of the
+  downforce the height takes away, but the setup gives the height as a rod
+  length, and the conversion between the two has to be derived from the
+  car's own files before the time layer can price it.
+- The time layer should be asked before a prescription is made, so that a
+  change that costs time is not offered because its mechanism held.
+
+### Blocked
+
+- The stint in the game still waits for the owner.
+- The conversation still has no provider on this machine that answers.
+
 
 
