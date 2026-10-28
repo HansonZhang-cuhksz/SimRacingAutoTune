@@ -2147,3 +2147,51 @@ the code.
 
 - The stint in the game still waits for the owner.
 - The conversation still has no provider on this machine that answers.
+
+## 2026-10-28 -- the conversation ran against a model that answers
+
+Work is on the branch `local-agent`.
+
+### What changed on the machine
+
+The provider configuration now holds two providers with usable keys,
+`provider-d96660` at api.kimi.com and `deepseek`. The conversation half of the
+goal had never been run; it has now, and the first two minutes of it found two
+defects that no test could have.
+
+### The defects
+
+**The intake was given only the message just typed.** So a clarifying question
+was useless: the tool asked whether the push started on the brakes, the driver
+answered "after", and the reader was handed the word "after" with no question
+attached to it and no complaint to attach it to. The whole exchange now travels
+with each message, and the first line of it is always kept, because that is the
+complaint.
+
+**A complaint that stated the phase and the speed was still treated as
+incomplete.** `Intake.complete` meant "the model asked nothing", which is not
+the same as "the driver left something out", and a model asked for the one thing
+that would change its answer will always find something. The test is now whether
+a field the rule book keys on reads "any", which is what the model answers when
+the driver did not say. A stated field is answered on; a question about it is
+offered as something that would sharpen the answer, not as a condition of giving
+one.
+
+### The run
+
+Against deepseek-flash, on the log of 27 October: the complaint was read as
+understeer on entry at low speed, the rule book prescribed `understeer-entry` and
+the toe change, and the model narrated it from the tool's own numbers -- the
+entry push, the 13 of 17 laps that agree, and the grip of 1.1968, which the fact
+sheet gained earlier in this session. No number in its answer was one the tool
+had not taken.
+
+### What it means
+
+The second half of the goal is now demonstrated rather than built. What the P2
+gate still asks for is that the first prescribed change matches an experienced
+mechanic's answer, and that needs a mechanic, not a model.
+
+### Blocked
+
+- The stint in the game still waits for the owner.
