@@ -8,7 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from acautotune.diagnosis.atlas import Atlas, AtlasError, Measure, Response
+from acautotune.diagnosis.atlas import (
+    Atlas,
+    AtlasError,
+    Measure,
+    Response,
+    SweepRecord,
+    Swept,
+)
 
 
 def _response(after: float = 1.0) -> Response:
@@ -178,5 +185,192 @@ def test_the_written_file_is_readable_json(tmp_path: Path) -> None:
 
     document = json.loads(path.read_text(encoding="utf-8"))
 
-    assert list(document) == ["responses"]
+    assert list(document) == ["responses", "sweeps"]
     assert document["responses"][0]["parameter"] == "ARB_FRONT"
+    assert document["sweeps"] == []
+
+# --- the sweeps, which are experiments and not responses -------------------
+
+
+def _sweep(parameter: str = "PRESSURE_LF") -> SweepRecord:
+    return SweepRecord(
+        car_id="bmw_z4_gt3",
+        track_id="magione",
+        parameter=parameter,
+        measured_at="2026-10-29T10:00:00",
+        points=(
+            Swept(value=24.0, best_lap_s=72.100, grip=1.180, laps=4),
+            Swept(value=26.0, best_lap_s=71.600, grip=1.210, laps=4),
+            Swept(value=28.0, best_lap_s=72.300, grip=1.170, laps=4),
+        ),
+        notes=("the car, the track and the driver were the same at every value",),
+        compound="Slick Soft",
+        air_temperature_c=22.0,
+        track_temperature_c=31.0,
+    )
+
+
+def test_a_sweep_survives_a_round_trip(tmp_path: Path) -> None:
+    path = tmp_path / "atlas.json"
+    Atlas.load(path).record_sweep(_sweep())
+
+    again = Atlas.load(path)
+
+    assert len(again.sweeps) == 1
+    sweep = again.sweeps[0]
+    assert sweep.parameter == "PRESSURE_LF"
+    assert len(sweep.points) == 3
+    assert sweep.points[1].value == pytest.approx(26.0)
+    assert sweep.points[1].best_lap_s == pytest.approx(71.600)
+    assert sweep.points[1].grip == pytest.approx(1.210)
+    assert sweep.points[1].laps == 4
+    assert sweep.compound == "Slick Soft"
+    assert sweep.track_temperature_c == pytest.approx(31.0)
+
+
+def test_the_fastest_value_of_a_sweep_is_its_best(tmp_path: Path) -> None:
+    path = tmp_path / "atlas.json"
+    Atlas.load(path).record_sweep(_sweep())
+
+    best = Atlas.load(path).sweeps[0].best
+
+    assert best is not None
+    assert best.value == pytest.approx(26.0)
+
+
+def test_a_sweep_of_one_adjustment_is_asked_for_by_name(tmp_path: Path) -> None:
+    path = tmp_path / "atlas.json"
+    atlas = Atlas.load(path)
+    atlas.record_sweep(_sweep("PRESSURE_LF"))
+    atlas.record_sweep(_sweep("ARB_FRONT"))
+
+    found = Atlas.load(path).sweeps_of("bmw_z4_gt3", "magione", "pressure_lf")
+
+    assert len(found) == 1
+    assert found[0].parameter == "PRESSURE_LF"
+
+
+def test_the_sweeps_are_newest_first(tmp_path: Path) -> None:
+    path = tmp_path / "atlas.json"
+    atlas = Atlas.load(path)
+    first = _sweep()
+    second = SweepRecord(
+        car_id=first.car_id,
+        track_id=first.track_id,
+        parameter=first.parameter,
+        measured_at="2026-10-30T10:00:00",
+        points=first.points,
+    )
+    atlas.record_sweep(first)
+    atlas.record_sweep(second)
+
+    found = Atlas.load(path).sweeps_of("bmw_z4_gt3", "magione", "PRESSURE_LF")
+
+    assert [sweep.measured_at[:10] for sweep in found] == ["2026-10-30", "2026-10-29"]
+
+
+def test_a_sweep_that_found_nothing_is_still_kept(tmp_path: Path) -> None:
+    """A sweep whose difference was inside its own scatter is evidence: it
+    says those values are not worth separating."""
+    path = tmp_path / "atlas.json"
+    Atlas.load(path).record_sweep(
+        SweepRecord(
+            car_id="bmw_z4_gt3",
+            track_id="magione",
+            parameter="PRESSURE_LF",
+            measured_at="2026-10-29T10:00:00",
+            points=(Swept(value=24.0, laps=0), Swept(value=26.0, laps=0)),
+            notes=("no value produced a lap the car finished",),
+        )
+    )
+
+    kept = Atlas.load(path).sweeps[0]
+
+    assert kept.best is None
+    assert kept.notes
+
+
+def test_an_atlas_written_before_sweeps_existed_still_loads(tmp_path: Path) -> None:
+    """A file with no sweep list is not a fault: it is an older atlas."""
+    path = tmp_path / "atlas.json"
+    path.write_text(json.dumps({"responses": []}), encoding="utf-8")
+
+    atlas = Atlas.load(path)
+
+    assert atlas.responses == ()
+    assert atlas.sweeps == ()
+
+
+def test_a_sweep_list_that_is_not_a_list_is_an_error(tmp_path: Path) -> None:
+    path = tmp_path / "atlas.json"
+    path.write_text(json.dumps({"responses": [], "sweeps": "no"}), encoding="utf-8")
+
+    with pytest.raises(AtlasError):
+        Atlas.load(path)
+
+
+def test_recording_a_sweep_keeps_the_responses(tmp_path: Path) -> None:
+    """The two kinds of record live in one file and neither replaces the other."""
+    path = tmp_path / "atlas.json"
+    atlas = Atlas.load(path)
+    atlas.record(_response())
+    atlas.record_sweep(_sweep())
+
+    again = Atlas.load(path)
+
+    assert len(again.responses) == 1
+    assert len(again.sweeps) == 1
+
+# --- what the prescription quotes from a sweep -----------------------------
+
+
+def test_the_prescription_quotes_the_fastest_value_of_a_sweep(tmp_path: Path) -> None:
+    """A sweep is the strongest thing the tool knows about an adjustment,
+    because it held everything else still."""
+    from acautotune.cli import _swept_note
+
+    atlas = Atlas.load(tmp_path / "atlas.json")
+    atlas.record_sweep(_sweep())
+
+    note = _swept_note(atlas, "bmw_z4_gt3", "magione", "PRESSURE_LF")
+
+    assert note is not None
+    assert "3 values" in note
+    assert "26" in note
+    assert "71.600" in note
+    assert "1.210" in note
+
+
+def test_nothing_is_quoted_for_an_adjustment_that_was_never_swept(
+    tmp_path: Path,
+) -> None:
+    from acautotune.cli import _swept_note
+
+    atlas = Atlas.load(tmp_path / "atlas.json")
+    atlas.record_sweep(_sweep())
+
+    assert _swept_note(atlas, "bmw_z4_gt3", "magione", "ARB_FRONT") is None
+    assert _swept_note(atlas, "bmw_z4_gt3", "monza", "PRESSURE_LF") is None
+
+
+def test_a_sweep_that_produced_one_lap_says_only_that(tmp_path: Path) -> None:
+    """One value that produced a lap is not a comparison, and the note says
+    what it has rather than calling it a fastest."""
+    from acautotune.cli import _swept_note
+
+    atlas = Atlas.load(tmp_path / "atlas.json")
+    atlas.record_sweep(
+        SweepRecord(
+            car_id="bmw_z4_gt3",
+            track_id="magione",
+            parameter="PRESSURE_LF",
+            measured_at="2026-10-29T10:00:00",
+            points=(Swept(value=26.0, best_lap_s=71.600, laps=4), Swept(value=28.0, laps=0)),
+        )
+    )
+
+    note = _swept_note(atlas, "bmw_z4_gt3", "magione", "PRESSURE_LF")
+
+    assert note is not None
+    assert "26" in note
+    assert "only value" in note

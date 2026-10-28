@@ -106,16 +106,69 @@ class Response:
     setup: dict[str, float] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class Swept:
+    """One value of a swept adjustment, and what the car did at it.
+
+    A sweep is not a response to a prescription: it is a measurement of a
+    law, several points of one adjustment with everything else held still.
+    It is kept apart from the responses for that reason, and it is kept at
+    all because the law it measures is per car, per compound and per track
+    temperature, and throwing it away would mean measuring it again.
+    """
+
+    value: float
+    best_lap_s: float | None = None
+    median_lap_s: float | None = None
+    pace_variation: float | None = None
+    grip: float | None = None
+    laps: int = 0
+
+
+@dataclass(frozen=True)
+class SweepRecord:
+    """One sweep: one adjustment, its values, and what they were worth."""
+
+    car_id: str
+    track_id: str
+    parameter: str
+    measured_at: str
+    points: tuple[Swept, ...] = ()
+    notes: tuple[str, ...] = ()
+    compound: str = ""
+    air_temperature_c: float | None = None
+    track_temperature_c: float | None = None
+
+    @property
+    def timed(self) -> tuple[Swept, ...]:
+        """The values that produced a lap the game counted."""
+        return tuple(point for point in self.points if point.best_lap_s is not None)
+
+    @property
+    def best(self) -> Swept | None:
+        """The value that was fastest, when any value was timed."""
+        timed = self.timed
+        if not timed:
+            return None
+        return min(timed, key=lambda point: point.best_lap_s or float("inf"))
+
+
 class Atlas:
     """The recorded responses for one car and track.
 
     The store is one JSON file. `responses` is everything that has been
     recorded, oldest first, because the order is the argument: the newest
     response is the most recent thing that was tried on this car here.
+
+    `sweeps` holds the experiments, which are a different kind of record: a
+    response is what happened when a change was prescribed, and a sweep is
+    what several values of one adjustment were worth with everything else
+    held still.
     """
 
     path: Path
     responses: tuple[Response, ...]
+    sweeps: tuple[SweepRecord, ...]
 
     def __init__(self, path: Path) -> None:
         """Open the atlas in `path`, reading what has already been recorded.
@@ -126,7 +179,7 @@ class Atlas:
         to remember yet.
         """
         self.path = Path(path)
-        self.responses = _read(self.path)
+        self.responses, self.sweeps = _read(self.path)
 
     @classmethod
     def load(cls, path: Path) -> Atlas:
@@ -148,6 +201,27 @@ class Atlas:
         self.responses = (*self.responses, response)
         self.save()
 
+    def record_sweep(self, sweep: SweepRecord) -> None:
+        """Append one sweep to the atlas and write the file back.
+
+        A sweep is kept even when it found nothing, because a sweep whose
+        difference was inside its own scatter is evidence: it says that
+        those values are not worth separating with this car on this track.
+        """
+        self.sweeps = (*self.sweeps, sweep)
+        self.save()
+
+    def sweeps_of(self, car_id: str, track_id: str, parameter: str) -> tuple[SweepRecord, ...]:
+        """Every sweep of this adjustment here, newest first."""
+        found = [
+            sweep
+            for sweep in self.sweeps
+            if sweep.car_id.casefold() == car_id.casefold()
+            and sweep.track_id.casefold() == track_id.casefold()
+            and sweep.parameter.casefold() == parameter.casefold()
+        ]
+        return tuple(reversed(found))
+
     def save(self) -> None:
         """Write the atlas out to its file.
 
@@ -155,7 +229,10 @@ class Atlas:
         then moved into place, so a crash cannot leave a half-written
         atlas where a complete one was.
         """
-        document = {"responses": [_to_json(response) for response in self.responses]}
+        document = {
+            "responses": [_to_json(response) for response in self.responses],
+            "sweeps": [_sweep_to_json(sweep) for sweep in self.sweeps],
+        }
         text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
         _write_atomic(self.path, text)
 
@@ -253,23 +330,26 @@ class Atlas:
 # --- reading and writing ------------------------------------------------
 
 
-def _read(path: Path) -> tuple[Response, ...]:
-    """Read the responses in an atlas file.
+def _read(path: Path) -> tuple[tuple[Response, ...], tuple[SweepRecord, ...]]:
+    """Read the responses and the sweeps in an atlas file.
 
     A file that is not there, or that is empty, is an atlas with nothing
     in it. A file that is there but cannot be read is an error: treating a
     broken atlas as an empty one would let the next write throw the
     history away.
+
+    A sweep list added to a file written before sweeps existed is not a
+    fault, so a missing list reads as no sweeps.
     """
     try:
         raw = path.read_text(encoding="utf-8")
     except FileNotFoundError:
-        return ()
+        return (), ()
     except OSError as error:
         raise AtlasError(f"cannot read the atlas at {path}: {error}") from error
 
     if not raw.strip():
-        return ()
+        return (), ()
 
     try:
         document = json.loads(raw)
@@ -283,7 +363,17 @@ def _read(path: Path) -> tuple[Response, ...]:
     if not isinstance(entries, list):
         raise AtlasError(f"the atlas at {path} must have a 'responses' list")
 
-    return tuple(_from_json(entry, path, index) for index, entry in enumerate(entries))
+    sweep_entries = document.get("sweeps", [])
+    if not isinstance(sweep_entries, list):
+        raise AtlasError(f"the atlas at {path} must have a 'sweeps' list when it has one")
+
+    return (
+        tuple(_from_json(entry, path, index) for index, entry in enumerate(entries)),
+        tuple(
+            _sweep_from_json(entry, path, index)
+            for index, entry in enumerate(sweep_entries)
+        ),
+    )
 
 
 def _from_json(entry: object, path: Path, index: int) -> Response:
@@ -382,6 +472,74 @@ def _to_json(response: Response) -> dict[str, object]:
         "verdict": response.verdict,
         "log": response.log,
         "setup": {key: _round(value) for key, value in response.setup.items()},
+    }
+
+
+def _sweep_from_json(entry: object, path: Path, index: int) -> SweepRecord:
+    """One recorded sweep, as it was written into the file."""
+    where = f"sweep {index}"
+    if not isinstance(entry, dict):
+        raise AtlasError(f"the atlas at {path}: {where} is not an object")
+
+    points = entry.get("points", [])
+    if not isinstance(points, list):
+        raise AtlasError(f"the atlas at {path}: {where} 'points' must be a list")
+
+    notes = entry.get("notes", [])
+    if not isinstance(notes, list) or any(not isinstance(note, str) for note in notes):
+        raise AtlasError(f"the atlas at {path}: {where} 'notes' must be a list of text")
+
+    return SweepRecord(
+        car_id=_text(entry, "car_id", path, where),
+        track_id=_text(entry, "track_id", path, where),
+        parameter=_text(entry, "parameter", path, where),
+        measured_at=_text(entry, "measured_at", path, where),
+        points=tuple(_swept_from_json(point, path, where, spot) for spot, point in enumerate(points)),
+        notes=tuple(note.strip() for note in notes if note.strip()),
+        compound=_optional_text(entry, "compound", path, where, ""),
+        air_temperature_c=_optional_number(entry, "air_temperature_c", path, where),
+        track_temperature_c=_optional_number(entry, "track_temperature_c", path, where),
+    )
+
+
+def _swept_from_json(entry: object, path: Path, where: str, index: int) -> Swept:
+    """One value of a recorded sweep."""
+    spot = f"{where} point {index}"
+    if not isinstance(entry, dict):
+        raise AtlasError(f"the atlas at {path}: {spot} is not an object")
+    laps = _optional_number(entry, "laps", path, spot)
+    return Swept(
+        value=_number(entry, "value", path, spot),
+        best_lap_s=_optional_number(entry, "best_lap_s", path, spot),
+        median_lap_s=_optional_number(entry, "median_lap_s", path, spot),
+        pace_variation=_optional_number(entry, "pace_variation", path, spot),
+        grip=_optional_number(entry, "grip", path, spot),
+        laps=0 if laps is None else int(laps),
+    )
+
+
+def _sweep_to_json(sweep: SweepRecord) -> dict[str, object]:
+    """One recorded sweep, as the plain object the file holds."""
+    return {
+        "car_id": sweep.car_id,
+        "track_id": sweep.track_id,
+        "parameter": sweep.parameter,
+        "measured_at": sweep.measured_at,
+        "points": [
+            {
+                "value": _round(point.value),
+                "best_lap_s": _round(point.best_lap_s),
+                "median_lap_s": _round(point.median_lap_s),
+                "pace_variation": _round(point.pace_variation),
+                "grip": _round(point.grip),
+                "laps": point.laps,
+            }
+            for point in sweep.points
+        ],
+        "notes": list(sweep.notes),
+        "compound": sweep.compound,
+        "air_temperature_c": _round(sweep.air_temperature_c),
+        "track_temperature_c": _round(sweep.track_temperature_c),
     }
 
 

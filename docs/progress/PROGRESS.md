@@ -1970,5 +1970,37 @@ whose points scatter by more than the gap says it has found nothing.
 - The stint in the game still waits for the owner.
 - The conversation still has no provider on this machine that answers.
 
+## 2026-10-28 -- a sweep is kept, and quoted
 
+Work is on the branch `local-agent`.
 
+### Landed
+
+- **The atlas holds sweeps.** A sweep is not a response to a prescription, so
+  it is a record of its own: one adjustment, the values driven, the best lap,
+  the median, the pace and the grip at each. It is kept in the same file as
+  the responses because the memory is per car and per track, and it is kept
+  even when it found nothing, because a sweep whose difference was inside its
+  own scatter says those values are not worth separating.
+- **The file stays readable both ways.** An atlas written before sweeps
+  existed has no sweep list and loads as no sweeps, which is the same rule the
+  instruction follows for the time layer's prediction: an absence is not a
+  fault.
+- **`acautotune atlas` shows them**, with every value and what it was worth, so
+  a recorded sweep is not invisible.
+- **The prescription quotes one.** Where an adjustment has been swept on this
+  car at this track, the note is printed before the rule's own expectation,
+  because a sweep held everything else still and the rule did not.
+
+### What it means
+
+ADR-0024 committed the first live session to a pressure sweep and said the
+measurement belongs in the atlas as a prior. It does now, and the advice can
+quote it. Before this, the sweep's finding was printed and lost when the
+command ended, which is the class of defect the project's rule about
+remembering the response exists to prevent.
+
+### Blocked
+
+- The stint in the game still waits for the owner.
+- The conversation still has no provider on this machine that answers.

@@ -663,7 +663,9 @@ def cmd_atlas(args: argparse.Namespace) -> int:
 
     The record is the history; the knowledge is what a change does on this
     car, here: how far one step of an adjustment moves the symptom it was
-    meant to move, and what it costs in lap time.
+    meant to move, and what it costs in lap time. The sweeps are shown too,
+    because a sweep is the strongest thing the tool knows about an
+    adjustment: it held everything else still.
     """
     from .diagnosis.atlas import Atlas
     from .diagnosis.priors import priors
@@ -675,17 +677,46 @@ def cmd_atlas(args: argparse.Namespace) -> int:
         Path(__file__).resolve().parents[2] / "var" / "atlas" / f"{args.car}__{track_id}.json"
     )
 
-    if not atlas.responses:
+    if not atlas.responses and not atlas.sweeps:
         console.print(f"[yellow]nothing has been tried on {args.car} at {track_id} yet[/]")
         return 0
 
-    console.print(f"[bold]what {args.car} has been told at {track_id}:[/]")
-    for response in atlas.responses:
-        console.print(
-            f"  {response.measured_at[:10]}  {response.parameter} "
-            f"{response.before:g} -> {response.after:g}  "
-            f"({response.rule_id}, {response.verdict})"
-        )
+    if atlas.responses:
+        console.print(f"[bold]what {args.car} has been told at {track_id}:[/]")
+        for response in atlas.responses:
+            console.print(
+                f"  {response.measured_at[:10]}  {response.parameter} "
+                f"{response.before:g} -> {response.after:g}  "
+                f"({response.rule_id}, {response.verdict})"
+            )
+
+    if atlas.sweeps:
+        console.print(f"[bold]what has been swept on {args.car} at {track_id}:[/]")
+        for sweep in atlas.sweeps:
+            timed = sweep.timed
+            best = sweep.best
+            shape = (
+                f"{best.value:g} was fastest at {float(best.best_lap_s or 0.0):.3f} s"
+                if best is not None
+                else "no value produced a lap the game counted"
+            )
+            console.print(
+                f"  {sweep.measured_at[:10]}  {sweep.parameter} at {len(timed)} values: "
+                f"{shape}"
+            )
+            for point in sweep.points:
+                console.print(
+                    f"    {point.value:g}: "
+                    + (
+                        f"{float(point.best_lap_s or 0.0):.3f} s"
+                        if point.best_lap_s is not None
+                        else "no lap"
+                    )
+                    + (f", grip {point.grip:.3f}" if point.grip is not None else "")
+                    + f", {point.laps} laps"
+                )
+            for note in sweep.notes:
+                console.print(f"    [yellow]{note}[/]")
 
     found = priors(atlas, spec, args.car, track_id)
     if not found:
@@ -771,6 +802,35 @@ def _prior_note(spec, atlas, car_id: str, track_id: str, parameter: str) -> str 
     if not found:
         return None
     return "; ".join(prior.describe() for prior in found)
+
+
+def _swept_note(atlas, car_id: str, track_id: str, parameter: str) -> str | None:
+    """What a sweep of this adjustment here measured, when one was run.
+
+    A sweep is the strongest thing the tool knows about an adjustment, because
+    it held everything else still. Where there is one, the prescription quotes
+    it before the rule's own expectation: the rule says what should happen and
+    the sweep says what did.
+    """
+    found = atlas.sweeps_of(car_id, track_id, parameter)
+    if not found:
+        return None
+    newest = found[0]
+    best = newest.best
+    if best is None:
+        return None
+    timed = newest.timed
+    if len(timed) == 1:
+        return (
+            f"a sweep on {newest.measured_at[:10]} drove {parameter} = "
+            f"{best.value:g} and it was the only value that produced a lap"
+        )
+    return (
+        f"a sweep on {newest.measured_at[:10]} drove {parameter} at "
+        f"{len(timed)} values and {best.value:g} was fastest, at "
+        f"{float(best.best_lap_s or 0.0):.3f} s"
+        + (f" with a grip of {best.grip:.3f}" if best.grip is not None else "")
+    )
 
 
 def _setup_for(paths: AcPaths, car_id: str, track_id: str, name: str):
@@ -1235,6 +1295,10 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
 
     # What this car has already shown for the adjustment the change is
     # about. The rule says what should happen; this says what happened here.
+    # A sweep is quoted first, because it held everything else still.
+    swept = _swept_note(atlas, args.car, track_id, change.parameter)
+    if swept:
+        console.print(f"  measured here: {swept}")
     note = _prior_note(spec, atlas, args.car, track_id, change.parameter)
     if note:
         console.print(f"  on this car here: {note}")
@@ -1814,7 +1878,37 @@ def cmd_sweep(args: argparse.Namespace) -> int:
         )
 
     # The value that was fastest is left with the driver, and the sweep is
-    # kept, because a law is measured over several of them.
+    # kept, because a law is measured over several of them and the answer is
+    # per car, per compound and per track temperature.
+    from .diagnosis.atlas import Atlas, SweepRecord, Swept
+
+    track_id = args.track
+    atlas_path = (
+        Path(__file__).resolve().parents[2] / "var" / "atlas" / f"{args.car}__{track_id}.json"
+    )
+    atlas = Atlas.load(atlas_path)
+    atlas.record_sweep(
+        SweepRecord(
+            car_id=args.car,
+            track_id=track_id,
+            parameter=key,
+            measured_at=datetime.now().isoformat(timespec="seconds"),
+            points=tuple(
+                Swept(
+                    value=point.value,
+                    best_lap_s=point.best_lap_s,
+                    median_lap_s=point.median_lap_s,
+                    pace_variation=point.pace_variation,
+                    grip=point.grip,
+                    laps=point.laps,
+                )
+                for point in sweep.points
+            ),
+            notes=sweep.notes,
+        )
+    )
+    console.print(f"[dim]recorded in {atlas_path}[/]")
+
     if sweep.best is not None:
         chosen = set_physical(spec, base, key, sweep.best.value)
         if partner is not None:
