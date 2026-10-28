@@ -495,7 +495,15 @@ def cmd_laps(args: argparse.Namespace) -> int:
         return 1
 
     if not laps:
-        console.print(f"[yellow]{dump.name} holds no lap the game counted[/]")
+        console.print(
+            f"[yellow]{dump} holds no lap the game counted[/]"
+        )
+        console.print(
+            "[dim]the dump is written when a session ends, and it holds the session "
+            "that ended last. Drive a session in the game and this command reads it; "
+            "`acautotune telemetry` reads the logs this project's own bridge wrote, "
+            "which are written as the laps happen[/]"
+        )
         return 1
 
     table = Table("lap", "time", "from", "to", "min speed")

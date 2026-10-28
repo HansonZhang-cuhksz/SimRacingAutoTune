@@ -122,10 +122,16 @@ src/acautotune/     the package
   optimization/      the time layer: the reference lap, the car, the speed profile, what a change is worth
   reference/         the game as it is found: settings, the session control, the Lua app, the shared-memory channel
 bridge/              code that runs inside the game (Python 3.3 compatible)
+scripts/             build and check tools: the bridge zip, the command smoke check
 tools/teardown/      competitive reference tooling
 tests/               the test suite
 docs/                design documents, decisions, progress
 ```
+
+`python scripts/check_commands.py` runs every command that works without the game
+and says which crashed. A refusal is not a fault: a command that cannot do its
+work exits non-zero with a message, and that is the right answer. A traceback, or
+nothing printed at all, is what the check is looking for.
 
 ## Requirements the code must honour
 
