@@ -2195,3 +2195,69 @@ mechanic's answer, and that needs a mechanic, not a model.
 ### Blocked
 
 - The stint in the game still waits for the owner.
+
+## 2026-10-28 -- two phase gates were measured, not assumed
+
+Work is on the branch `local-agent`.
+
+### What a model on the machine made possible
+
+With a provider answering, three things became checkable that were not: whether
+the agent hears the driver, whether the rule book covers what the agent can tell
+it, and whether a car that lacks the adjustments is declined cleanly. Each is a
+script rather than a test, because two of them need a model that answers and one
+needs the install, and none of them belongs in a suite that must run offline.
+
+### The agent hears the driver
+
+`scripts/check_intake.py` puts eleven realistic complaints and two vague ones
+through the live model. Thirteen of thirteen read as they should: every
+unambiguous complaint came back as the symptom and phase it names, and both
+vague ones came back as a question rather than as a confident guess.
+
+The one phrase that could go two ways -- "nervous and darty on the straights" --
+is accepted as either alignment or ride in the file. Forcing one reading would
+encode the script's preference as the truth, and the model's answer was as
+defensible as the one it was checked against.
+
+### The rule book covers the space, and declines cleanly
+
+`scripts/check_complaints.py` asks every symptom the book holds at every phase
+and every speed regime, against two cars.
+
+On the Z4 GT3, with 50 adjustments: 54 of 81 complaints return a change the car
+can make, and 27 decline at the rule book. On the BMW M3 E30, with 16: 8 return a
+change, and 46 match a rule the car cannot take, each with a plain reason such as
+"bmw_m3_e30 does not have DAMP_FAST_BUMP_LF".
+
+The number that matters is the one neither car produced: a candidate that
+vanished without a reason. That is what "decline cleanly" means, and the first
+version of the script measured the wrong thing -- it counted a car that cannot
+take a rule's candidate as a fault, which is the very decline the gate asks for.
+
+### What it means for P1 and P2
+
+P1's exit gate asks for a valid, applicable, ordered plan on a car that has the
+adjustments and a clean decline on one that does not. Both halves are now
+demonstrated over 81 complaints on two cars. What the gate still asks for is a
+mechanic's judgement of the plans, and no script supplies that.
+
+P2's gate asks that the first prescribed change matches an experienced
+mechanic's answer, that the assistant refuses to attribute below four laps, and
+that it never proposes an adjustment the car lacks. The second and third are
+tested; the first needs a mechanic.
+
+### A guard that was considered and not built
+
+The tool checks that a number in the model's answer is one the tool took, but it
+does not check that the change the answer describes is the change the tool
+decided. Three runs of the conversation all narrated the prescribed toe change,
+so the failure was not observed. A guard that matches prose to adjustment names
+would fire mostly on legitimate context -- a model may mention the rear wing
+while discussing the toe -- and a flag that cries wolf is worse than none. The
+structural protection is that the change is given to the model as a fact and it
+is told not to choose numbers.
+
+### Blocked
+
+- The stint in the game still waits for the owner.
