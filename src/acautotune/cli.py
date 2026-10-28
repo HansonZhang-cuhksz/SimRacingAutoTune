@@ -1570,20 +1570,17 @@ def cmd_tune(args: argparse.Namespace) -> int:
 
             # A change worth less than the lap time moves here cannot be told
             # from the driving by any number of stints, so there is nothing to
-            # learn by spending one. The car is at the point this tool can
-            # still see, and saying so is a better answer than a round that
-            # measures noise.
-            scatter = atlas.lap_time_scatter(args.car, args.track)
-            if (
-                found.worth_s is not None
-                and scatter is not None
-                and abs(found.worth_s) < scatter
-            ):
+            # learn by spending one. The decision is the time layer's and the
+            # atlas's together, and it is made in one place.
+            from .optimization.stopping import nothing_left_to_learn
+
+            decided = nothing_left_to_learn(
+                found.worth_s, atlas.lap_time_scatter(args.car, args.track)
+            )
+            if decided.stop:
                 console.print(
-                    f"[yellow]the car is where this tool can still see it:[/] the best "
-                    f"change left is worth {abs(found.worth_s):.3f} s a lap, and the lap "
-                    f"time moves {scatter:.3f} s on its own here. A stint would measure "
-                    "the driving rather than the car."
+                    f"[yellow]the car is where this tool can still see it:[/] "
+                    f"{decided.reason}."
                 )
                 break
 
