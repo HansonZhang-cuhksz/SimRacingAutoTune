@@ -1826,9 +1826,17 @@ log's height moves by the amount the scale predicts.
 
 - The measurement that settles the camber and the fast dampers is the same
   kind: a stint that changes them, read against the log.
-- The time layer should be asked by the loop as well as by the prescription,
-  so that a round is not spent on a change the model already knows costs
-  time.
+
+### Later in the same day: the loop asks the layer too
+
+A round of the loop is a stint of the car, so it costs a session start and
+several laps. The loop now builds the same pricer the prescription uses,
+from the log it has just measured, and asks it before it writes the change:
+a change the model says costs more than this car's lap time moves on its own
+here is passed over with the reason. It also asks the atlas what has already
+been tried here, which it was not doing, so a change the car has already had
+at this track and a change that made it slower are no longer offered again
+by the loop.
 
 ### Blocked
 
