@@ -94,28 +94,64 @@ class Aero:
                 return wing
         return None
 
-    def downforce_n(self, speed_ms: float, angles: dict[str, float]) -> float:
+    def _lift_at(self, wing: Wing, angle_deg: float, height_m: float) -> float:
+        """The lift coefficient at an angle, with the height the wing sits at."""
+        coefficient = wing.lift_coefficient(angle_deg)
+        if wing.height_lift.points and wing.position_m[2] < 0.0:
+            # A wing that sits behind the centre of the car reads its height
+            # table against the rear ride height: the height of the ground
+            # under it is the height of the axle it hangs off.
+            coefficient *= wing.height_lift.at(height_m)
+        return coefficient
+
+    def _drag_at(self, wing: Wing, angle_deg: float, height_m: float) -> float:
+        coefficient = wing.drag_coefficient(angle_deg)
+        if wing.height_drag.points and wing.position_m[2] < 0.0:
+            coefficient *= wing.height_drag.at(height_m)
+        return coefficient
+
+    def downforce_n(
+        self,
+        speed_ms: float,
+        angles: dict[str, float],
+        heights: dict[str, float] | None = None,
+    ) -> float:
         """The total force the car is pushed down by, at a speed.
 
-        `angles` gives the angle of attack of each wing by its section name.
-        A wing the car does not declare at that angle is left out.
+        `angles` gives the angle of attack of each wing by its section name,
+        and `heights` gives how far each wing sits from the ground, when the
+        ride height it ran at is known. A wing the car does not declare at
+        that angle is left out.
         """
         total = 0.0
         for wing in self.wings:
             angle = angles.get(wing.section.upper())
             if angle is None:
                 continue
-            total += wing.downforce_n(speed_ms, angle)
+            height = 0.0
+            if heights is not None:
+                height = heights.get(wing.section.upper(), 0.0)
+            pressure = 0.5 * AIR_DENSITY * speed_ms * speed_ms
+            total += pressure * wing.area_m2 * self._lift_at(wing, angle, height)
         return total
 
-    def drag_n(self, speed_ms: float, angles: dict[str, float]) -> float:
+    def drag_n(
+        self,
+        speed_ms: float,
+        angles: dict[str, float],
+        heights: dict[str, float] | None = None,
+    ) -> float:
         """The total force the car is pushed back by, at a speed."""
         total = 0.0
         for wing in self.wings:
             angle = angles.get(wing.section.upper())
             if angle is None:
                 continue
-            total += wing.drag_n(speed_ms, angle)
+            height = 0.0
+            if heights is not None:
+                height = heights.get(wing.section.upper(), 0.0)
+            pressure = 0.5 * AIR_DENSITY * speed_ms * speed_ms
+            total += pressure * wing.area_m2 * self._drag_at(wing, angle, height)
         return total
 
 

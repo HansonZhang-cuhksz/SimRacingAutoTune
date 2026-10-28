@@ -22,6 +22,8 @@ def solve(
     vehicle: Vehicle,
     base_angles: dict[str, float],
     angles: dict[str, float],
+    base_heights: dict[str, float] | None = None,
+    heights: dict[str, float] | None = None,
 ) -> Profile:
     """Work out the lap the car would run with a setup.
 
@@ -31,9 +33,9 @@ def solve(
 
     Three things move when the setup moves:
 
-    * the downforce, which is the car's own aero table at the new angles,
-      and with it the load the tyres carry and the speed the car can hold
-      through a corner;
+    * the downforce, which is the car's own aero table at the new angles and
+      the new heights, and with it the load the tyres carry and the speed the
+      car can hold through a corner;
     * the drag, which is the same table, and with it how hard the car can
       pull and how fast it can go;
     * nothing else. A change that does not touch the aero does not move the
@@ -58,10 +60,10 @@ def solve(
     drag_new: list[float] = []
     for index in range(count):
         speed = reference.speeds_ms[index]
-        downforce_base.append(vehicle.downforce_n(speed, base_angles))
-        downforce_new.append(vehicle.downforce_n(speed, angles))
-        drag_base.append(vehicle.drag_n(speed, base_angles))
-        drag_new.append(vehicle.drag_n(speed, angles))
+        downforce_base.append(vehicle.downforce_n(speed, base_angles, base_heights))
+        downforce_new.append(vehicle.downforce_n(speed, angles, heights))
+        drag_base.append(vehicle.drag_n(speed, base_angles, base_heights))
+        drag_new.append(vehicle.drag_n(speed, angles, heights))
 
     # The corner speeds: the same fraction of the same limit, with the load
     # the new setup gives the tyres.

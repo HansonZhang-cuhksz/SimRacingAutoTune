@@ -117,22 +117,47 @@ def _vehicle(lift_per_degree: float = 0.2) -> Vehicle:
     )
 
 
-def _spec_for(vehicle: Vehicle) -> CarSpec:
-    """The declaration of the test car: one wing adjustment it offers."""
-    parameter = SetupParameter(
-        key="WING_2",
-        name="Rear wing",
-        tab="AERO",
-        minimum=0.0,
-        maximum=14.0,
-        step=1.0,
-        show_clicks=0,
-        help_key="",
-    )
+def _spec_for(vehicle: Vehicle, ride_height: bool = False) -> CarSpec:
+    """The declaration of the test car: the adjustments it offers."""
+    parameters = {
+        "WING_2": SetupParameter(
+            key="WING_2",
+            name="Rear wing",
+            tab="AERO",
+            minimum=0.0,
+            maximum=14.0,
+            step=1.0,
+            show_clicks=0,
+            help_key="",
+        )
+    }
+    if ride_height:
+        # the game stores the ride height as a mark, ten units to the mark,
+        # and one unit is a tenth of a millimetre in the car's own terms
+        parameters["ROD_LENGTH_LR"] = SetupParameter(
+            key="ROD_LENGTH_LR",
+            name="Height LR",
+            tab="SUSPENSIONS",
+            minimum=-200.0,
+            maximum=300.0,
+            step=10.0,
+            show_clicks=2,
+            help_key="",
+        )
+        parameters["ROD_LENGTH_RR"] = SetupParameter(
+            key="ROD_LENGTH_RR",
+            name="Height RR",
+            tab="SUSPENSIONS",
+            minimum=-200.0,
+            maximum=300.0,
+            step=10.0,
+            show_clicks=2,
+            help_key="",
+        )
     return CarSpec(
         car_id=vehicle.car_id,
         root=Path("."),
-        parameters={"WING_2": parameter},
+        parameters=parameters,
         compounds=(),
         source="test",
         mass_kg=vehicle.mass_kg,
@@ -140,8 +165,59 @@ def _spec_for(vehicle: Vehicle) -> CarSpec:
     )
 
 
-def _setup_for_spec(_vehicle) -> SetupValues:
-    return SetupValues(values={"WING_2": 5.0})
+def _setup_for_spec(_vehicle, ride_height: bool = False) -> SetupValues:
+    values = {"WING_2": 5.0}
+    if ride_height:
+        values["ROD_LENGTH_LR"] = 40.0
+        values["ROD_LENGTH_RR"] = 40.0
+    return SetupValues(values=values)
+
+
+def _height_sensitive_vehicle() -> Vehicle:
+    """A car with a wing whose lift is written against the ride height.
+
+    The table is the shape the real cars use: the force is highest when the
+    car is close to the ground and falls away as it rises, and there is a
+    window below which the wing stalls and makes almost nothing.
+    """
+    wing = Wing(
+        name="DIFFUSER",
+        section="WING_3",
+        angle_deg=1.0,
+        chord_m=1.0,
+        span_m=2.0,
+        position_m=(0.0, -0.31, -0.150),
+        cl_gain=1.0,
+        cd_gain=1.0,
+        lift=Table(points=((0.0, 0.435), (20.0, 0.435))),
+        drag=Table(points=((0.0, 0.0), (20.0, 0.0))),
+        height_lift=Table(
+            points=((0.0, 0.0), (0.035, 0.2), (0.040, 1.06), (0.075, 0.99), (0.095, 0.50), (0.155, 0.0))
+        ),
+    )
+    aero = Aero(car_id="test", wings=(wing,))
+    powertrain = Powertrain(
+        engine=Engine(
+            torque_nm=Table(points=((0.0, 400.0), (9000.0, 400.0))),
+            limiter_rpm=8750,
+            idle_rpm=2100,
+        ),
+        drivetrain=Drivetrain(
+            drive_type="RWD",
+            gear_count=6,
+            gears=(2.5, 2.0, 1.5, 1.2, 1.0, 0.85),
+            final_ratio=4.5,
+        ),
+        brakes=Brakes(max_torque_nm=4000.0, front_share=0.72),
+    )
+    return Vehicle(
+        car_id="test",
+        mass_kg=1300.0,
+        aero=aero,
+        powertrain=powertrain,
+        tyre_radius_m=0.34,
+        rod_length_m={"rear": 0.020},
+    )
 
 
 def test_the_reference_is_measured_from_the_lap_the_game_counted() -> None:
@@ -201,6 +277,73 @@ def test_a_change_that_does_not_touch_the_air_moves_nothing() -> None:
     comparison = compare(reference, vehicle, angles, angles)
 
     assert comparison.delta_s == pytest.approx(0.0)
+
+
+def test_the_height_a_wing_sits_at_moves_the_downforce() -> None:
+    """A wing whose aero table is written against the ride height makes more
+    downforce when the car sits closer to the ground, and the lap time
+    follows."""
+    reference = measure_reference(_log(), "test", "test_track")
+    vehicle = _height_sensitive_vehicle()
+    angles = {"WING_3": 1.0}
+    base = {"WING_3": 0.075}
+    low = {"WING_3": 0.045}
+
+    low_car = predict(reference, vehicle, angles, angles, base, low)
+    high_car = predict(reference, vehicle, angles, angles, base, base)
+
+    assert low_car.lap_time_s < high_car.lap_time_s
+
+
+def test_the_height_of_a_wing_that_has_no_table_changes_nothing() -> None:
+    reference = measure_reference(_log(), "test", "test_track")
+    vehicle = _vehicle()
+    angles = {"WING_2": 5.0}
+
+    lowered = predict(reference, vehicle, angles, angles, {"WING_2": 0.075}, {"WING_2": 0.045})
+    as_it_was = predict(reference, vehicle, angles, angles, {"WING_2": 0.075}, {"WING_2": 0.075})
+
+    assert lowered.lap_time_s == pytest.approx(as_it_was.lap_time_s)
+
+
+def test_the_pricer_prices_a_ride_height_change_through_the_cars_table() -> None:
+    """A ride height step is priced, and the two directions are not the same
+    price: the aero table is not a straight line.
+
+    The values are the ones the game stores, which for this adjustment are
+    marks: mark 40 is the 200 the car is assembled at.
+    """
+    from acautotune.optimization.pricing import make_pricer
+
+    reference = measure_reference(_log(), "test", "test_track")
+    vehicle = _height_sensitive_vehicle()
+    spec = _spec_for(vehicle, ride_height=True)
+    setup = _setup_for_spec(vehicle, ride_height=True)
+    pricer = make_pricer(reference, vehicle, spec, setup, {"rear": 0.075}, yardstick_s=0.5)
+
+    lowered = pricer.worth("ROD_LENGTH_LR", 40.0, 39.0)
+    raised = pricer.worth("ROD_LENGTH_LR", 40.0, 41.0)
+
+    assert lowered is not None
+    assert raised is not None
+    assert lowered < 0.0 < raised
+
+
+def test_the_pricer_refuses_a_ride_height_whose_unit_is_not_settled() -> None:
+    """Without a scale the height cannot be worked out, and the model says so
+    rather than pricing a number it does not have."""
+    from dataclasses import replace
+
+    from acautotune.optimization.pricing import make_pricer
+
+    reference = measure_reference(_log(), "test", "test_track")
+    vehicle = _height_sensitive_vehicle()
+    bare = replace(vehicle, rod_length_m={})
+    spec = _spec_for(vehicle, ride_height=True)
+    setup = _setup_for_spec(vehicle, ride_height=True)
+    pricer = make_pricer(reference, bare, spec, setup, {"rear": 0.075}, yardstick_s=0.5)
+
+    assert pricer.worth("ROD_LENGTH_LR", 40.0, 39.0) is None
 
 
 def test_a_log_with_no_counted_lap_is_refused() -> None:

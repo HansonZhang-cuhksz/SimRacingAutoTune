@@ -43,6 +43,8 @@ def predict(
     vehicle: Vehicle,
     base_angles: dict[str, float],
     angles: dict[str, float],
+    base_heights: dict[str, float] | None = None,
+    heights: dict[str, float] | None = None,
 ) -> Prediction:
     """What the car would do with a setup, on this track, in this model.
 
@@ -51,7 +53,7 @@ def predict(
     model measures a change against what the car was already doing: the same
     change on a different car, or on a different track, is a different change.
     """
-    profile = solve(reference, vehicle, base_angles, angles)
+    profile = solve(reference, vehicle, base_angles, angles, base_heights, heights)
     return Prediction(
         lap_time_s=profile.lap_time_s,
         measured_lap_time_s=reference.lap_time_s,

@@ -766,6 +766,7 @@ def _pricer_for(paths: AcPaths, spec, setup, car_id: str, track_id: str, log) ->
         vehicle,
         spec,
         setup,
+        reference.ride_height_m or None,
         atlas.lap_time_scatter(car_id, track_id),
     )
 
@@ -776,14 +777,21 @@ def cmd_predict(args: argparse.Namespace) -> int:
     The time layer works from a measured lap: the path the reference driver
     took, the speeds it took it at, and what the car could do under braking
     and under power. What it adds is the car's own aerodynamics, so that a
-    change of wing can be priced in lap time.
+    change of wing or of the ride height can be priced in lap time.
 
     The baseline is the measured lap, and the model is checked against it
     before anything is said about a change.
     """
+    from .ac.setups import diff as setup_diff
     from .optimization.evaluate import predict
     from .optimization.reference import measure_reference
-    from .optimization.vehicle import read_vehicle, wing_angles
+    from .optimization.vehicle import (
+        axle_of_ride_height,
+        read_vehicle,
+        rod_scale_m,
+        wing_angles,
+        wing_heights,
+    )
     from .telemetry.ingest import read_log
 
     paths = _paths(args)
@@ -803,7 +811,8 @@ def cmd_predict(args: argparse.Namespace) -> int:
         return 2
 
     base_angles = wing_angles(spec, setup)
-    base = predict(reference, vehicle, base_angles, base_angles)
+    base_heights = wing_heights(spec, setup, reference.ride_height_m or None)
+    base = predict(reference, vehicle, base_angles, base_angles, base_heights, base_heights)
 
     console.print(f"[bold]the time layer on {args.car} at {args.at or 'this track'}:[/]")
     console.print(f"  the log              : {log_path.name}")
@@ -849,8 +858,58 @@ def cmd_predict(args: argparse.Namespace) -> int:
             )
             return 2
         changed = set_physical(spec, setup, key, physical)
-        angles = wing_angles(spec, changed)
-        after = predict(reference, vehicle, base_angles, angles)
+        moved = setup_diff(spec, setup, changed)
+        axle = axle_of_ride_height(key)
+        heights = dict(base_heights)
+        if axle is not None:
+            # A ride height is priced through the aero table of the wing that
+            # hangs off its axle, and not at all when the car has no such
+            # table: the height moves nothing in this model then. The unit of
+            # the adjustment has to be known too, or the height cannot be
+            # worked out at all.
+            reads_the_height = any(
+                wing.height_lift.points
+                and (
+                    (axle == "front" and wing.position_m[2] > 0.0)
+                    or (axle == "rear" and wing.position_m[2] < 0.0)
+                )
+                for wing in spec.aero.wings
+            )
+            scale = rod_scale_m(
+                vehicle.rod_length_m,
+                {
+                    rod_key: spec.parameter(rod_key).to_physical(stored_value)
+                    for rod_key, stored_value in setup.values.items()
+                    if axle_of_ride_height(rod_key) is not None
+                    and spec.has(rod_key)
+                },
+            )
+            if not reads_the_height:
+                console.print(
+                    f"  {key}: {physical:g} -- the car's aero does not read the "
+                    "ride height, so this model has nothing to say"
+                )
+                continue
+            if scale is None:
+                console.print(
+                    f"  {key}: {physical:g} -- the unit the car stores the ride "
+                    "height in is not settled, so the height cannot be worked out"
+                )
+                continue
+            for rod_key, delta in moved.items():
+                if axle_of_ride_height(rod_key) != axle:
+                    continue
+                metres = delta * scale
+                for wing in spec.aero.wings:
+                    if wing.section in heights and (
+                        (axle == "front" and wing.position_m[2] > 0.0)
+                        or (axle == "rear" and wing.position_m[2] < 0.0)
+                    ):
+                        heights[wing.section] = base_heights[wing.section] + metres
+            angles = base_angles
+        else:
+            angles = wing_angles(spec, changed)
+        after = predict(reference, vehicle, base_angles, angles, base_heights, heights)
         delta = after.lap_time_s - base.lap_time_s
         stored = setup.get(key)
         if stored is None:
@@ -864,11 +923,18 @@ def cmd_predict(args: argparse.Namespace) -> int:
             parameter.from_physical(physical),
         )
         console.print(f"  {how}: {delta:+.3f} s a lap")
-        if abs(delta) < 1e-9:
-            console.print(
-                "    [dim]this change does not touch the aerodynamics, so this "
-                "model says nothing about it[/]"
-            )
+        if abs(delta) < 5e-4:
+            if axle is not None:
+                console.print(
+                    f"    [dim]the height you asked for sits on a flat part of the "
+                    f"car's own aero table, so a step of {10 * (scale or 0.0) * 1000:.0f} mm "
+                    "is worth less than this model can show[/]"
+                )
+            else:
+                console.print(
+                    "    [dim]this change does not touch the aerodynamics, so this "
+                    "model says nothing about it[/]"
+                )
     return 0
 
 

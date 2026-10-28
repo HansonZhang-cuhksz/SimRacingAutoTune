@@ -1776,5 +1776,64 @@ up.
 - The stint in the game still waits for the owner.
 - The conversation still has no provider on this machine that answers.
 
+## 2026-10-28 -- the ride height, and the unit it is stored in
+
+Work is on the branch `local-agent`.
+
+### Landed
+
+- **The aero reads the ride height.** `ac/aero.py` reads the height table a
+  wing carries against the height of the axle it hangs off, so a wing yields
+  more force when the car sits closer to the ground. A wing whose car has no
+  height table is unaffected, and a height the car cannot be placed on is
+  left out rather than assumed.
+- **The height the lap ran at is measured.** The reference now carries the
+  ride height the measured lap held on the straight, per axle, taken over
+  40 to 60 % of the lap above 120 km/h. A height averaged over the braking
+  zones would say the car sits lower than the setup leaves it.
+- **The unit is derived, not assumed.** `optimization/vehicle.py` gained
+  `rod_scale_m`, which compares the rod length the car declares in metres
+  with the value its setup holds, and accepts the answer only when the ratio
+  is a whole power of ten and all four corners agree. On the Z4 GT3 it is
+  1e-4: 0.006 over 60 at the front, 0.020 over 200 at the rear. Recorded in
+  ADR-0023.
+- **Two wrong units were caught by measurement.** Taking the stored number
+  as metres priced a one-mark change as a ten-metre drop and reported 0.659 s
+  a lap; taking it as millimetres would overstate a change tenfold. Both
+  were seen before anything was written down, which is why the derivation
+  insists on the corners agreeing.
+- **The ride height is priced.** One mark of the Z4 GT3's rear ride height
+  is 1 mm, and lowering it by one mark gains 0.001 s a lap here while raising
+  it by one mark costs 0.001 s. Across the range, fourteen marks down is worth
+  0.017 s and ten marks up costs 0.011 s. The two directions are not the same
+  price, because the diffuser's own table is not a straight line.
+- **Tests.** `tests/test_ride_height.py` and six more in
+  `tests/test_time_layer.py`: the axle is read from the key, the unit is
+  accepted only when the corners agree, a ratio that is not a power of ten
+  is refused, a car that declares no rod length is refused, and a wing at a
+  height makes more force than the same wing higher up.
+
+### What it means
+
+P5 now prices every adjustment whose effect the car's own aero tables carry:
+the wings and the ride height. Everything else is outside the model and the
+model says so. The ride height's unit is the first of the open units in Q5
+to be settled from the car's files alone, and it is settled with a
+falsifier: the first stint that changes a ride height will show whether the
+log's height moves by the amount the scale predicts.
+
+### Next
+
+- The measurement that settles the camber and the fast dampers is the same
+  kind: a stint that changes them, read against the log.
+- The time layer should be asked by the loop as well as by the prescription,
+  so that a round is not spent on a change the model already knows costs
+  time.
+
+### Blocked
+
+- The stint in the game still waits for the owner.
+- The conversation still has no provider on this machine that answers.
+
 
 

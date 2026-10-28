@@ -54,6 +54,7 @@ class Reference:
     braking: Table = field(default_factory=Table)
     traction: Table = field(default_factory=Table)
     load: Table = field(default_factory=Table)
+    ride_height_m: dict[str, float] = field(default_factory=dict)
     notes: tuple[str, ...] = ()
 
     @property
@@ -123,6 +124,8 @@ def measure_reference(log: TelemetryLog, car_id: str = "", track_id: str = "") -
     gas = log.column("gas")
     spline = log.column("spline_position")
     loads = [log.column(name) for name in ("load_FL", "load_FR", "load_RL", "load_RR")]
+    ride_front = log.column("ride_height_m_0") if log.has("ride_height_m_0") else [None] * len(log.rows)
+    ride_rear = log.column("ride_height_m_1") if log.has("ride_height_m_1") else [None] * len(log.rows)
 
     rows = list(range(best.start_row, best.end_row + 1))
     count = len(rows)
@@ -147,6 +150,24 @@ def measure_reference(log: TelemetryLog, car_id: str = "", track_id: str = "") -
     total_load = [
         sum(column[row] or 0.0 for column in loads) for row in rows
     ]
+
+    # The ride height the car ran at on the straight, per axle. It is what a
+    # change of the ride height moves from, and a height that is averaged
+    # over the braking zones would say the car sits lower than the setup
+    # leaves it.
+    ride_height_m: dict[str, float] = {}
+    for axle, channel in (("front", ride_front), ("rear", ride_rear)):
+        samples = [
+            channel[row]
+            for row in rows
+            if spline[row] is not None
+            and 0.40 < spline[row] < 0.60
+            and speed[row] is not None
+            and speed[row] > 120.0
+            and channel[row] is not None
+        ]
+        if samples:
+            ride_height_m[axle] = sum(samples) / len(samples)
 
     # What the car could do under braking and under power, and the load it
     # carried, each against the speed it was doing.
@@ -220,5 +241,6 @@ def measure_reference(log: TelemetryLog, car_id: str = "", track_id: str = "") -
         braking=braking_table,
         traction=traction_table,
         load=load_table,
+        ride_height_m=ride_height_m,
         notes=tuple(notes),
     )

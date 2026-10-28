@@ -61,10 +61,9 @@ measured 71.532 s, a difference of 8 milliseconds.
 - The model says nothing about a change that does not touch the
   aerodynamics, and it says so rather than inventing a number. A spring
   rate, a damper or a pressure is outside what this model can price.
-- The ride height is not covered either: the aero tables carry how much of
-  the downforce the height takes away, but the car's setup gives the ride
-  height as a rod length, and the conversion between the two has not been
-  derived from the car's own files.
+- The ride height is priced through the height tables, and the unit the
+  setup stores it in is derived rather than assumed: see
+  `ADR-0023-the-ride-height-unit-is-derived-from-the-cars-own-files.md`.
 - A change is measured against the setup the reference lap was driven with.
   The same change on another car, or on another track, is a different
   question, and the reference is per car and per track.
