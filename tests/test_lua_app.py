@@ -62,8 +62,6 @@ class Game:
 
     def set_spinner(self, name: str, value: float) -> bool:
         """The game giving one adjustment a value."""
-        if self.setup_fails:
-            raise RuntimeError("the setup API is not there")
         self.spinners[name] = value
         return True
 
@@ -81,6 +79,24 @@ class Game:
         """The shared storage."""
         self.storage[key] = value
 
+    def spinner_list(self, lua):
+        """The adjustments the setup screen offers."""
+        entries = []
+        for name, value in self.spinners.items():
+            entries.append(
+                lua.table_from(
+                    {
+                        "name": name,
+                        "value": value,
+                        "min": 0,
+                        "max": 15,
+                        "step": 1,
+                        "showClicksMode": 2,
+                    }
+                )
+            )
+        return lua.table_from(entries)
+
 
 def _app(game: Game):
     """The app, loaded, with the game standing in for the game's API."""
@@ -95,12 +111,20 @@ def _app(game: Game):
             "isSetupAvailableToEdit": lambda: game.setup_editable,
             "setSetupSpinnerValue": game.set_spinner,
             "getSetupSpinnerValue": game.get_spinner,
+            "getSetupSpinners": lambda: game.spinner_list(lua),
         }
     )
     globals_.physics = lua.table_from({"setCarAutopilot": game.set_autopilot})
     globals_.os = lua.table_from({"time": lambda: game.clock})
     # The patch hands the app a table to put its callbacks in.
     globals_.script = lua.table_from({})
+    if game.setup_fails:
+        # The game's own API failing is a Lua error, and a Lua error is what
+        # the app's guard is there for.
+        lua.execute(
+            "function failing_setter(name, value) error('the setup API is not there') end"
+        )
+        globals_.ac["setSetupSpinnerValue"] = lua.globals().failing_setter
     lua.execute(APP.read_text(encoding="utf-8"))
     return lua.globals().script
 
@@ -221,8 +245,8 @@ def test_a_failure_in_the_setup_leaves_the_car_driving() -> None:
     """The two duties are guarded apart, so a failure in one of them does not
     take the other with it."""
     game = Game()
-    script = _app(game)
     game.setup_fails = True
+    script = _app(game)
     game.storage["acautotune.setup.key"] = "ARB_FRONT"
     game.storage["acautotune.setup.value"] = 4.0
     game.storage["acautotune.setup.request"] = 1.0
@@ -242,3 +266,29 @@ def test_the_app_says_what_the_game_made_of_it() -> None:
     script.simUpdate(0.02)
 
     assert any("ACAutoTune: car 0" in line for line in game.log)
+
+
+def test_a_refused_change_says_what_the_game_has() -> None:
+    """A refusal the driver can act on names the adjustment and its range."""
+    game = Game()
+    script = _app(game)
+    game.storage["acautotune.setup.key"] = "ARB_FRONT"
+    game.storage["acautotune.setup.value"] = 4.0
+    game.storage["acautotune.setup.request"] = 1.0
+    game.setup_editable = False
+
+    script.simUpdate(0.02)
+
+    assert any("the game has no adjustment named ARB_FRONT" in line for line in game.log)
+
+
+def test_a_change_says_the_range_the_game_has() -> None:
+    game = Game()
+    script = _app(game)
+    game.storage["acautotune.setup.key"] = "ARB_FRONT"
+    game.storage["acautotune.setup.value"] = 4.0
+    game.storage["acautotune.setup.request"] = 1.0
+
+    script.simUpdate(0.02)
+
+    assert any("the game has ARB_FRONT at 4" in line for line in game.log)

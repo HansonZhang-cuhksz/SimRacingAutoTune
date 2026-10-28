@@ -84,6 +84,25 @@ local function apply()
     tostring(switched)))
 end
 
+local function describeSpinner(key)
+  -- What the game thinks the adjustment is, so that a value the game
+  -- refuses can be read against what the game expects.
+  local spinners = ac.getSetupSpinners()
+  if spinners == nil then
+    return ""
+  end
+  for _, spinner in ipairs(spinners) do
+    if spinner.name == key then
+      return string.format(
+        " (the game has %s at %s, range %s..%s, step %s, clicks %s)",
+        tostring(spinner.name), tostring(spinner.value),
+        tostring(spinner.min), tostring(spinner.max), tostring(spinner.step),
+        tostring(spinner.showClicksMode))
+    end
+  end
+  return " (the game has no adjustment named " .. tostring(key) .. ")"
+end
+
 local function applySetup()
   -- The change the program asks for is a request with a number in it, and
   -- a change is made only when the number is one that has not been made
@@ -126,8 +145,8 @@ local function applySetup()
   ac.store(PREFIX .. ".setup.applied", applied)
   ac.store(PREFIX .. ".setup.done", request)
   ac.log(string.format(
-    "ACAutoTune: setup %s %s -> %s (%s)", tostring(key), tostring(value),
-    tostring(applied), result))
+    "ACAutoTune: setup %s %s -> %s (%s)%s", tostring(key), tostring(value),
+    tostring(applied), result, describeSpinner(key)))
 end
 
 -- The patch calls this after every simulation update, which is where the

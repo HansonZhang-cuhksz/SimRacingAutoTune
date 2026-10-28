@@ -1532,5 +1532,11 @@ that a change of the setup is made once and read back, and that a failure
 in the setup leaves the car driving. The app in the game is version 2.1.
 Recorded in ADR-0020.
 
+The app now says what the game thinks the adjustment is when it refuses
+one: the name it has, the value it is at, its range, its step and whether
+it is shown in clicks. A refusal the driver can act on names the
+adjustment and what the game expects of it, and the app in the game is
+version 2.2.
+
 
 
