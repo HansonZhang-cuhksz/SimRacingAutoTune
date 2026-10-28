@@ -36,6 +36,16 @@ from .rules import (
     default_rules,
 )
 
+#: How much of a difference the driving alone could have made.
+#:
+#: The difference of two rounds carries the scatter of both of them, so a
+#: difference has to clear twice the scatter of a single round before it is
+#: called a result. Two places ask the question -- whether a direction should be
+#: offered again, and whether a change should be taken back out of the car --
+#: and they ask it of the same numbers, so they use the same limit here rather
+#: than each writing the factor down.
+LOSS_LIMIT = 2.0
+
 #: Which stage of the tuning discipline a parameter name belongs to.
 #:
 #: The mapping is by name prefix because the set of parameters differs from
@@ -258,7 +268,7 @@ def refuses_tried(
     both of them.
     """
     scatter = atlas.lap_time_scatter(car_id, track_id)
-    limit = None if scatter is None else 2.0 * scatter
+    limit = None if scatter is None else LOSS_LIMIT * scatter
 
     def refuse(parameter: str, before: float, after: float) -> str | None:
         found = atlas.find(car_id, track_id, parameter, after)

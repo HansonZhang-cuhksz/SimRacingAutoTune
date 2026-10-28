@@ -1595,7 +1595,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
                     last_change.rule_id,
                     spec.damper_zones,
                 )
-                # A change that cost more time than the lap moves on its own
+                # A change that cost more than the driving could have made it
                 # comes back out before the next round is planned. The atlas
                 # already refuses that direction again; leaving it fitted would
                 # mean the next round diagnoses a car that is worse than the one
@@ -2494,7 +2494,8 @@ def _take_the_change_back(paths, args, last_change, checked: RoundVerdict) -> No
         f"[yellow]the change comes back out:[/] {parameter} "
         f"{before_value:g} -> {after_value:g} made the car "
         f"{cost if cost is not None else 0.0:.3f} s slower, and the lap time moves "
-        f"{scatter if scatter is not None else 0.0:.3f} s on its own here"
+        f"{scatter if scatter is not None else 0.0:.3f} s on its own here, so the "
+        "loss is more than twice what the driving could have made it"
     )
     setup = _fitted_setup(paths, args.car)
     if setup is None:
@@ -2601,15 +2602,24 @@ class RoundVerdict:
 
     @property
     def worth_reverting(self) -> bool:
-        """Whether the loss is bigger than the lap time moves on its own.
+        """Whether the loss is bigger than the driving could have made it.
 
-        Below that the difference is the driving, and a change is not undone
-        on the strength of the driving.
+        The yardstick is the same one the refusal to offer the direction again
+        uses, and it is applied the same way: the difference of two rounds
+        carries the scatter of both, so it has to clear twice the scatter of a
+        single round. A revert that fired on a weaker number than the refusal
+        would undo changes the atlas still considers worth offering, and the two
+        would be measuring the same thing by two different standards.
+
+        Below three rounds there is no scatter to compare with, and nothing is
+        reverted on the strength of a number that is not there.
         """
+        from .diagnosis.playbook import LOSS_LIMIT
+
         cost = self.cost_s
         if cost is None or self.scatter_s is None or self.scatter_s <= 0.0:
             return False
-        return cost > self.scatter_s
+        return cost > LOSS_LIMIT * self.scatter_s
 
 
 def _corners_for(paths: AcPaths, track_id: str | None) -> tuple:

@@ -7,7 +7,7 @@ worse than the one before it and builds its change on top of the loss, which is 
 search walking away from the optimum it was asked to find.
 
 `RoundVerdict` is the number that decides it, and these tests are about that
-number: a loss bigger than the lap time moves on its own is a loss; anything
+number: a loss too big for the driving to have made it is a loss; anything
 smaller is the driving.
 """
 
@@ -18,7 +18,7 @@ import pytest
 from acautotune.cli import RoundVerdict
 
 
-def test_a_loss_bigger_than_the_scatter_is_worth_reverting() -> None:
+def test_a_loss_too_big_for_the_driving_is_worth_reverting() -> None:
     checked = RoundVerdict(
         verdict="confirmed",
         lap_time_before_s=72.000,
@@ -41,6 +41,58 @@ def test_a_loss_inside_the_scatter_is_the_driving() -> None:
 
     assert checked.cost_s == pytest.approx(0.030)
     assert checked.worth_reverting is False
+
+
+def test_a_loss_that_only_clears_one_scatter_is_the_driving() -> None:
+    """The difference of two rounds carries the scatter of both of them.
+
+    This is the threshold the refusal to offer a direction again uses, and a
+    revert that fired on a weaker number would undo a change the atlas still
+    considers worth offering.
+    """
+    checked = RoundVerdict(
+        verdict="confirmed",
+        lap_time_before_s=72.000,
+        lap_time_after_s=72.100,
+        scatter_s=0.067,
+    )
+
+    assert checked.cost_s == pytest.approx(0.100)
+    assert checked.cost_s > checked.scatter_s
+    assert checked.worth_reverting is False
+
+
+def test_the_revert_and_the_refusal_ask_at_the_same_limit() -> None:
+    """One limit, two questions, so they cannot drift apart.
+
+    A direction the atlas will offer again is a direction the loop must not have
+    already undone, and a direction the atlas refuses is one the car should not
+    be left carrying. Both read the factor from the same place.
+
+    The scatter is a sixteenth of a second here so that the limit and the loss
+    are exact in binary, because the comparison is strict: a decimal scatter
+    puts the two sides of it a rounding error apart and the test would then be
+    measuring the arithmetic rather than the limit.
+    """
+    from acautotune.diagnosis.playbook import LOSS_LIMIT
+
+    scatter = 0.0625
+    exactly_at_the_limit = RoundVerdict(
+        verdict="confirmed",
+        lap_time_before_s=72.0,
+        lap_time_after_s=72.0 + LOSS_LIMIT * scatter,
+        scatter_s=scatter,
+    )
+    past_the_limit = RoundVerdict(
+        verdict="confirmed",
+        lap_time_before_s=72.0,
+        lap_time_after_s=72.0 + LOSS_LIMIT * scatter + 0.03125,
+        scatter_s=scatter,
+    )
+
+    assert exactly_at_the_limit.cost_s == LOSS_LIMIT * scatter
+    assert exactly_at_the_limit.worth_reverting is False
+    assert past_the_limit.worth_reverting is True
 
 
 def test_a_gain_is_never_a_revert() -> None:
