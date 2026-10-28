@@ -2585,6 +2585,46 @@ round after the first is restarted by the program through the patch's own
 `restart_session`, and the car's autopilot drives the laps. The one press starts
 the car; it does not drive it.
 
+### The conversation's own route to the car
+
+The conversation's job is to talk about the car. The word `apply` is where it
+stops talking and changes the car, and that route had no test: the writer
+that both routes share was tested, but the route that writes the file and asks
+the app was not.
+
+`tests/test_the_conversation_tunes_the_car.py` covers it. What is written is
+the change the *tool* decided on, and the other corner of the axle comes with
+it. The file the game keeps is not overwritten -- the driver is shown a file to
+load, which is what `R8` allows. The standing instruction is written with it
+through the same writer the loop uses, so a session driven afterwards is
+checked against this change. The app in the running session is asked when a
+session is running and not asked when there is none, because there is no
+session for the change to be made in. And a plan with no change in it writes
+nothing at all, no file and no instruction.
+
+The game is stood in for by the two calls that touch it -- whether a session is
+published, and the app's answer. What is real is the decision, the file, the
+instruction and the car's own setup file as it is read.
+
+### The defect it found
+
+The conversation names the track with `--at` and has no `--track`, and
+`_apply_the_change` read `args.at or args.track`. So `acautotune chat` without
+`--at` fell over with an `AttributeError` the moment the driver said `apply`:
+the conversation's route to the car was broken unless a track was named, and it
+was named only when the driver thought to name it.
+
+The track is taken from `--at` and from nowhere else now, and a conversation
+with no track named writes the file in the car's own folder and says so in the
+instruction.
+
+Two smaller things came out of the same place. The file the conversation writes
+now goes in the track's own folder, where the loop puts its files too, so the
+driver finds both routes' files in one place rather than in two. And
+`_apply_the_change` took the car's specification and never used it -- the change
+was already resolved against the car's own declaration when the plan was made --
+so the argument is gone.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.
