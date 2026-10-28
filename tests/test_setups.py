@@ -64,6 +64,49 @@ def test_round_trips_through_a_write(tmp_path, saved) -> None:
     assert again.model == saved.model
 
 
+def test_a_setup_written_back_is_the_same_file_byte_for_byte(tmp_path, saved) -> None:
+    """A setup the driver keeps is a document, and the tool edits it rather
+    than rebuilding it."""
+    source = DOCS_ROOT / "setups" / "bmw_z4_gt3" / "generic" / "last.ini"
+    target = write_setup(tmp_path / "out.ini", saved)
+
+    assert target.read_bytes() == source.read_bytes()
+
+
+def test_a_change_leaves_the_rest_of_the_file_alone(tmp_path, saved) -> None:
+    """Only the one adjustment that was changed is different."""
+    source = DOCS_ROOT / "setups" / "bmw_z4_gt3" / "generic" / "last.ini"
+    original = source.read_text(encoding="utf-8").splitlines()
+
+    changed = saved.with_value("ARB_FRONT", 7)
+    target = write_setup(tmp_path / "out.ini", changed)
+    written = target.read_text(encoding="utf-8").splitlines()
+
+    assert len(written) == len(original)
+    differing = [
+        index
+        for index, (left, right) in enumerate(zip(original, written, strict=True))
+        if left != right
+    ]
+    assert len(differing) == 1, f"more than the one line changed: {differing}"
+    assert written[differing[0]].startswith("VALUE=")
+    assert read_setup(target).get("ARB_FRONT") == 7
+
+
+def test_a_setup_that_was_never_read_is_written_in_the_games_own_form(tmp_path) -> None:
+    """A new file has no shape to keep, so it takes the game's."""
+    from acautotune.ac.setups import SetupValues
+
+    path = write_setup(
+        tmp_path / "new.ini",
+        SetupValues(values={"ARB_FRONT": 4.0}, metadata={"CAR": ["MODEL=bmw_z4_gt3"]}),
+    )
+
+    assert path.read_text(encoding="utf-8") == (
+        "[ARB_FRONT]\nVALUE=4\n\n[CAR]\nMODEL=bmw_z4_gt3\n\n"
+    )
+
+
 def test_a_click_index_parameter_stores_an_index(z4, saved) -> None:
     changed = set_physical(z4, saved, "ARB_FRONT", 55000)
     assert changed.get("ARB_FRONT") == 4

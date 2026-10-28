@@ -1601,6 +1601,27 @@ ARB_FRONT softer 1: ARB_FRONT was moved from 4 to 1 on 2026-10-26 and the
 
 Recorded in ADR-0021.
 
+### The P0 gate: a setup is a document, and the ride height is a series
+
+The plan said the setup round trip was checked as equal values and metadata
+rather than as byte stability, and that the ride height was recorded as its
+minimum rather than as the series. Both are now done.
+
+A setup is a document the tool edits rather than one it rebuilds. The file
+is read as bytes, so the line endings it uses are seen as they are, the one
+adjustment that changed is changed in the text of the file, and the file is
+written back as it was found. The five setup files on this machine -- four
+the game and the patch had written, one the game had written in a different
+form -- all survive a round trip byte for byte now, and a change to one
+adjustment leaves every other line of the file alone.
+
+The ride height is kept as the series the lap carries, and the rake the car
+is running is measured from it: how much higher the front sits than the
+rear. The feature layer had promised that measure in its own words and had
+never computed it. On the Z4 GT3 at Magione the front sits 0.4 mm higher
+than the rear on the average lap, and the analysis prints it beside the dive
+and the squat.
+
 ### A round that measured the wrong car says so
 
 The game records the setup it ran and the log does not, so the loop's own

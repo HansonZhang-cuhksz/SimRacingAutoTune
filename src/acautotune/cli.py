@@ -568,11 +568,12 @@ def cmd_analyse(args: argparse.Namespace) -> int:
         )
     console.print(table)
 
-    response = Table("lap", "lat g", "brake g", "km/h", "hits", "lift", "kerb", "dive mm", "squat mm")
+    response = Table("lap", "lat g", "brake g", "km/h", "hits", "lift", "kerb", "rake mm", "dive mm", "squat mm")
     for lap in session.valid_laps:
         dive = (
             "-" if lap.dive_under_braking_m is None else f"{lap.dive_under_braking_m * 1000:+.1f}"
         )
+        rake = "-" if lap.mean_rake_m is None else f"{lap.mean_rake_m * 1000:+.1f}"
         squat = (
             "-" if lap.squat_under_braking_m is None else f"{lap.squat_under_braking_m * 1000:+.1f}"
         )
@@ -584,6 +585,7 @@ def cmd_analyse(args: argparse.Namespace) -> int:
             str(lap.impact_events),
             str(lap.wheel_lift_events),
             str(lap.kerb_events),
+            rake,
             dive,
             squat,
         )
@@ -1143,7 +1145,7 @@ def _report_the_best(paths: AcPaths, args: argparse.Namespace, atlas) -> None:
     left with is the fastest one that was measured, and not the last one
     that was tried.
     """
-    from .ac.setups import SetupValues, last_setup_path, read_setup, write_setup
+    from .ac.setups import last_setup_path, read_setup, write_setup
 
     best = atlas.best(args.car, args.track)
     if best is None or best.lap_time_after_s is None:
@@ -1169,11 +1171,9 @@ def _report_the_best(paths: AcPaths, args: argparse.Namespace, atlas) -> None:
         console.print("[yellow]the game keeps no setup for this car[/]")
         return
     current = read_setup(game_file)
-    setup = SetupValues(
-        values={**current.values, **best.setup},
-        metadata=current.metadata,
-        model=current.model,
-    )
+    # The fastest setup is the file the game keeps with that round's values
+    # put back into it, so it keeps the shape of the file it came from.
+    setup = current.with_values(best.setup)
     target = paths.setups_root / args.car / args.track / f"autotune-{args.car}-best.ini"
     write_setup(target, setup)
     console.print(f"[green]written[/] {target}")

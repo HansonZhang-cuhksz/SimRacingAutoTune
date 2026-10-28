@@ -99,6 +99,30 @@ def test_measures_dive_and_squat_under_braking() -> None:
     # braking takes it 8.4 mm below its own average; the rear does the
     # opposite, rising 14 mm above its average.
     assert lap.dive_under_braking_m == pytest.approx(-0.0084, abs=0.0005)
+
+
+def test_measures_the_rake_the_car_is_running() -> None:
+    """The rake is how much higher the front sits than the rear."""
+    rows = _lap_rows(100, 0.0)
+    rows += _lap_rows(100, 2.0)
+    session = analyse(_log(rows))
+    lap = session.laps[0]
+
+    # The front dives under braking and the rear squats, so over the lap the
+    # front sits lower than the rear.
+    assert lap.mean_rake_m == pytest.approx(-0.0076, abs=0.0005)
+
+
+def test_keeps_the_ride_height_series_of_the_lap() -> None:
+    """The series is what the rake and the dive are measured from."""
+    rows = _lap_rows(100, 0.0)
+    rows += _lap_rows(100, 2.0)
+    session = analyse(_log(rows))
+    lap = session.laps[0]
+
+    assert len(lap.ride_height_front_m) == len(lap.ride_height_rear_m)
+    assert lap.ride_height_front_m
+    assert all(value is None or isinstance(value, float) for value in lap.ride_height_front_m)
     assert lap.squat_under_braking_m == pytest.approx(0.014, abs=0.0005)
 
 

@@ -43,27 +43,79 @@ class SetupValues:
     `values` holds the *stored* form of each adjustment, which is what the
     game reads. `metadata` holds the sections that are not adjustments, as
     raw lines so they can be written back exactly as they came.
+
+    `text` is the file the values were read from, unchanged. A setup is a
+    document the tool edits rather than one it rebuilds, so a file that is
+    read and written back is the same file byte for byte: the order of the
+    sections, the blank lines between them and the line endings all stay as
+    they were. A setup that was not read from a file has no text, and is
+    written in the game's own form.
     """
 
     values: dict[str, float] = field(default_factory=dict)
     metadata: dict[str, list[str]] = field(default_factory=dict)
     model: str | None = None
+    text: str = ""
 
     def get(self, key: str) -> float | None:
         return self.values.get(key.upper())
 
     def with_value(self, key: str, stored: float) -> SetupValues:
+        """The same setup with one adjustment changed."""
+        return self.with_values({key: stored})
+
+    def with_values(self, changes: dict[str, float]) -> SetupValues:
+        """The same setup with some adjustments changed.
+
+        The change is made in the text of the file as well as in the values,
+        so that the file that is written back is the file that was read with
+        the one adjustment changed.
+        """
         values = dict(self.values)
-        values[key.upper()] = stored
-        return SetupValues(values=values, metadata=dict(self.metadata), model=self.model)
+        text = self.text
+        for key, stored in changes.items():
+            name = key.upper()
+            values[name] = stored
+            text = _set_value_in_text(text, name, stored)
+        return SetupValues(
+            values=values,
+            metadata=dict(self.metadata),
+            model=self.model,
+            text=text,
+        )
+
+
+def _set_value_in_text(text: str, name: str, stored: float) -> str:
+    """The text of a file with one adjustment's value changed.
+
+    Where a file holds the same section more than once, the last one is the
+    one in force, and that is the one that is changed.
+    """
+    if not text:
+        return text
+    pattern = re.compile(
+        r"(\[" + re.escape(name) + r"\]\s*\r?\n\s*VALUE\s*=\s*)([^\r\n]*)",
+        re.IGNORECASE,
+    )
+    matches = list(pattern.finditer(text))
+    if not matches:
+        return text
+    last = matches[-1]
+    return text[: last.start(2)] + _format_value(stored) + text[last.end(2) :]
 
 
 def read_setup(path: Path) -> SetupValues:
-    """Read a setup file."""
+    """Read a setup file.
+
+    The file is read as bytes and decoded here, so that the line endings it
+    uses are seen as they are: reading it as text would quietly change them
+    and the file could not be written back the way it was found.
+    """
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        raw = path.read_bytes()
     except OSError as error:
         raise SetupError(f"cannot read setup {path}: {error}") from error
+    text = raw.decode("utf-8", errors="replace")
 
     values: dict[str, float] = {}
     metadata: dict[str, list[str]] = {}
@@ -84,7 +136,12 @@ def read_setup(path: Path) -> SetupValues:
         if section.name.upper() == "CAR":
             model = section.get("MODEL")
 
-    return SetupValues(values=values, metadata=metadata, model=model)
+    return SetupValues(
+        values=values,
+        metadata=metadata,
+        model=model,
+        text=text,
+    )
 
 
 def _format_value(stored: float) -> str:
@@ -97,23 +154,27 @@ def _format_value(stored: float) -> str:
 def write_setup(path: Path, setup: SetupValues) -> Path:
     """Write a setup file.
 
-    Sections are written in the game's order -- alphabetical -- with metadata
-    alongside the adjustments, because a file the game cannot read is worse
-    than no file at all.
+    A setup that was read from a file is written back as that file with the
+    adjustments it holds, so the order of the sections, the blank lines
+    between them and the line endings all stay as they were. A setup that
+    was not read from a file is written in the game's own form: the
+    sections in alphabetical order, a blank line after each, and line feeds.
     """
-    lines: list[str] = []
-    for name in sorted(set(setup.values) | set(setup.metadata)):
-        if name in setup.values:
-            lines.append(f"[{name}]")
-            lines.append(f"VALUE={_format_value(setup.values[name])}")
-            lines.append("")
-        else:
-            lines.append(f"[{name}]")
-            lines.extend(setup.metadata[name])
-            lines.append("")
-
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        if setup.text:
+            handle.write(setup.text)
+            return path
+        blocks: list[str] = []
+        names = sorted(set(setup.values) | set(setup.metadata))
+        for name in names:
+            lines = [f"[{name}]"]
+            if name in setup.values:
+                lines.append(f"VALUE={_format_value(setup.values[name])}")
+            else:
+                lines.extend(setup.metadata[name])
+            blocks.append("\n".join(lines) + "\n\n")
+        handle.write("".join(blocks))
     return path
 
 

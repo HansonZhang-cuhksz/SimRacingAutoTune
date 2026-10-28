@@ -73,6 +73,8 @@ class Lap:
     dive_under_braking_m: float | None
     squat_under_braking_m: float | None
     slip_p90_raw: float | None
+    ride_height_front_m: tuple[float | None, ...] = ()
+    ride_height_rear_m: tuple[float | None, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -676,6 +678,19 @@ def analyse(log: TelemetryLog) -> SessionAnalysis:
                 dive = sum(front_braking) / len(front_braking) - _stat(front, "mean")
                 squat = sum(rear_braking) / len(rear_braking) - _stat(rear, "mean")
 
+        # The rake: how much higher the front sits than the rear. It is a
+        # statement about the car rather than about the lap, because the
+        # ride height is a setup thing and the rake is what the setup
+        # leaves the car running.
+        rake = None
+        rakes = [
+            float(front[i]) - float(rear[i])
+            for i in range(min(len(front), len(rear)))
+            if front[i] is not None and rear[i] is not None
+        ]
+        if rakes:
+            rake = sum(rakes) / len(rakes)
+
         # The slip channel's unit is not established, so it is reported in
         # raw units and only as a distribution, never as an angle.
         cornering = [
@@ -737,8 +752,10 @@ def analyse(log: TelemetryLog) -> SessionAnalysis:
                 braking_s=braking / max(log.sample_hz, 1.0),
                 min_ride_height_front_m=_stat(front, "min"),
                 min_ride_height_rear_m=_stat(rear, "min"),
+                ride_height_front_m=tuple(front),
+                ride_height_rear_m=tuple(rear),
                 bottoming_events=bottoming,
-                mean_rake_m=None,
+                mean_rake_m=rake,
                 dive_under_braking_m=dive,
                 squat_under_braking_m=squat,
                 slip_p90_raw=_percentile(cornering, 0.9),
