@@ -2496,3 +2496,95 @@ sitting behind a green check.
 ### Blocked
 
 - The stint in the game still waits for the owner.
+
+## 2026-10-28 -- a whole run of rounds, and where the search stops
+
+Work is on the branch `local-agent`.
+
+### A run whose rounds differ
+
+Every loop test so far drove the same session every round, so every round's lap
+time was the same and the yardstick the atlas computes from them was zero. The
+decisions that depend on the rounds being different were untested: which setup
+the driver is left with, and what the search does when the car gets slower.
+
+`tests/test_a_run_of_rounds.py` runs the loop over four sessions cut from the
+recording of 27 October. The rows and the columns are the game's own; only
+which laps are in each file differs, so each round is a session the car really
+drove. The fastest is the second round and the slowest is the last, so a loop
+that handed over the last round's setup would hand over the slowest one while
+calling it the fastest.
+
+What the run showed, in its own words:
+
+  * round 1: the car as it started, 72.029 s, and the rule `understeer-entry`
+    gives `SPRING_RATE_LF 170 -> 160`;
+  * round 2: `SPRING_RATE_LF` verified -- the ratio and the roll share moved
+    less than the car scatters on its own, so the verdict is `unclear` -- and the
+    best lap fell to 71.532 s. The next rule gives `TOE_OUT_LF 5 -> 4`;
+  * round 3: `TOE_OUT_LF` verified, the best lap rose to 72.323 s, and the
+    next change is `WING_2 5 -> 6`, which the time layer says is worth 0.032 s
+    a lap;
+  * and then the search stopped: "the best change left is worth 0.032 s a lap,
+    and the lap time moves 0.436 s on its own here, so a stint would measure the
+    driving rather than the car";
+  * the report named 71.532 s, the second round, and wrote that round's setup
+    for the driver.
+
+The order held across the rounds: springs, then alignment, then the aero. The
+tuning order is a gate and it held as one.
+
+### Where the search stops, and why it is a decision
+
+The atlas holds four stints of this car at this track, with best laps of
+72.656 s, 71.990 s, 71.980 s and 71.899 s. How much the lap time moves on its
+own here is 0.067 s.
+
+The time layer prices the aero on the same car and track: one click of the rear
+wing is worth 0.033 s, the front splitter 0.043 s, one mark of the rear ride
+height 0.001 s.
+
+So one click of a wing is worth half of what the lap time moves on its own.
+The loop changes one thing at a time, and one click is the smallest change it
+can make, so the search stops there. `ADR-0027` records the decision to keep
+asking the lap-time question, with the reason: the driver is left with a setup,
+and the only way to know a setup is faster is the clock. The signature can say
+the mechanism held; it cannot say the car got quicker.
+
+The instrument for a value the clock cannot separate is the sweep, which holds
+the car, the track and the reference driver still and judges the difference
+against the spread of its own points.
+
+The yardstick in the run above is 0.436 s, larger than the 0.067 s of the
+recorded stints, because the run's rounds were slices of one session and a slice
+that holds a bad lap has a bad best lap. The order of magnitude is the same.
+
+### The session can only be started from the game's own menu
+
+The owner asked the program to press Drive itself. Three routes were read
+rather than guessed at, and `ADR-0026` records them.
+
+The game process offers nothing: `acs.exe` loads Python apps and nothing that
+starts a session, and the patch's shared memory carries the car's state and the
+simulation controls but no session start.
+
+The dedicated server cannot carry this project. `server/acServer.exe` has no
+`python33`, no `apps/python`, no `apps/lua` and no reference to the patch,
+where `acs.exe` has the first two. It cannot run the bridge that writes the
+telemetry and cannot run the app that hands the car to the autopilot. Its
+content tree holds the Z4 GT3 and Magione and `server/cfg/server_cfg.ini` is
+already configured for them, so the route looked open until the binaries were
+read.
+
+Content Manager starts sessions -- it wrote `cfg/race.ini` at 20:30:15 and the
+session began at 20:30:24 -- but it does it from its own interface, and a WPF
+window has to be clicked rather than asked.
+
+What that leaves is one press of Drive per run, and one press is enough: every
+round after the first is restarted by the program through the patch's own
+`restart_session`, and the car's autopilot drives the laps. The one press starts
+the car; it does not drive it.
+
+### Blocked
+
+- The stint in the game still waits for the owner.
