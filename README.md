@@ -61,6 +61,10 @@ acautotune analyse --file <log>       # the per-lap features of a log
 acautotune diagnose --file <log> --car bmw_z4_gt3      # the diagnosis, and the one change the order asks for
 acautotune predict --car bmw_z4_gt3 --at magione --file <log> --set WING_2=6
                                        # what the time layer says a change is worth, before it is driven
+acautotune grip --car bmw_z4_gt3 --file <log>
+                                       # the grip the tyres made, with the temperature divided out
+acautotune sweep --car bmw_z4_gt3 --track magione --parameter PRESSURE_LF --values 24,26,28
+                                       # one setting at several values, the same car and driver throughout
 acautotune atlas --car bmw_z4_gt3 --at magione          # what this car has been told here, and what one step of a change does
 acautotune verify --file <log> --car bmw_z4_gt3        # check a prescription against the session that followed it
 acautotune drive --car bmw_z4_gt3 --track magione      # the car driven by the game's own autopilot
@@ -84,12 +88,25 @@ the measured lap to eight milliseconds; a change written in a unit the car does 
 declare is refused, and the ride height's unit is derived from the car's own files
 (`docs/decisions/ADR-0023-*.md`).
 
-`drive`, `tune` and `chat` need the game running and the telemetry bridge installed,
-and `drive` and `tune` refuse to start a stint when the installed bridge is not the
-build the tool was written against, or when the app that hands the car to the game's
-own autopilot is not in the game. The app lives in this project's `lua/ACAutoTune`
-folder and belongs in the game's `apps/lua/ACAutoTune` folder; `acautotune telemetry`
-says which of the two the game has.
+`grip` is the measure a sweep compares two settings by: the sideways force the tyres
+made over the load they carried, on the samples where the car was cornering hard,
+with the car's own temperature curve divided out. It reports the pressure and load
+range it was measured over, because a grip figure is only comparable with another if
+those were comparable too.
+
+`sweep` is the instrument for measuring a law rather than a change. One adjustment,
+several values, and the car, the track and the reference driver the same at every
+value, so that the setting is the only thing that differs. It says which value was
+fastest and whether that is a result: the difference has to clear the scatter of the
+sweep's own points, and a sweep whose points scatter by more than the gap reports
+that it found nothing.
+
+`drive`, `tune`, `sweep` and `chat` need the game running and the telemetry bridge
+installed, and `drive`, `tune` and `sweep` refuse to start a stint when the installed
+bridge is not the build the tool was written against, or when the app that hands the
+car to the game's own autopilot is not in the game. The app lives in this project's
+`lua/ACAutoTune` folder and belongs in the game's `apps/lua/ACAutoTune` folder;
+`acautotune telemetry` says which of the two the game has.
 
 
 

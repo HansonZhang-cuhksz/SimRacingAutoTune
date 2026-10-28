@@ -1938,6 +1938,33 @@ The write check writes a file and removes it rather than asking the operating
 system whether it thinks the folder is writable, because the answer that matters
 is the one a write gives.
 
+### The grip, measured, and the sweep that uses it
+
+ADR-0024 committed the first live session to a pressure sweep, and a sweep needs
+two things the tool did not have: a measure of what the tyres did, and an
+instrument that holds everything but one setting still.
+
+`optimization/grip.py` is the measure. It is the sideways force over the load,
+taken on the samples where the car was cornering above 0.8 g and 70 km/h,
+with the car's own curve of grip against temperature divided out. On the session
+of 27 October it reads 1.196, and 1.197 with the temperature divided out: the
+session ran from 74 to 100 °C, and the car's curve maps that span to a 3 % change,
+so the correction is real and small. `acautotune grip --car <car> --file <log>`
+prints it with the pressure and load range it was measured over, because a grip
+figure is only comparable with another if those were comparable too.
+
+That reading also corrects ADR-0024, which had blamed the temperature for more
+than it accounts for. The temperature is the smallest of the confounds, not the
+largest.
+
+`optimization/sweep.py` and `acautotune sweep` are the instrument. One
+adjustment, several values, the same car, track and reference driver at every
+value, the setting the only thing that changes. Each value gets a setup file of
+its own, a request to the app in the running session, a session restart and its
+laps. The result says which value was fastest and whether that is a result:
+the difference has to clear the scatter of the sweep's own points, and a sweep
+whose points scatter by more than the gap says it has found nothing.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.

@@ -54,10 +54,16 @@ Three reasons, and each of them alone is enough:
 2. **The samples are not spread across the range.** One pressure holds half
    to nine tenths of every corner's samples, so the comparison is between a
    large group at one pressure and small groups at its neighbours.
-3. **The pressure is not independent of the driving.** A lap pushed harder
-   heats the tyres more, which raises the pressure, so the high-pressure
-   samples are the laps where the car was working hardest. That correlation
-   is in the same direction as the effect being looked for.
+3. **The pressure is not independent of the session.** A lap pushed harder
+   heats the tyres more and burns more fuel, so the pressure rises as the
+   fuel load falls and the track rubbers in. Neither of those is divided
+   out, and both move the grip over the same span as the pressure does.
+
+The temperature itself turned out to be the smallest of these. The session
+ran from 74 to 100 °C, and the car's own curve maps that span to a 3 %
+change in grip, which is real and is divided out. It is recorded here
+because the first attempt at this measurement would have blamed the
+temperature for an effect it only accounts for a small part of.
 
 ## What would settle it
 

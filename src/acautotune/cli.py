@@ -701,6 +701,68 @@ def cmd_atlas(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_grip(args: argparse.Namespace) -> int:
+    """The grip the tyres made, measured from a log.
+
+    A lap time says how fast the car went; the grip says how much of the tyre
+    was used getting there. It is the sideways force over the load, on the
+    samples where the car was cornering hard, with the car's own temperature
+    curve divided out so that two runs at different tyre temperatures can be
+    compared.
+    """
+    from .ac.cars import read_car_file
+    from .ac.tyres import read_tyres
+    from .optimization.grip import GripError, measure
+    from .telemetry.ingest import read_log
+
+    paths = _paths(args)
+    spec = read_car(paths.install_root, args.car)
+    if not spec.mass_kg:
+        console.print(f"[red]{args.car} does not declare its mass, so the grip cannot "
+                      "be worked out[/]")
+        return 2
+
+    tyres = read_tyres(lambda name: read_car_file(paths.install_root, args.car, name))
+    curve = None
+    if tyres:
+        candidate = tyres[0].performance_curve
+        if candidate.points:
+            curve = candidate
+
+    log = read_log(Path(args.file))
+    try:
+        grip = measure(log, spec.mass_kg, curve)
+    except GripError as error:
+        console.print(f"[red]{error}[/]")
+        return 1
+
+    console.print(f"[bold]{args.car}[/] on {Path(args.file).name}")
+    console.print(f"  the grip the tyres made : {grip.mu:.3f}")
+    if grip.mu_corrected is not None:
+        console.print(
+            f"  with the temperature divided out: {grip.mu_corrected:.3f} "
+            f"(the car's own curve, at {grip.temperature_c[0]:.0f} to "
+            f"{grip.temperature_c[1]:.0f} °C)"
+        )
+    else:
+        console.print(
+            "  [dim]no temperature correction: the car declares no curve the tool "
+            "could read, or the log carries no tyre temperature[/]"
+        )
+    if grip.pressure_psi is not None:
+        console.print(
+            f"  the pressure it ran at  : {grip.pressure_psi[0]:.1f} to "
+            f"{grip.pressure_psi[1]:.1f} psi"
+        )
+    if grip.load_n is not None:
+        console.print(
+            f"  the load it carried    : {grip.load_n[0]:.0f} to {grip.load_n[1]:.0f} N"
+        )
+    for note in grip.notes:
+        console.print(f"  [dim]{note}[/]")
+    return 0
+
+
 def _prior_note(spec, atlas, car_id: str, track_id: str, parameter: str) -> str | None:
     """What this car has already shown for the adjustment a change is about."""
     from .diagnosis.priors import for_parameter
@@ -1493,6 +1555,275 @@ def cmd_tune(args: argparse.Namespace) -> int:
     if previous_log is not None and last_change is not None:
         _verify_round(paths, args, atlas, previous_log, log, *last_change, spec.damper_zones)
     _report_the_best(paths, args, atlas)
+    return 0
+
+
+def cmd_sweep(args: argparse.Namespace) -> int:
+    """Drive one adjustment at several values and say which was fastest.
+
+    This is the instrument for measuring a law. The loop the rule book drives
+    changes one thing and reads the lap time, which is right for finding out
+    whether a mechanism held and wrong for measuring a law: a law needs
+    several points, and the points have to differ in the one thing being
+    measured and nothing else.
+
+    The car, the track and the reference driver are the same at every point.
+    The reference driver is what makes it controlled, because a person learns
+    the track over a session and the sweep would measure the learning.
+    """
+    from .ac.setups import describe_change, last_setup_path, read_setup, write_setup
+    from .ac.tracks import read_track
+    from .optimization.grip import GripError
+    from .optimization.grip import measure as measure_grip
+    from .optimization.sweep import Point, Sweep
+    from .reference.csp import SessionControl
+    from .reference.driver import distance_to_line
+    from .reference.readiness import readiness
+    from .reference.session import (
+        TRACK_TOLERANCE_M,
+        DriveError,
+        ask_for_the_setup_change,
+        drive_the_laps,
+        wait_for_the_session,
+    )
+    from .telemetry.features import analyse
+    from .telemetry.ingest import read_log
+
+    paths = _paths(args)
+    spec = read_car(paths.install_root, args.car)
+    track_data = read_track(paths.install_root, args.track, args.layout)
+    if track_data.ai_line is None:
+        console.print(f"[red]{args.track} has no racing line[/]")
+        return 1
+
+    # What was asked for is checked before what the machine is: a mistyped
+    # adjustment should not print a page about the patch's settings.
+    key = args.parameter.strip().upper()
+    if not spec.has(key):
+        console.print(f"[red]{args.car} has no adjustment called {key}[/]")
+        return 2
+    parameter = spec.parameter(key)
+
+    values: list[float] = []
+    for raw in args.values.split(","):
+        raw = raw.strip()
+        if not raw:
+            continue
+        try:
+            value = float(raw)
+        except ValueError:
+            console.print(f"[red]{raw!r} is not a number[/]")
+            return 2
+        if not parameter.physical_is_legal(value):
+            console.print(
+                f"[red]{value:g} is outside the range {args.car} declares for "
+                f"{key} ({parameter.minimum:g} to {parameter.maximum:g})[/]"
+            )
+            return 2
+        values.append(value)
+    if len(values) < 2:
+        console.print(
+            "[red]a sweep needs at least two values; with one it measures nothing[/]"
+        )
+        return 2
+
+    start = last_setup_path(paths.setups_root, args.car)
+    if start is None:
+        console.print(
+            f"[red]{args.car} has no setup the game keeps, so there is nothing to "
+            "sweep[/]"
+        )
+        return 1
+    base = read_setup(start)
+
+    state = readiness(
+        paths.install_root, paths.documents_root, args.car, _telemetry_folder()
+    )
+    if not state.ready:
+        console.print("[red]the car cannot drive itself yet:[/]")
+        for reason in state.reasons:
+            console.print(f"  - {reason}")
+        return 1
+    for note in state.notes():
+        console.print(f"[dim]{note}[/]")
+
+    # The same adjustment on the other corner of the axle is part of the same
+    # setting: a car with one soft front spring and one stiff is a car that
+    # pulls, and what it does in a corner then says more about the asymmetry
+    # than about the value being swept.
+    sibling = corner_sibling(key)
+    partner = spec.parameters.get(sibling) if sibling else None
+
+    console.print(
+        f"[bold]{key}[/] on {args.car} at {args.track}: {len(values)} values, "
+        f"{args.laps} laps each"
+    )
+    console.print(
+        "[dim]the car, the track and the reference driver are the same at every "
+        "value; only the setting changes[/]"
+    )
+
+    points: list[Point] = []
+    session_control = SessionControl()
+    notes: list[str] = []
+    best_log: Path | None = None
+
+    try:
+        for index, value in enumerate(values, start=1):
+            console.print(f"[bold]value {index} of {len(values)}: {key} = {value:g}[/]")
+
+            # The setting is written to a file of its own and asked for in the
+            # running session, so the game makes it in the car and the file is
+            # there for the session that follows.
+            changed = set_physical(spec, base, key, value)
+            if partner is not None:
+                changed = set_physical(spec, changed, partner.key, value)
+            name = f"{args.car}-sweep-{key.lower()}-{value:g}.ini"
+            written = paths.setups_root / args.car / args.track / name
+            write_setup(written, changed)
+            if partner is not None:
+                # Both corners of the axle are set, and both are described, so
+                # the driver is told the same thing for each of them.
+                for moved, target in ((parameter, key), (partner, partner.key)):
+                    stored = base.get(target)
+                    before = (
+                        moved.minimum if stored is None else moved.to_physical(stored)
+                    )
+                    console.print(
+                        "  "
+                        + describe_change(
+                            spec,
+                            moved,
+                            moved.from_physical(before),
+                            moved.from_physical(value),
+                        )
+                    )
+            console.print(f"  written {written.name}")
+
+            answer = ask_for_the_setup_change(key, changed.get(key, 0.0), index)
+            if answer is None:
+                notes.append(
+                    f"the app in the game did not answer the change to {value:g}; the "
+                    "session may have run the previous value"
+                )
+            else:
+                console.print(f"  the app says: {answer.get('result', '?')}")
+
+            try:
+                previous = _newest_log(paths)
+                session_control.restart()
+                time.sleep(RESTART_SETTLE_S)
+                car_state = wait_for_the_session(
+                    args.car_index, timeout_s=args.wait, hint=_session_hint(paths)
+                )
+                distance = distance_to_line(track_data.ai_line, car_state)
+                if distance > TRACK_TOLERANCE_M:
+                    console.print(
+                        f"[red]the car is {distance:.0f} m from the racing line, so the "
+                        f"session is not on {args.track}[/]"
+                    )
+                    return 1
+                report = drive_the_laps(
+                    args.laps, _telemetry_folder(), previous_log=previous
+                )
+            except DriveError as error:
+                console.print(f"[red]{error}[/]")
+                return 1
+
+            if not report.laps:
+                notes.append(f"{key} = {value:g} produced no lap the car finished")
+                points.append(Point(value=value, laps=0))
+                continue
+
+            log = report.log if report.log is not None else _newest_log(paths)
+            if log is None:
+                notes.append(f"{key} = {value:g} produced no log")
+                points.append(Point(value=value, laps=0))
+                continue
+
+            session = analyse(read_log(log))
+            timed = session.valid_laps
+            if not timed:
+                notes.append(
+                    f"{key} = {value:g} produced no lap the game counted as valid"
+                )
+                points.append(Point(value=value, laps=0))
+                continue
+
+            best = min(lap.lap_time_s for lap in timed)
+            middle = session.median_lap_s
+            grip = None
+            grip_samples = 0
+            if spec.mass_kg:
+                from .ac.cars import read_car_file
+                from .ac.tyres import read_tyres
+
+                tyres = read_tyres(
+                    lambda filename: read_car_file(paths.install_root, args.car, filename)
+                )
+                curve = tyres[0].performance_curve if tyres else None
+                try:
+                    found = measure_grip(
+                        read_log(log), spec.mass_kg, curve if curve and curve.points else None
+                    )
+                except GripError:
+                    found = None
+                if found is not None:
+                    grip = found.mu_corrected if found.mu_corrected is not None else found.mu
+                    grip_samples = found.samples
+
+            console.print(
+                f"  best {best:.3f} s over {len(timed)} laps"
+                + (f", grip {grip:.3f}" if grip is not None else "")
+            )
+            points.append(
+                Point(
+                    value=value,
+                    best_lap_s=best,
+                    median_lap_s=middle,
+                    pace_variation=session.pace_variation,
+                    grip=grip,
+                    grip_samples=grip_samples,
+                    laps=len(timed),
+                )
+            )
+            best_log = log
+    finally:
+        session_control.close()
+
+    sweep = Sweep(parameter=key, points=tuple(points), notes=tuple(notes))
+    console.print()
+    table = Table("value", "best lap", "median", "pace", "grip", "laps")
+    for point in sweep.points:
+        table.add_row(
+            f"{point.value:g}",
+            f"{point.best_lap_s:.3f} s" if point.best_lap_s is not None else "-",
+            f"{point.median_lap_s:.3f} s" if point.median_lap_s is not None else "-",
+            f"{point.pace_variation * 100:.2f} %" if point.pace_variation else "-",
+            f"{point.grip:.3f}" if point.grip is not None else "-",
+            str(point.laps),
+        )
+    console.print(table)
+    console.print(f"[bold]{sweep.describe()}[/]")
+    for note in sweep.notes:
+        console.print(f"  [yellow]{note}[/]")
+    if not sweep.is_a_result() and sweep.best is not None:
+        console.print(
+            "[dim]a sweep whose own points scatter by more than the gap has found "
+            "nothing, and it will not pretend otherwise[/]"
+        )
+
+    # The value that was fastest is left with the driver, and the sweep is
+    # kept, because a law is measured over several of them.
+    if sweep.best is not None:
+        chosen = set_physical(spec, base, key, sweep.best.value)
+        if partner is not None:
+            chosen = set_physical(spec, chosen, partner.key, sweep.best.value)
+        target = paths.setups_root / args.car / args.track / f"autotune-{args.car}-sweep.ini"
+        write_setup(target, chosen)
+        console.print(f"[green]written[/] {target}")
+    if best_log is not None:
+        console.print(f"[dim]the last log measured: {best_log.name}[/]")
     return 0
 
 
@@ -2636,6 +2967,43 @@ def build_parser() -> argparse.ArgumentParser:
         help="a change to price, written in the car's own units",
     )
     predict_cmd.set_defaults(func=cmd_predict)
+
+    grip_cmd = sub.add_parser(
+        "grip",
+        help="the grip the tyres made in a session, measured from a log",
+    )
+    grip_cmd.add_argument("--car", required=True, help="the car that was driven")
+    grip_cmd.add_argument("--file", required=True, help="the log to read")
+    grip_cmd.set_defaults(func=cmd_grip)
+
+    sweep_cmd = sub.add_parser(
+        "sweep",
+        help="drive one adjustment at several values and say which was fastest",
+    )
+    sweep_cmd.add_argument("--car", required=True, help="the car to drive")
+    sweep_cmd.add_argument("--track", required=True, help="the track to drive on")
+    sweep_cmd.add_argument("--layout", default="", help="the layout, when the track has several")
+    sweep_cmd.add_argument(
+        "--parameter",
+        required=True,
+        help="the adjustment to sweep, by the name the car declares",
+    )
+    sweep_cmd.add_argument(
+        "--values",
+        required=True,
+        help="the values to drive, in the car's own units, separated by commas",
+    )
+    sweep_cmd.add_argument(
+        "--laps", type=int, default=4, help="how many laps at each value"
+    )
+    sweep_cmd.add_argument(
+        "--wait",
+        type=float,
+        default=300.0,
+        help="how long to wait for a session to start, in seconds",
+    )
+    sweep_cmd.add_argument("--car-index", type=int, default=0, help="the car's index in the session")
+    sweep_cmd.set_defaults(func=cmd_sweep)
 
     verify_cmd = sub.add_parser(
         "verify", help="check a prescription against the session that followed it"
