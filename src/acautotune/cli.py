@@ -2648,7 +2648,7 @@ def _setup_folder(paths: AcPaths, car_id: str) -> Path:
     return paths.setups_root / car_id / "generic"
 
 
-def _apply_the_change(paths: AcPaths, args: argparse.Namespace, spec, plan_result) -> Path | None:
+def _apply_the_change(paths: AcPaths, args: argparse.Namespace, plan_result) -> Path | None:
     """Write the change the tool decided on, as a setup file.
 
     The file is new and its name says what it is, so the driver can load it
@@ -2682,7 +2682,15 @@ def _apply_the_change(paths: AcPaths, args: argparse.Namespace, spec, plan_resul
         f"{args.car}-{change.parameter.lower()}-{change.before_stored:g}"
         f"-to-{change.after_stored:g}.ini"
     )
-    target = _setup_folder(paths, args.car) / name
+    # The track's own folder, where the loop puts its files too, so the driver
+    # finds both routes' files in one place. The conversation names the track
+    # with `--at` and has no `--track`, so the track is taken from there and
+    # from nowhere else.
+    track = args.at or ""
+    folder = (
+        paths.setups_root / args.car / track if track else _setup_folder(paths, args.car)
+    )
+    target = folder / name
     write_setup(target, updated)
     _write_the_instruction(
         args,
@@ -2692,7 +2700,7 @@ def _apply_the_change(paths: AcPaths, args: argparse.Namespace, spec, plan_resul
         setup,
         Path(args.file),
         plan_result.worth_s,
-        args.at or args.track or "unknown",
+        track or "unknown",
     )
     _ask_the_game_to_make_the_change(change)
     return target
@@ -2879,7 +2887,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
             return 0
 
         if message.strip().lower() == APPLY_COMMAND:
-            written = _apply_the_change(paths, args, spec, plan_result)
+            written = _apply_the_change(paths, args, plan_result)
             console.print(f"[green]written[/] {written}" if written else "[red]there is nothing to apply[/]")
             continue
 
