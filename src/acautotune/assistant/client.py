@@ -166,6 +166,39 @@ class LlmSettings:
         )
 
     @classmethod
+    def providers(cls, path: Path | None = None) -> list[tuple[str, str, bool]]:
+        """Every provider the machine's configuration names.
+
+        Each one is given with its address and whether its key is a
+        credential or a placeholder, so that a machine that cannot reach a
+        model can say which of them is the reason.
+        """
+        config_path = Path(path) if path else DEFAULT_CONFIG
+        if not config_path.is_file():
+            return []
+        try:
+            document = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+        except (OSError, yaml.YAMLError):
+            return []
+        if not isinstance(document, dict):
+            return []
+
+        found: list[tuple[str, str, bool]] = []
+        for providers in (document.get("custom_provider"), document.get("provider")):
+            if not isinstance(providers, dict):
+                continue
+            for name, provider in providers.items():
+                if not isinstance(provider, dict):
+                    continue
+                options = provider.get("options")
+                if not isinstance(options, dict):
+                    continue
+                base_url = str(options.get("baseURL") or options.get("baseUrl") or "")
+                key = str(options.get("apiKey", ""))
+                found.append((str(name), base_url, len(key) >= MIN_KEY_LENGTH))
+        return found
+
+    @classmethod
     def resolve(cls, path: Path | None = None) -> LlmSettings:
         """The settings to use, from the environment or the machine's own."""
         found = cls.candidates(path)

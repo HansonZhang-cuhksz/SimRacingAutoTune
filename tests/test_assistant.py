@@ -217,6 +217,39 @@ def test_no_model_at_all_is_reported_plainly(tmp_path: Path) -> None:
         LlmSettings.resolve(tmp_path / "nothing.yaml")
 
 
+def test_the_providers_of_the_machine_are_named_with_their_state(tmp_path: Path) -> None:
+    """A machine that cannot reach a model says which of its providers is the
+    reason."""
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        "provider:\n"
+        "  real:\n"
+        "    options:\n"
+        f"      apiKey: {'k' * 40}\n"
+        "      baseURL: https://real.test/v1\n"
+        "    models:\n"
+        "      - id: real-model\n"
+        "  placeholder:\n"
+        "    options:\n"
+        "      apiKey: sk-xxx\n"
+        "      baseURL: https://placeholder.test/v1\n"
+        "    models:\n"
+        "      - id: placeholder-model\n",
+        encoding="utf-8",
+    )
+
+    found = LlmSettings.providers(config)
+
+    assert found == [
+        ("real", "https://real.test/v1", True),
+        ("placeholder", "https://placeholder.test/v1", False),
+    ]
+
+
+def test_a_machine_with_no_configuration_has_no_providers(tmp_path: Path) -> None:
+    assert LlmSettings.providers(tmp_path / "nothing.yaml") == []
+
+
 def test_every_provider_with_a_usable_key_is_a_candidate(tmp_path: Path) -> None:
     """A machine may have several providers, and one of them may be refused."""
     config = tmp_path / "config.yaml"

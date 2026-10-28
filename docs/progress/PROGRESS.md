@@ -1559,5 +1559,15 @@ And the program says what the game is waiting for before it waits, so that
 the one thing a person has to do is stated rather than guessed: press
 Drive. The rounds after the first are started by the program itself.
 
+### What stands in the way of the conversation
+
+The machine's provider configuration has one provider and its key is a
+placeholder, so nothing can answer. The program now says so in the words
+that make it actionable: the file the configuration is in, the address of
+each provider it names, and whether that provider has a real key or a
+placeholder for one. A key of more than twenty characters under
+`options.apiKey` is a credential; a shorter one is a placeholder, and the
+program says which it is.
+
 
 

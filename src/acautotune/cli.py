@@ -1401,7 +1401,16 @@ def cmd_chat(args: argparse.Namespace) -> int:
     numbers the tool computed, and the tool prints them too.
     """
     from .assistant.answer import Facts, answer
-    from .assistant.client import LlmError, LlmSettings, clean_text
+    from .assistant.client import (
+        DEFAULT_CONFIG,
+        ENV_API_KEY,
+        ENV_BASE_URL,
+        ENV_MODEL,
+        MIN_KEY_LENGTH,
+        LlmError,
+        LlmSettings,
+        clean_text,
+    )
     from .assistant.intake import IntakeError, intake
     from .diagnosis.atlas import Atlas
     from .diagnosis.classify import diagnose
@@ -1417,9 +1426,18 @@ def cmd_chat(args: argparse.Namespace) -> int:
     candidates = LlmSettings.candidates()
     if not candidates:
         console.print(
-            "[red]no model is configured: set ACAUTOTUNE_LLM_BASE_URL, "
-            "ACAUTOTUNE_LLM_API_KEY and ACAUTOTUNE_LLM_MODEL, or make sure the "
-            "machine's own provider configuration names a provider[/]"
+            "[red]no model can answer: the machine's provider configuration has no "
+            "provider with a real key[/]"
+        )
+        console.print(
+            f"  the configuration is at {DEFAULT_CONFIG}; a provider there needs a "
+            f"key of more than {MIN_KEY_LENGTH} characters under options.apiKey"
+        )
+        for name, base_url, usable in LlmSettings.providers():
+            state = "has a key" if usable else "has a placeholder for a key"
+            console.print(f"  - {name} at {base_url}: {state}")
+        console.print(
+            f"  or set {ENV_BASE_URL}, {ENV_API_KEY} and {ENV_MODEL} for this program"
         )
         return 1
 
