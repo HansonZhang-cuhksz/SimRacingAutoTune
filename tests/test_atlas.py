@@ -185,9 +185,10 @@ def test_the_written_file_is_readable_json(tmp_path: Path) -> None:
 
     document = json.loads(path.read_text(encoding="utf-8"))
 
-    assert list(document) == ["responses", "sweeps"]
+    assert list(document) == ["responses", "sweeps", "baselines"]
     assert document["responses"][0]["parameter"] == "ARB_FRONT"
     assert document["sweeps"] == []
+    assert document["baselines"] == []
 
 # --- the sweeps, which are experiments and not responses -------------------
 

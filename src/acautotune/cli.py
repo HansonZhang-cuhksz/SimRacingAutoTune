@@ -685,9 +685,21 @@ def cmd_atlas(args: argparse.Namespace) -> int:
         Path(__file__).resolve().parents[2] / "var" / "atlas" / f"{args.car}__{track_id}.json"
     )
 
-    if not atlas.responses and not atlas.sweeps:
+    if not atlas.responses and not atlas.sweeps and not atlas.baselines:
         console.print(f"[yellow]nothing has been tried on {args.car} at {track_id} yet[/]")
         return 0
+
+    if atlas.baselines:
+        console.print(f"[bold]the car as it started at {track_id}:[/]")
+        for item in atlas.baselines:
+            lap = (
+                f"{item.lap_time_s:.3f} s" if item.lap_time_s is not None else "not timed"
+            )
+            console.print(
+                f"  {item.measured_at[:10]}  {lap} over {item.laps} laps"
+                + (f", grip {item.grip:.3f}" if item.grip is not None else "")
+                + (f"  [{item.log}]" if item.log else "")
+            )
 
     if atlas.responses:
         console.print(f"[bold]what {args.car} has been told at {track_id}:[/]")
@@ -1556,6 +1568,31 @@ def cmd_tune(args: argparse.Namespace) -> int:
             )
             diagnosis = diagnose(balance, session)
 
+            # The first round changes nothing, and what it measured is the car
+            # as it started. That measurement is the one every later round is
+            # compared with, so it is kept: without it the search can say which
+            # of its rounds was fastest and not whether it beat where it began,
+            # and a run of one round would measure the car and keep nothing.
+            if round_number == 1:
+                from .diagnosis.atlas import Baseline
+
+                setup_at_start = _fitted_setup(paths, args.car)
+                atlas.record_baseline(
+                    Baseline(
+                        car_id=args.car,
+                        track_id=args.track,
+                        measured_at=datetime.now().isoformat(timespec="seconds"),
+                        lap_time_s=session.best_lap_s,
+                        lap_time_median_s=session.median_lap_s,
+                        pace_variation=session.pace_variation,
+                        laps=len(session.valid_laps),
+                        grip=_grip_of_log(paths, args.car, read_log(log)),
+                        setup=dict(setup_at_start.values) if setup_at_start else {},
+                        log=log.name,
+                    )
+                )
+                console.print(f"  the baseline is recorded in {atlas.path}")
+
             # A round is a stint of the car, and the time layer can price the
             # change before that stint is spent on it. A change the model says
             # costs more than this car's lap time moves on its own here is
@@ -1965,19 +2002,58 @@ def _report_the_best(paths: AcPaths, args: argparse.Namespace, atlas) -> None:
     The lap time is the objective of the search. A change whose mechanism
     held can still have made the car slower, so the setup the driver is
     left with is the fastest one that was measured, and not the last one
-    that was tried.
+    that was tried. The baseline counts as one of the measurements: if no
+    change beat the car as it started, the answer is to leave it alone, and
+    saying that is more useful than handing over a slower setup.
     """
     from .ac.setups import last_setup_path, read_setup, write_setup
 
+    fastest = atlas.fastest(args.car, args.track)
+    if fastest is None:
+        console.print("[yellow]no run of this loop was timed[/]")
+        return
+    lap, what, when = fastest
+    console.print(f"[bold]the fastest setup[/]: {lap:.3f} s on {when}, {what}")
+
+    baseline = None
+    for item in reversed(atlas.baselines):
+        if (
+            item.car_id.casefold() == args.car.casefold()
+            and item.track_id.casefold() == args.track.casefold()
+            and item.lap_time_s is not None
+        ):
+            baseline = item
+            break
+
+    # The run that holds the fastest lap, and whether it was a change or the
+    # car as it started. A search that never beat where it began has nothing
+    # to hand over, and writing a slower setup while the headline says the
+    # baseline was fastest is the one thing this must not do.
+    if baseline is not None and baseline.lap_time_s is not None and abs(
+        baseline.lap_time_s - lap
+    ) < 1e-9:
+        gain = baseline.lap_time_s - lap
+        console.print(
+            f"  that is {gain:.3f} s a lap better than the car as it started "
+            f"({baseline.lap_time_s:.3f} s)"
+            if gain > 0.0
+            else "  no change beat the car as it started, so the setup to leave in "
+            "the car is the one it came in with"
+        )
+        console.print(
+            "[bold]nothing is written[/]: the car is at its starting setup, and a "
+            "file of the same values would only be a second copy of it"
+        )
+        return
+
     best = atlas.best(args.car, args.track)
     if best is None or best.lap_time_after_s is None:
-        console.print("[yellow]no round of this loop was timed[/]")
         return
-    console.print(
-        f"[bold]the fastest setup[/]: {best.lap_time_after_s:.3f} s on "
-        f"{best.measured_at[:10]}, after {best.parameter} "
-        f"{best.before:g} -> {best.after:g}"
-    )
+    if baseline is not None and baseline.lap_time_s is not None:
+        console.print(
+            f"  that is {baseline.lap_time_s - lap:.3f} s a lap better than the car "
+            f"as it started ({baseline.lap_time_s:.3f} s)"
+        )
     if best.lap_time_median_after_s is not None:
         console.print(
             f"  its median lap was {best.lap_time_median_after_s:.3f} s over "

@@ -159,6 +159,33 @@ class SweepRecord:
         return min(timed, key=lambda point: point.best_lap_s or float("inf"))
 
 
+@dataclass(frozen=True)
+class Baseline:
+    """The car as it was before the search changed anything.
+
+    The first round of a loop drives the car and changes nothing, and that
+    measurement is the one every later round is compared with. It is not a
+    response to a prescription, so it is a record of its own: without it the
+    tool cannot say whether the search improved on where it started, and a run
+    of one round would measure the car and keep nothing.
+
+    `lap_time_s` is the best lap the game counted and `lap_time_median_s` the
+    middle one, because a single fast lap and a consistently fast car are
+    different things.
+    """
+
+    car_id: str
+    track_id: str
+    measured_at: str
+    lap_time_s: float | None = None
+    lap_time_median_s: float | None = None
+    pace_variation: float | None = None
+    laps: int = 0
+    grip: float | None = None
+    setup: dict[str, float] = field(default_factory=dict)
+    log: str = ""
+
+
 class Atlas:
     """The recorded responses for one car and track.
 
@@ -170,11 +197,15 @@ class Atlas:
     response is what happened when a change was prescribed, and a sweep is
     what several values of one adjustment were worth with everything else
     held still.
+
+    `baselines` holds the car as it was before the search touched it, which is
+    what every round is compared with.
     """
 
     path: Path
     responses: tuple[Response, ...]
     sweeps: tuple[SweepRecord, ...]
+    baselines: tuple[Baseline, ...]
 
     def __init__(self, path: Path) -> None:
         """Open the atlas in `path`, reading what has already been recorded.
@@ -185,7 +216,7 @@ class Atlas:
         to remember yet.
         """
         self.path = Path(path)
-        self.responses, self.sweeps = _read(self.path)
+        self.responses, self.sweeps, self.baselines = _read(self.path)
 
     @classmethod
     def load(cls, path: Path) -> Atlas:
@@ -217,6 +248,16 @@ class Atlas:
         self.sweeps = (*self.sweeps, sweep)
         self.save()
 
+    def record_baseline(self, baseline: Baseline) -> None:
+        """Append the car as it was before the search touched it.
+
+        A baseline is the measurement every later round is compared with. A
+        search that does not keep it can say which of its own rounds was
+        fastest and not whether it beat the car it started from.
+        """
+        self.baselines = (*self.baselines, baseline)
+        self.save()
+
     def sweeps_of(self, car_id: str, track_id: str, parameter: str) -> tuple[SweepRecord, ...]:
         """Every sweep of this adjustment here, newest first."""
         found = [
@@ -238,6 +279,7 @@ class Atlas:
         document = {
             "responses": [_to_json(response) for response in self.responses],
             "sweeps": [_sweep_to_json(sweep) for sweep in self.sweeps],
+            "baselines": [_baseline_to_json(item) for item in self.baselines],
         }
         text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
         _write_atomic(self.path, text)
@@ -316,6 +358,9 @@ class Atlas:
         The measure is the median absolute deviation, so a round that was
         genuinely different does not widen it.
 
+        A baseline is one of those rounds: it is the car measured and left
+        alone, which is the clearest example of the driving moving the number.
+
         Below three rounds there is nothing to measure it from, and the
         answer is None: a yardstick that is guessed is worse than none.
         """
@@ -326,18 +371,66 @@ class Atlas:
             and response.track_id.casefold() == track_id.casefold()
             and response.lap_time_after_s is not None
         ]
+        times.extend(
+            float(item.lap_time_s)
+            for item in self.baselines
+            if item.car_id.casefold() == car_id.casefold()
+            and item.track_id.casefold() == track_id.casefold()
+            and item.lap_time_s is not None
+        )
         if len(times) < 3:
             return None
         middle = _median(times)
         deviations = [abs(value - middle) for value in times]
         return 1.4826 * _median(deviations)
 
+    def fastest(self, car_id: str, track_id: str) -> tuple[float, str, str] | None:
+        """The fastest run this car has had here, whoever measured it.
+
+        A baseline is a run. A search that beat the car it started from has to
+        be able to say so, and a run that was measured without a change is
+        still the fastest lap the car has done.
+
+        The answer is the lap time, a line saying what it was after, and the
+        date, so the caller can print it without knowing which kind of record
+        it came from.
+        """
+        candidates: list[tuple[float, str, str]] = []
+        for response in self.responses:
+            if (
+                response.car_id.casefold() != car_id.casefold()
+                or response.track_id.casefold() != track_id.casefold()
+                or response.lap_time_after_s is None
+            ):
+                continue
+            candidates.append(
+                (
+                    float(response.lap_time_after_s),
+                    f"after {response.parameter} {response.before:g} -> "
+                    f"{response.after:g}",
+                    response.measured_at[:10],
+                )
+            )
+        for item in self.baselines:
+            if (
+                item.car_id.casefold() != car_id.casefold()
+                or item.track_id.casefold() != track_id.casefold()
+                or item.lap_time_s is None
+            ):
+                continue
+            candidates.append(
+                (float(item.lap_time_s), "with the car as it started", item.measured_at[:10])
+            )
+        if not candidates:
+            return None
+        return min(candidates, key=lambda found: found[0])
+
 
 # --- reading and writing ------------------------------------------------
 
 
-def _read(path: Path) -> tuple[tuple[Response, ...], tuple[SweepRecord, ...]]:
-    """Read the responses and the sweeps in an atlas file.
+def _read(path: Path) -> tuple[tuple[Response, ...], tuple[SweepRecord, ...], tuple[Baseline, ...]]:
+    """Read the responses, the sweeps and the baselines in an atlas file.
 
     A file that is not there, or that is empty, is an atlas with nothing
     in it. A file that is there but cannot be read is an error: treating a
@@ -350,12 +443,12 @@ def _read(path: Path) -> tuple[tuple[Response, ...], tuple[SweepRecord, ...]]:
     try:
         raw = path.read_text(encoding="utf-8")
     except FileNotFoundError:
-        return (), ()
+        return (), (), ()
     except OSError as error:
         raise AtlasError(f"cannot read the atlas at {path}: {error}") from error
 
     if not raw.strip():
-        return (), ()
+        return (), (), ()
 
     try:
         document = json.loads(raw)
@@ -373,11 +466,21 @@ def _read(path: Path) -> tuple[tuple[Response, ...], tuple[SweepRecord, ...]]:
     if not isinstance(sweep_entries, list):
         raise AtlasError(f"the atlas at {path} must have a 'sweeps' list when it has one")
 
+    baseline_entries = document.get("baselines", [])
+    if not isinstance(baseline_entries, list):
+        raise AtlasError(
+            f"the atlas at {path} must have a 'baselines' list when it has one"
+        )
+
     return (
         tuple(_from_json(entry, path, index) for index, entry in enumerate(entries)),
         tuple(
             _sweep_from_json(entry, path, index)
             for index, entry in enumerate(sweep_entries)
+        ),
+        tuple(
+            _baseline_from_json(entry, path, index)
+            for index, entry in enumerate(baseline_entries)
         ),
     )
 
@@ -549,6 +652,42 @@ def _sweep_to_json(sweep: SweepRecord) -> dict[str, object]:
         "compound": sweep.compound,
         "air_temperature_c": _round(sweep.air_temperature_c),
         "track_temperature_c": _round(sweep.track_temperature_c),
+    }
+
+
+def _baseline_from_json(entry: object, path: Path, index: int) -> Baseline:
+    """One recorded baseline, as it was written into the file."""
+    where = f"baseline {index}"
+    if not isinstance(entry, dict):
+        raise AtlasError(f"the atlas at {path}: {where} is not an object")
+    laps = _optional_number(entry, "laps", path, where)
+    return Baseline(
+        car_id=_text(entry, "car_id", path, where),
+        track_id=_text(entry, "track_id", path, where),
+        measured_at=_text(entry, "measured_at", path, where),
+        lap_time_s=_optional_number(entry, "lap_time_s", path, where),
+        lap_time_median_s=_optional_number(entry, "lap_time_median_s", path, where),
+        pace_variation=_optional_number(entry, "pace_variation", path, where),
+        laps=0 if laps is None else int(laps),
+        grip=_optional_number(entry, "grip", path, where),
+        setup=_setup(entry.get("setup"), path, where),
+        log=_optional_text(entry, "log", path, where, ""),
+    )
+
+
+def _baseline_to_json(item: Baseline) -> dict[str, object]:
+    """One recorded baseline, as the plain object the file holds."""
+    return {
+        "car_id": item.car_id,
+        "track_id": item.track_id,
+        "measured_at": item.measured_at,
+        "lap_time_s": _round(item.lap_time_s),
+        "lap_time_median_s": _round(item.lap_time_median_s),
+        "pace_variation": _round(item.pace_variation),
+        "laps": item.laps,
+        "grip": _round(item.grip),
+        "setup": {key: _round(value) for key, value in item.setup.items()},
+        "log": item.log,
     }
 
 
