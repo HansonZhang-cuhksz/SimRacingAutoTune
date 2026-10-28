@@ -2094,3 +2094,56 @@ that holds a lap the game counted.
 
 - The stint in the game still waits for the owner.
 - The conversation still has no provider on this machine that answers.
+
+## 2026-10-28 -- the search had one round of memory, and now has all of them
+
+Work is on the branch `local-agent`.
+
+### The defect
+
+The loop verified one change: the last one, in a single call after the rounds
+had finished. A four-round run therefore left one record in the atlas and
+forgot the three before it.
+
+Two consequences, and the second is the serious one. The atlas is the search's
+memory, so three quarters of what was tried was lost. And the command that
+leaves the driver with the fastest setup chose from that single record, so on a
+run whose fastest round was not the last, it offered a slower setup while
+calling it the fastest. That is ADR-0018 not holding, and it is the answer the
+whole program exists to give.
+
+### The fix
+
+Each round is verified against the round before it, as soon as that round's
+laps have been driven. Every change the search made is checked and kept, and
+the fastest is chosen from all of them.
+
+The ordering was changed with it: the verification now happens before the round
+is planned, so the plan consults an atlas that already holds the round just
+measured. The refusals and the yardstick both see it, which they did not
+before.
+
+The last prescription is still never verified, and that is correct: it was
+never driven. It is left as the standing instruction for the driver.
+
+### The tests
+
+`tests/test_round_recording.py` cuts the recorded log to its first two laps so
+that several verifications do not each read forty megabytes. The columns and
+the values are the game's own; only the length is reduced. It proves that one
+round leaves one record, that three rounds leave three, and that the fastest is
+chosen from all of them rather than from the last.
+
+### What this says about the audits
+
+This was found by asking the plan a question: which of its claims has no test
+behind it. The stopping rule was one, and moving it into a tested function was
+the previous commit. The claim that every round is remembered was the other,
+and it was not true. The two were found the same way, and the way is worth
+keeping: read the plan, and check the strongest sentence in each row against
+the code.
+
+### Blocked
+
+- The stint in the game still waits for the owner.
+- The conversation still has no provider on this machine that answers.
