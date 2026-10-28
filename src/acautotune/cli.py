@@ -1255,6 +1255,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
         expected=change.expected,
         counter_effect=change.counter_effect,
         setup=dict(setup.values),
+        predicted_s=found.worth_s,
     )
     instruction_path = write_instruction(INSTRUCTION_PATH, instruction)
     console.print(f"[dim]the standing instruction is written to {instruction_path}[/]")
@@ -1883,9 +1884,25 @@ def cmd_chat(args: argparse.Namespace) -> int:
             f"{change.before_stored:g} -> {change.after_stored:g}, by the rule "
             f"{plan_result.prescription.rule_id}."
         )
+        # What the time layer says the change is worth, so the conversation
+        # can say it. A change the model has nothing to say about adds
+        # nothing here, and the model is not told a number it does not have.
+        if plan_result.worth_s is not None:
+            sign = "faster" if plan_result.worth_s < 0 else "slower"
+            lines.append(
+                f"the time layer says that change is {abs(plan_result.worth_s):.3f} "
+                f"seconds a lap {sign} on this track."
+            )
     facts = Facts(
         lines=tuple(lines),
-        numbers={name: value for name, value in diagnosis.measurements},
+        numbers={
+            **{name: value for name, value in diagnosis.measurements},
+            **(
+                {"lap_time_worth_of_the_change": abs(plan_result.worth_s)}
+                if plan_result is not None and plan_result.worth_s is not None
+                else {}
+            ),
+        },
     )
 
     atlas_path = (
@@ -2391,6 +2408,21 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 "car got slower or the driver got more careful. A reference driver "
                 "would tell the two apart[/]"
             )
+
+        # Did the time layer call it? The model says what a change is worth
+        # before the car is driven, and a prediction that is never scored is
+        # advice that cannot be wrong. The yardstick is how much this car's
+        # lap time moves here on its own, so a prediction inside that is not
+        # called wrong and not called right either.
+        from .optimization.score import score
+
+        predicted = instruction.predicted_s if instruction is not None else None
+        judged = score(predicted, slower, atlas.lap_time_scatter(car, track or "unknown"))
+        if judged.verdict == "unscored":
+            console.print(f"  [dim]the time layer: {judged.reason}[/]")
+        else:
+            colour = "green" if judged.held else "red"
+            console.print(f"  [{colour}]the time layer {judged.verdict}[/]: {judged.reason}")
     return 0
 
 

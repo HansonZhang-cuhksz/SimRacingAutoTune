@@ -50,6 +50,11 @@ class Instruction:
     this change alone, and the tool cannot tell that from the log: the
     game writes down what it ran, and this is the record of what was
     expected.
+
+    `predicted_s` is what the time layer said the change was worth, when it
+    had something to say. It is written down with the instruction so that
+    the session which follows can score the model itself and not only the
+    rule.
     """
 
     car_id: str
@@ -65,6 +70,7 @@ class Instruction:
     expected: str = ""
     counter_effect: str = ""
     setup: dict[str, float] = field(default_factory=dict)
+    predicted_s: float | None = None
 
     @property
     def changes(self) -> tuple[tuple[str, float, float], ...]:
@@ -108,6 +114,7 @@ def write(path: Path, instruction: Instruction) -> Path:
         "expected": instruction.expected,
         "counter_effect": instruction.counter_effect,
         "setup": dict(instruction.setup),
+        "predicted_s": instruction.predicted_s,
     }
     text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -179,6 +186,7 @@ def load(path: Path) -> Instruction | None:
             expected=str(document.get("expected", "")),
             counter_effect=str(document.get("counter_effect", "")),
             setup=_setup(document.get("setup"), path),
+            predicted_s=_optional_number(document.get("predicted_s"), path),
         )
     except (AttributeError, TypeError) as error:
         raise InstructionError(f"the instruction at {path} is not shaped as it must be: {error}") from error
@@ -211,4 +219,20 @@ def _number(entry: dict, key: str, path: Path) -> float:
     value = entry.get(key)
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise InstructionError(f"the instruction at {path} needs a number {key!r}")
+    return float(value)
+
+
+def _optional_number(value: object, path: Path) -> float | None:
+    """A number the instruction may or may not carry.
+
+    An older instruction was written before the time layer existed, and it
+    has no prediction in it. That is an absence and not a fault, so it reads
+    as no prediction rather than as a broken file.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise InstructionError(
+            f"the instruction at {path} needs a number for 'predicted_s' or nothing"
+        )
     return float(value)

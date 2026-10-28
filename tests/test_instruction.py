@@ -112,3 +112,31 @@ def test_it_names_every_adjustment_it_changes(tmp_path: Path) -> None:
         ("SPRING_RATE_LF", 160.0, 150.0),
         ("SPRING_RATE_RF", 160.0, 150.0),
     )
+
+
+def test_the_time_layers_prediction_goes_with_the_instruction(tmp_path: Path) -> None:
+    """What the model said the change was worth is written down with the
+    instruction, so that the session which follows can score the model."""
+    path = tmp_path / "instruction.json"
+    instruction = _instruction()
+    with_prediction = Instruction(
+        **{**instruction.__dict__, "predicted_s": -0.033}
+    )
+
+    write(path, with_prediction)
+    again = load(path)
+
+    assert again is not None
+    assert again.predicted_s == pytest.approx(-0.033)
+
+
+def test_an_instruction_from_before_the_time_layer_still_loads(tmp_path: Path) -> None:
+    """An older instruction carries no prediction, and that is an absence and
+    not a fault."""
+    path = tmp_path / "instruction.json"
+    write(path, _instruction())
+
+    again = load(path)
+
+    assert again is not None
+    assert again.predicted_s is None

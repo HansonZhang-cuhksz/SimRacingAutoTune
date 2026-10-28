@@ -1838,6 +1838,24 @@ been tried here, which it was not doing, so a change the car has already had
 at this track and a change that made it slower are no longer offered again
 by the loop.
 
+### Later again: the model's own prediction is scored
+
+The time layer says what a change is worth before the car is driven, and a
+prediction nobody scores is advice that cannot be wrong. The instruction now
+carries the prediction, so the session that follows is checked against the
+model as well as against the rule.
+
+`optimization/score.py` scores it against the same yardstick the refusals
+use: how much this car's lap time moves on its own at this track. A
+prediction inside that scatter has held, one further out has failed and says
+by how much, and with fewer than three rounds there is no yardstick and the
+tool says the prediction cannot be judged. An instruction written before the
+field existed carries no prediction and still loads, because that is an
+absence and not a fault.
+
+The conversation is given the same number as a fact, so when a provider
+answers it can say what a change is worth and not only what it should do.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.
