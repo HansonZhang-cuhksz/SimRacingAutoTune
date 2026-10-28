@@ -43,15 +43,20 @@ def test_a_round_counts_the_laps_of_its_own_log(tmp_path: Path) -> None:
     assert report.log == this_round
 
 
-def test_a_round_waits_for_a_log_of_its_own(tmp_path: Path) -> None:
+def test_a_round_waits_for_a_log_of_its_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The session has to start again before the round has laps to count."""
+    from acautotune.reference import session as session_module
+
+    monkeypatch.setattr(session_module, "SESSION_RESTART_TIMEOUT_S", 0.05)
     folder = tmp_path / "telemetry"
     folder.mkdir()
     only = folder / "ac-20261027-214411.csv"
     _log(only, [_row(0.0, 0, 0), _row(73.0, 1, 73198)])
 
     with pytest.raises(DriveError, match="did not start again"):
-        drive_the_laps(1, folder, previous_log=only, timeout_s=0.01)
+        session_module.drive_the_laps(1, folder, previous_log=only, timeout_s=0.01)
 
 
 def test_a_round_with_no_log_at_all_says_nothing_was_counted(tmp_path: Path) -> None:

@@ -1033,8 +1033,12 @@ def cmd_tune(args: argparse.Namespace) -> int:
         for round_number in range(1, args.rounds + 1):
             console.print(f"[bold]round {round_number} of {args.rounds}[/]")
             try:
+                console.print(
+                    "[dim]waiting for the session; press Drive in the game if it is "
+                    "at its main menu[/]"
+                )
                 car_state = wait_for_the_session(
-                    args.car_index, hint=_session_hint(paths)
+                    args.car_index, timeout_s=args.wait, hint=_session_hint(paths)
                 )
                 distance = distance_to_line(track_data.ai_line, car_state)
                 if distance > TRACK_TOLERANCE_M:
@@ -1572,11 +1576,17 @@ def _session_hint(paths: AcPaths) -> str:
 
     The game waits at its main menu for somebody to press Drive, so a
     session that does not start is usually a game that is waiting for that.
+    One press is all it takes: the rounds after the first are started by the
+    program itself.
     """
     from .ac.session_file import read_session_file
 
     described = read_session_file(paths.session_file).describe()
-    return f"the game may be at its main menu: press Drive to start the {described}"
+    return (
+        f"the game may be at its main menu: press Drive to start the {described}. "
+        f"That is the only thing a person has to do; the rounds after the first "
+        f"one are started by the program."
+    )
 
 
 def cmd_drive(args: argparse.Namespace) -> int:
@@ -2079,8 +2089,20 @@ def build_parser() -> argparse.ArgumentParser:
     tune_cmd.add_argument("--car", required=True, help="the car to drive")
     tune_cmd.add_argument("--track", required=True, help="the track to drive on")
     tune_cmd.add_argument("--layout", default="", help="the layout, when the track has several")
-    tune_cmd.add_argument("--laps", type=int, default=3, help="how many laps each round")
+    tune_cmd.add_argument(
+        "--laps",
+        type=int,
+        default=8,
+        help="how many laps each round; four are the least the diagnosis can use, and "
+        "eight is what the standing instruction asks for",
+    )
     tune_cmd.add_argument("--rounds", type=int, default=2, help="how many rounds to drive")
+    tune_cmd.add_argument(
+        "--wait",
+        type=float,
+        default=300.0,
+        help="how long to wait for the session to start, in seconds",
+    )
     tune_cmd.add_argument(
         "--apply",
         action="store_true",

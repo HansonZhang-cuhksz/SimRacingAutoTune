@@ -53,7 +53,23 @@ MOVING_KMH = 5.0
 
 #: How long the program waits for the game to count a lap before it says the
 #: car is not driving, in seconds.
-FIRST_LAP_TIMEOUT_S = 120.0
+#:
+#: A session takes a while to begin: the car was first moving 29 seconds
+#: after the session started and the game's counter first moved at 115
+#: seconds, in the session of 27 October, and at 119 seconds in the one
+#: before it. The time is set from those two measurements with room to
+#: spare, because a timeout that fires just before the first lap would say
+#: the car is not driving when it is.
+FIRST_LAP_TIMEOUT_S = 180.0
+
+#: How long the program waits for the session to start again, in seconds.
+#:
+#: The patch's restart begins a session, and a session takes about half a
+#: minute to begin: on 27 October the sessions that followed the restarts
+#: were eighteen, twenty-four and forty-nine seconds apart. Two minutes is
+#: enough for the new session to have begun, and a restart that was not
+#: applied is said so in that time rather than at the end of the round.
+SESSION_RESTART_TIMEOUT_S = 120.0
 
 #: How often the program looks at the log the bridge is writing, in seconds.
 POLL_INTERVAL_S = 0.5
@@ -295,6 +311,7 @@ def drive_the_laps(
     watcher = LiveLaps(telemetry_folder)
     started = time.monotonic()
     deadline = started + timeout_s * max(laps, 1)
+    restarted_at: float | None = None
     counted = 0
     last_progress = started
 
@@ -303,7 +320,9 @@ def drive_the_laps(
         if previous_log is not None and watcher.path == previous_log:
             # The session has not started again yet, so the laps in the log
             # are the laps of the round before.
-            if time.monotonic() > deadline:
+            if restarted_at is None:
+                restarted_at = time.monotonic()
+            elif time.monotonic() - restarted_at > SESSION_RESTART_TIMEOUT_S:
                 raise DriveError(
                     "the session did not start again: the game kept the session it was "
                     "in, so the laps of this round are not there to be counted"

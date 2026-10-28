@@ -1538,5 +1538,26 @@ it is shown in clicks. A refusal the driver can act on names the
 adjustment and what the game expects of it, and the app in the game is
 version 2.2.
 
+### The times the loop waits for are set from what was measured
+
+A session takes a while to begin. In the session of 27 October the car was
+first moving 29 seconds after the session started and the game's counter
+first moved at 115 seconds, and in the one before it at 119 seconds. The
+program's wait for the first lap was 120 seconds, which is inside the
+noise of those two measurements, so it is now 180.
+
+A restart that was not applied is said so in two minutes rather than at the
+end of the round: the sessions that followed the restarts on 27 October
+were eighteen, twenty-four and forty-nine seconds apart, so two minutes is
+enough for a new session to have begun.
+
+The loop drives eight laps a round rather than three. Four are the least the
+diagnosis can use before it will say anything, and eight is what the
+standing instruction asks for.
+
+And the program says what the game is waiting for before it waits, so that
+the one thing a person has to do is stated rather than guessed: press
+Drive. The rounds after the first are started by the program itself.
+
 
 
