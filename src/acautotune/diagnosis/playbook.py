@@ -220,12 +220,16 @@ class Plan:
     over, and the reasons they were passed over are the answer: a driver
     told that nothing can be changed needs to know why, and the reasons are
     the whole of what the tool has to say.
+
+    ``worth_s`` is what the time layer says the change is worth in lap
+    time, when the time layer has something to say about it.
     """
 
     prescription: Prescription | None = None
     change: object | None = None
     candidate: Candidate | None = None
     skipped: tuple[tuple[Candidate, str], ...] = ()
+    worth_s: float | None = None
 
     @property
     def made(self) -> bool:
@@ -300,6 +304,7 @@ def plan(
     setup: object,
     diagnosis: object,
     tried: Callable[[str, float, float], str | None] | None = None,
+    price: object | None = None,
 ) -> Plan:
     """The first change to make for the symptoms found, in the tuning order.
 
@@ -314,6 +319,10 @@ def plan(
     `tried` is asked whether a value has been tried here before, and
     answers with the reason to pass it over. A value the car has already
     had is not offered again: the answer to it is already known.
+
+    `price` is the time layer. It is asked what the change is worth in lap
+    time, and a change it says costs more than the lap time moves on its
+    own here is passed over as well, because the lap time is the objective.
     """
     from .classify import Diagnosis
     from .prescribe import resolve
@@ -362,10 +371,26 @@ def plan(
             if reason is not None:
                 skipped.append((candidate, reason))
                 continue
+        worth = None
+        if price is not None:
+            reason = price.refusal(
+                resolution.change.parameter,
+                resolution.change.before_stored,
+                resolution.change.after_stored,
+            )
+            if reason is not None:
+                skipped.append((candidate, reason))
+                continue
+            worth = price.worth(
+                resolution.change.parameter,
+                resolution.change.before_stored,
+                resolution.change.after_stored,
+            )
         return Plan(
             prescription=prescription,
             change=resolution.change,
             candidate=candidate,
             skipped=tuple(skipped),
+            worth_s=worth,
         )
     return Plan(skipped=tuple(skipped))

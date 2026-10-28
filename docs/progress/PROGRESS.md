@@ -1756,8 +1756,20 @@ corner speeds at all.
   downforce the height takes away, but the setup gives the height as a rod
   length, and the conversion between the two has to be derived from the
   car's own files before the time layer can price it.
-- The time layer should be asked before a prescription is made, so that a
-  change that costs time is not offered because its mechanism held.
+
+### Later in the same day: the prescription asks the time layer before it offers
+
+The plan now takes a pricer. A candidate the rule book offers is priced by
+the model when the model has something to say about it, and one the model
+says costs more than the lap moves on its own here is passed over with the
+reason. A change the model says gains is carried with the worth, so the
+prescription can say what the change should be worth before the car is
+driven.
+
+The pricer is built from the same log the diagnosis was made from, and its
+yardstick is the atlas's scatter, so it is as honest as the data behind it.
+When there is no measured lap to work from, it is silent rather than made
+up.
 
 ### Blocked
 

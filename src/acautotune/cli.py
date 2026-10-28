@@ -734,6 +734,42 @@ def _setup_for(paths: AcPaths, car_id: str, track_id: str, name: str):
     return SetupValues(), None
 
 
+def _pricer_for(paths: AcPaths, spec, setup, car_id: str, track_id: str, log) -> object:
+    """The pricer the prescription asks, or None when there is no reference.
+
+    The reference is a measured lap of this car at this track, and the
+    yardstick is how much the lap time moves on its own here. Without
+    either, the pricer is silent rather than made up: a model measured
+    against nothing is worse than none.
+    """
+    from .optimization.pricing import make_pricer
+    from .optimization.reference import ReferenceError, measure_reference
+    from .optimization.vehicle import read_vehicle
+    from .telemetry.ingest import read_log
+
+    if log is None or not log.is_file():
+        return None
+
+    try:
+        reference = measure_reference(read_log(log), car_id, track_id)
+    except ReferenceError:
+        return None
+
+    from .diagnosis.atlas import Atlas
+
+    atlas = Atlas.load(
+        Path(__file__).resolve().parents[2] / "var" / "atlas" / f"{car_id}__{track_id}.json"
+    )
+    vehicle = read_vehicle(paths, car_id)
+    return make_pricer(
+        reference,
+        vehicle,
+        spec,
+        setup,
+        atlas.lap_time_scatter(car_id, track_id),
+    )
+
+
 def cmd_predict(args: argparse.Namespace) -> int:
     """Say what the model makes of a setup on this track.
 
@@ -1038,6 +1074,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
         setup,
         diagnosis,
         refuses_tried(atlas, args.car, track_id),
+        _pricer_for(paths, spec, setup, args.car, track_id, Path(args.file)),
     )
     change = found.change
     chosen = found.prescription
@@ -1061,6 +1098,12 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     console.print(f"  expected: {change.expected}")
     console.print(f"  the cost: {change.counter_effect}")
     console.print(f"  if it does not work: {chosen.falsifier}")
+    if found.worth_s is not None and found.worth_s != 0.0:
+        sign = "faster" if found.worth_s < 0 else "slower"
+        console.print(
+            f"  the time layer: this change is {abs(found.worth_s):.3f} s a lap "
+            f"{sign} on this track"
+        )
 
     # What this car has already shown for the adjustment the change is
     # about. The rule says what should happen; this says what happened here.
@@ -1728,6 +1771,14 @@ def cmd_chat(args: argparse.Namespace) -> int:
             ),
             args.car,
             args.at or "unknown",
+        ),
+        _pricer_for(
+            paths,
+            spec,
+            _fitted_setup(paths, args.car),
+            args.car,
+            args.at or "unknown",
+            Path(args.file),
         ),
     )
 

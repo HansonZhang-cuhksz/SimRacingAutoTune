@@ -74,3 +74,7 @@ measured 71.532 s, a difference of 8 milliseconds.
   of lateral acceleration as an average over the corners and 1.85 g at the
   fast ones. A model that carried the weight transfer would not need the
   corner speeds to be scaled at all.
+- The prescription asks the model before it offers a change. A change the
+  model says costs more than the lap time moves on its own here is passed
+  over with the reason, and a change it says gains is carried with the
+  worth, because a mechanic who can price a change should say so.

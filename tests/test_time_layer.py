@@ -12,7 +12,9 @@ from pathlib import Path
 import pytest
 
 from acautotune.ac.aero import Aero, Wing
+from acautotune.ac.cars import CarSpec, SetupParameter
 from acautotune.ac.powertrain import Brakes, Drivetrain, Engine, Powertrain
+from acautotune.ac.setups import SetupValues
 from acautotune.ac.tables import Table
 from acautotune.optimization.evaluate import compare, predict
 from acautotune.optimization.profile import solve
@@ -115,6 +117,33 @@ def _vehicle(lift_per_degree: float = 0.2) -> Vehicle:
     )
 
 
+def _spec_for(vehicle: Vehicle) -> CarSpec:
+    """The declaration of the test car: one wing adjustment it offers."""
+    parameter = SetupParameter(
+        key="WING_2",
+        name="Rear wing",
+        tab="AERO",
+        minimum=0.0,
+        maximum=14.0,
+        step=1.0,
+        show_clicks=0,
+        help_key="",
+    )
+    return CarSpec(
+        car_id=vehicle.car_id,
+        root=Path("."),
+        parameters={"WING_2": parameter},
+        compounds=(),
+        source="test",
+        mass_kg=vehicle.mass_kg,
+        aero=vehicle.aero,
+    )
+
+
+def _setup_for_spec(_vehicle) -> SetupValues:
+    return SetupValues(values={"WING_2": 5.0})
+
+
 def test_the_reference_is_measured_from_the_lap_the_game_counted() -> None:
     reference = measure_reference(_log(), "test", "test_track")
 
@@ -179,3 +208,54 @@ def test_a_log_with_no_counted_lap_is_refused() -> None:
 
     with pytest.raises(ReferenceError):
         measure_reference(log, "test", "test_track")
+
+
+def test_the_pricer_prices_a_wing_change() -> None:
+    """The plan carries what the time layer says a wing change is worth."""
+    from acautotune.diagnosis.classify import Diagnosis, Symptom
+    from acautotune.diagnosis.playbook import plan
+    from acautotune.optimization.pricing import make_pricer
+
+    reference = measure_reference(_log(), "test", "test_track")
+    vehicle = _vehicle()
+    spec = _spec_for(vehicle)
+    setup = _setup_for_spec(vehicle)
+    pricer = make_pricer(reference, vehicle, spec, setup, yardstick_s=0.5)
+
+    assert pricer.worth("WING_2", 5.0, 6.0) is not None
+    # the change is smaller than the yardstick, so it is not refused
+    assert pricer.refusal("WING_2", 5.0, 6.0) is None
+
+    class FakeDiagnosis(Diagnosis):
+        def __init__(self) -> None:
+            super().__init__(
+                symptoms=(
+                    Symptom(
+                        symptom_class="understeer",
+                        persists=True,
+                        confidence=0.9,
+                    ),
+                ),
+                reason="",
+                measurements=(),
+            )
+
+    result = plan(spec, setup, FakeDiagnosis(), price=pricer)
+    assert result.made
+    assert result.worth_s is not None
+    assert result.worth_s < 0.0
+
+
+def test_the_pricer_is_silent_about_what_it_cannot_price() -> None:
+    """An adjustment the model has nothing to say about is neither priced
+    nor refused: it is left to the rule book."""
+    from acautotune.optimization.pricing import make_pricer
+
+    reference = measure_reference(_log(), "test", "test_track")
+    vehicle = _vehicle()
+    spec = _spec_for(vehicle)
+    setup = _setup_for_spec(vehicle)
+    pricer = make_pricer(reference, vehicle, spec, setup, yardstick_s=0.5)
+
+    assert pricer.worth("ARB_FRONT", 3.0, 4.0) is None
+    assert pricer.refusal("ARB_FRONT", 3.0, 4.0) is None
