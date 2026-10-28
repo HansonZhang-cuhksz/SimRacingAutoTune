@@ -23,6 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..ac.setups import last_setup_path
 from ..telemetry.bridge import state as bridge_state
 from ..telemetry.bridge_check import BridgeCheck
 from ..telemetry.bridge_check import check as check_bridge
@@ -41,6 +42,10 @@ class Readiness:
     custom_ai: Switch
     bridge_version: str | None = None
     bridge_expected: str | None = None
+    setup_file: Path | None = None
+    car_id: str | None = None
+    telemetry_folder: Path | None = None
+    telemetry_writable: bool = True
 
     @property
     def reasons(self) -> tuple[str, ...]:
@@ -81,6 +86,25 @@ class Readiness:
                 f"installs it by dragging it onto Content Manager"
             )
 
+        # The two things in the owner's own folders that the stint would be
+        # lost without. Both are checked here for the same reason the bridge
+        # is: a stint that cannot be measured is a stint wasted, and the
+        # driver is the one who pays for it.
+        if not self.telemetry_writable and self.telemetry_folder is not None:
+            found.append(
+                f"the folder the telemetry is written into cannot be written: "
+                f"{self.telemetry_folder}; the laps of the stint would be lost, so the "
+                f"folder has to be writable before the car drives"
+            )
+
+        if self.car_id is not None and self.setup_file is None:
+            found.append(
+                f"{self.car_id} has no setup the game keeps, so there is nothing for the "
+                f"loop to change; save a setup in the game for this car once, and "
+                f"`acautotune setups --car {self.car_id} --track generic` says so once "
+                f"it is there"
+            )
+
         return tuple(found)
 
     @property
@@ -113,8 +137,20 @@ class Readiness:
         return tuple(lines)
 
 
-def readiness(install_root: Path, documents_root: Path) -> Readiness:
-    """Read everything the tool needs to know before it starts a stint."""
+def readiness(
+    install_root: Path,
+    documents_root: Path,
+    car_id: str | None = None,
+    telemetry_folder: Path | None = None,
+) -> Readiness:
+    """Read everything the tool needs to know before it starts a stint.
+
+    `car_id` and `telemetry_folder` are optional because the app and the
+    bridge can be checked without knowing which car is about to drive. When
+    they are given, the two things in the owner's own folders are checked as
+    well: the setup the loop will change, and the folder the laps are written
+    into.
+    """
     versions = bridge_state(install_root)
     return Readiness(
         app=lua_state(install_root),
@@ -123,4 +159,29 @@ def readiness(install_root: Path, documents_root: Path) -> Readiness:
         custom_ai=custom_ai(install_root, documents_root),
         bridge_version=versions.installed,
         bridge_expected=versions.expected,
+        setup_file=last_setup_path(documents_root / "setups", car_id) if car_id else None,
+        car_id=car_id,
+        telemetry_folder=telemetry_folder,
+        telemetry_writable=(
+            True if telemetry_folder is None else _can_write(telemetry_folder)
+        ),
     )
+
+
+def _can_write(folder: Path) -> bool:
+    """Whether a file can actually be written into a folder.
+
+    A folder that is missing is created first, because the bridge creates the
+    one it writes into and a missing folder is not the failure this is
+    looking for. The probe is written and removed in the same call: asking
+    the operating system for permission is not the same question as writing
+    a file, and the answer that matters is the one the write gives.
+    """
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        probe = folder / ".write-probe"
+        probe.write_text("", encoding="utf-8")
+        probe.unlink()
+        return True
+    except OSError:
+        return False

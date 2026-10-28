@@ -1925,6 +1925,19 @@ change and a proportional change in the limit scales every corner alike. It does
 say that an absolute grip prediction would need the path, and the model does not
 make one.
 
+### The pre-flight checks the owner's own folders too
+
+`readiness` checked the app that hands the car over and the bridge that writes
+the laps, and it checked nothing in the owner's folders. Two things there can
+lose a stint just as surely: the telemetry folder cannot be written into, or the
+car has no setup on disk for the loop to change. Both are now checked, with the
+reason naming the folder or the car and the command that confirms the fix --
+R14 in the operating contract, and the same standard as the bridge check.
+
+The write check writes a file and removes it rather than asking the operating
+system whether it thinks the folder is writable, because the answer that matters
+is the one a write gives.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.

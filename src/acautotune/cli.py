@@ -1331,7 +1331,9 @@ def cmd_tune(args: argparse.Namespace) -> int:
         console.print(f"[red]{args.track} has no racing line[/]")
         return 1
 
-    state = readiness(paths.install_root, paths.documents_root)
+    state = readiness(
+        paths.install_root, paths.documents_root, args.car, _telemetry_folder()
+    )
     if not state.ready:
         console.print("[red]the car cannot drive itself yet:[/]")
         for reason in state.reasons:
@@ -2066,7 +2068,9 @@ def cmd_drive(args: argparse.Namespace) -> int:
     # that hands the car over has to be in the game for that. The tool does
     # not put it there, so it says what is missing rather than starting a
     # stint that would stand still.
-    state = readiness(paths.install_root, paths.documents_root)
+    state = readiness(
+        paths.install_root, paths.documents_root, args.car, _telemetry_folder()
+    )
     if not state.ready:
         console.print("[red]the car cannot drive itself yet:[/]")
         for reason in state.reasons:

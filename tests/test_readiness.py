@@ -137,3 +137,97 @@ def test_the_notes_say_what_is_in_force() -> None:
 def test_the_folder_the_patch_moves_the_app_to_is_named() -> None:
     """The tool says where the app goes, so the owner can put it there."""
     assert OFF_FOLDER.parts == ("apps", "lua-off")
+
+
+def test_a_car_with_no_setup_on_disk_is_refused_before_a_stint() -> None:
+    """The loop changes a setup the game keeps. With none on disk there is
+    nothing to change, and finding that out after the laps were driven wastes
+    the drive."""
+    state = Readiness(
+        app=_app(installed="2.0", expected="2.0"),
+        bridge=_bridge(),
+        physics=_switch(),
+        custom_ai=_switch("the patch's custom-AI interface"),
+        bridge_version="0.5.0",
+        bridge_expected="0.5.0",
+        setup_file=None,
+        car_id="bmw_z4_gt3",
+    )
+
+    assert state.ready is False
+    reason = state.reasons[0]
+    assert "bmw_z4_gt3" in reason
+    assert "acautotune setups" in reason
+
+
+def test_a_setup_on_disk_stands_in_the_way_of_nothing() -> None:
+    state = Readiness(
+        app=_app(installed="2.0", expected="2.0"),
+        bridge=_bridge(),
+        physics=_switch(),
+        custom_ai=_switch("the patch's custom-AI interface"),
+        bridge_version="0.5.0",
+        bridge_expected="0.5.0",
+        setup_file=Path("setups") / "bmw_z4_gt3" / "generic" / "last.ini",
+        car_id="bmw_z4_gt3",
+    )
+
+    assert state.ready is True
+
+
+def test_a_telemetry_folder_that_cannot_be_written_is_refused() -> None:
+    """The laps are written into that folder, so a stint driven into it would
+    be lost."""
+    folder = Path("var") / "telemetry"
+    state = Readiness(
+        app=_app(installed="2.0", expected="2.0"),
+        bridge=_bridge(),
+        physics=_switch(),
+        custom_ai=_switch("the patch's custom-AI interface"),
+        bridge_version="0.5.0",
+        bridge_expected="0.5.0",
+        telemetry_folder=folder,
+        telemetry_writable=False,
+    )
+
+    assert state.ready is False
+    reason = state.reasons[0]
+    assert str(folder) in reason
+    assert "lost" in reason
+
+
+def test_a_writable_telemetry_folder_stands_in_the_way_of_nothing(tmp_path: Path) -> None:
+    state = Readiness(
+        app=_app(installed="2.0", expected="2.0"),
+        bridge=_bridge(),
+        physics=_switch(),
+        custom_ai=_switch("the patch's custom-AI interface"),
+        bridge_version="0.5.0",
+        bridge_expected="0.5.0",
+        telemetry_folder=tmp_path,
+        telemetry_writable=True,
+    )
+
+    assert state.ready is True
+
+
+def test_the_write_probe_writes_and_cleans_up(tmp_path: Path) -> None:
+    """Asking the operating system for permission is not the same question as
+    writing a file, so the check writes one."""
+    from acautotune.reference.readiness import _can_write
+
+    folder = tmp_path / "logs"
+
+    assert _can_write(folder) is True
+    assert folder.is_dir()
+    assert list(folder.iterdir()) == []
+
+
+def test_a_folder_that_cannot_be_created_is_not_writable(tmp_path: Path) -> None:
+    from acautotune.reference.readiness import _can_write
+
+    # a file where the folder should be: the folder cannot be made
+    blocker = tmp_path / "logs"
+    blocker.write_text("not a folder", encoding="utf-8")
+
+    assert _can_write(blocker / "deeper") is False
