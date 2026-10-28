@@ -160,9 +160,26 @@ def write(path: Path, instruction: Instruction) -> Path:
     return path
 
 
+def retract(path: Path) -> Instruction | None:
+    """Take the standing instruction back, and say which one it was.
+
+    An instruction is a contract with the driver, so it is not edited into
+    something else. When the change it asked for is undone, the instruction that
+    asked for it is removed and named, because a contract left in place would go
+    on asking for a change the car no longer has.
+
+    There is only ever one, so removing it leaves no standing instruction, which
+    is what `load` reports as no instruction rather than as a broken one.
+    """
+    standing = load(path)
+    if standing is None:
+        return None
+    path.unlink(missing_ok=True)
+    return standing
+
+
 def load(path: Path) -> Instruction | None:
     """The standing instruction, or None when there is not one yet.
-
     A file that is there but cannot be read is an error: a broken
     instruction that is quietly treated as no instruction would let the
     tool check a change nobody asked for.

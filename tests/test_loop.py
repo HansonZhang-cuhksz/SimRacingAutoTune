@@ -23,6 +23,7 @@ from pathlib import Path
 import pytest
 
 from acautotune import cli
+from acautotune.cli import RoundVerdict
 from acautotune.diagnosis.atlas import Atlas
 from acautotune.reference.rig import Rig
 from acautotune.reference.session import DriveReport, PublicState
@@ -138,6 +139,42 @@ class Fake:
 
     def _close(self) -> None:
         self.closed = True
+
+
+@pytest.fixture(autouse=True)
+def no_real_state(tmp_path: Path, monkeypatch):
+    """Keep the loop's writes out of the project's own files.
+
+    The loop writes two things that outlive a round: the standing instruction,
+    which belongs in `var/instruction.json`, and a setup file in the user's
+    setups folder. A test that let either through would be editing the project's
+    record and the driver's setups, which is the one thing a test must not do.
+    """
+    from acautotune.diagnosis import instruction as instruction_module
+    from acautotune.paths import AcPaths, discover
+
+    monkeypatch.setattr(
+        instruction_module, "DEFAULT_PATH", tmp_path / "instruction.json"
+    )
+
+    real = discover()
+    documents = tmp_path / "documents"
+    setups = documents / "setups" / "bmw_z4_gt3" / "generic"
+    setups.mkdir(parents=True, exist_ok=True)
+    real_setup = real.setups_root / "bmw_z4_gt3" / "generic" / "last.ini"
+    if real_setup.is_file():
+        (setups / "last.ini").write_bytes(real_setup.read_bytes())
+
+    monkeypatch.setattr(
+        cli,
+        "_paths",
+        lambda args: AcPaths(
+            install_root=real.install_root,
+            documents_root=documents,
+            content_manager=real.content_manager,
+        ),
+    )
+    return documents
 
 
 @pytest.fixture
@@ -262,3 +299,110 @@ def test_the_session_is_let_go_even_when_the_loop_ends(loop) -> None:
     cli.cmd_tune(_args(rounds=1))
 
     assert loop.closed is True
+
+
+def _verdict(**overrides) -> RoundVerdict:
+    """A verification of the round before, with the numbers given.
+
+    The check itself reads two sessions and is tested on the real recordings in
+    `tests/test_round_recording.py`. What is being tested here is what the loop
+    does with the answer, so the answer is supplied.
+    """
+    values = {
+        "verdict": "confirmed",
+        "lap_time_before_s": 71.000,
+        "lap_time_after_s": 71.400,
+        "scatter_s": 0.067,
+    }
+    values.update(overrides)
+    return RoundVerdict(**values)
+
+
+def test_a_change_that_cost_time_is_taken_back_out(
+    loop, monkeypatch, capsys, no_real_state
+) -> None:
+    """A change that lost time is not left in the car for the next round.
+
+    The atlas refuses that direction again, which stops the search repeating it,
+    but a refusal leaves the loss fitted: the next round would diagnose a car
+    worse than the one before it and build its change on top of the loss.
+    """
+    from acautotune.ac.setups import read_setup
+
+    documents = no_real_state
+    game_file = documents / "setups" / "bmw_z4_gt3" / "generic" / "last.ini"
+    before_the_run = read_setup(game_file)
+
+    monkeypatch.setattr(cli, "_verify_round", lambda *a, **k: _verdict())
+
+    code = cli.cmd_tune(_args(rounds=2))
+
+    printed = capsys.readouterr().out
+    assert code == 0
+    assert "the change comes back out" in printed
+    assert "-revert-" in printed, "the file that puts it back is named"
+
+    prescribed, taken_back = loop.asks[0], loop.asks[-1]
+    assert taken_back[0] == prescribed[0], "the same adjustment comes back out"
+    assert taken_back[1] != prescribed[1], "it is put back, not set again"
+    assert taken_back[2] == 0, "a revert is not a prescription, so it is request zero"
+
+    # Both routes carry the revert, or the car and the file disagree.
+    reverted = read_setup(
+        documents
+        / "setups"
+        / "bmw_z4_gt3"
+        / "magione"
+        / f"autotune-bmw_z4_gt3-revert-{taken_back[0].lower()}-back-to-{taken_back[1]:g}.ini"
+    )
+    assert taken_back[1] == pytest.approx(before_the_run.values[taken_back[0]])
+    assert reverted.values[taken_back[0]] == pytest.approx(
+        before_the_run.values[taken_back[0]]
+    )
+    fitted = read_setup(game_file)
+    # Every value, not only the adjustment named: a rule that moves both corners
+    # of an axle is one prescription, and putting back one of them would leave
+    # the car asymmetric.
+    assert fitted.values == before_the_run.values, (
+        "the file the game keeps is put back as it was"
+    )
+
+
+def test_a_revert_takes_the_instruction_back_with_it(
+    loop, monkeypatch, capsys, no_real_state
+) -> None:
+    """The contract asked for the change, so it goes when the change goes."""
+    from acautotune.diagnosis import instruction as instruction_module
+
+    monkeypatch.setattr(cli, "_verify_round", lambda *a, **k: _verdict())
+
+    cli.cmd_tune(_args(rounds=2))
+
+    printed = capsys.readouterr().out
+    assert "is retracted" in printed
+    assert not instruction_module.DEFAULT_PATH.exists(), (
+        "an instruction that asked for a change the car no longer has would go on "
+        "asking for it"
+    )
+
+
+def test_a_loss_inside_the_scatter_leaves_the_change_fitted(
+    loop, monkeypatch, capsys, no_real_state
+) -> None:
+    """A difference the driving could have made is not a loss."""
+    monkeypatch.setattr(
+        cli,
+        "_verify_round",
+        lambda *a, **k: _verdict(lap_time_after_s=71.030),
+    )
+
+    cli.cmd_tune(_args(rounds=2))
+
+    printed = capsys.readouterr().out
+    assert "the change comes back out" not in printed
+    assert not [
+        path
+        for path in (no_real_state / "setups" / "bmw_z4_gt3" / "magione").glob("*.ini")
+        if "-revert-" in path.name
+    ], "nothing is written when the loss is the driving"
+    assert not [ask for ask in loop.asks if ask[2] == 0], "and nothing is asked of it"

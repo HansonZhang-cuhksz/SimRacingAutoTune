@@ -13,6 +13,7 @@ import argparse
 import contextlib
 import sys
 import time
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -1326,14 +1327,17 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     if note:
         console.print(f"  on this car here: {note}")
 
-    skipped = [(r, p) for r, p in resolutions if not r.made]
-    if skipped:
+    # The plan's own record of what it passed over is already only the
+    # candidates that could not be made, with the reason for each. It is a pair
+    # of a candidate and a reason, not a resolution, and reading it as a
+    # resolution is what made this command fall over whenever it had anything
+    # to pass over.
+    if resolutions:
         console.print("[dim]not chosen:[/]")
-        for resolution, _prescription in skipped:
+        for candidate, reason in resolutions:
             console.print(
-                f"  {resolution.candidate.parameter} "
-                f"{resolution.candidate.change} {resolution.candidate.amount:g}: "
-                f"{resolution.reason}"
+                f"  {candidate.parameter} "
+                f"{candidate.change} {candidate.amount:g}: {reason}"
             )
 
     # The instruction to the driver comes from the same code that made the
@@ -1579,15 +1583,26 @@ def cmd_tune(args: argparse.Namespace) -> int:
             # one round out of many cannot say which of its rounds was fastest,
             # and that is the answer it is looking for.
             if previous_log is not None and last_change is not None:
-                _verify_round(
+                checked = _verify_round(
                     paths,
                     args,
                     atlas,
                     previous_log,
                     log,
-                    *last_change,
+                    last_change.parameter,
+                    last_change.before,
+                    last_change.after,
+                    last_change.rule_id,
                     spec.damper_zones,
                 )
+                # A change that cost more time than the lap moves on its own
+                # comes back out before the next round is planned. The atlas
+                # already refuses that direction again; leaving it fitted would
+                # mean the next round diagnoses a car that is worse than the one
+                # before it and builds its change on top of the loss, which is a
+                # search walking away from the optimum it was asked to find.
+                if checked.worth_reverting:
+                    _take_the_change_back(paths, args, last_change, checked)
                 previous_log = None
                 last_change = None
 
@@ -1722,11 +1737,12 @@ def cmd_tune(args: argparse.Namespace) -> int:
                 )
                 break
             previous_log = log
-            last_change = (
-                change.parameter,
-                change.before_stored,
-                change.after_stored,
-                found.prescription.rule_id,
+            last_change = RoundChange(
+                parameter=change.parameter,
+                before=change.before_stored,
+                after=change.after_stored,
+                rule_id=found.prescription.rule_id,
+                sibling=change.sibling,
             )
     finally:
         rig.close()
@@ -2265,7 +2281,7 @@ def _verify_round(
     after_value: float,
     rule_id: str,
     zones=(),
-) -> None:
+) -> RoundVerdict:
     """Check the last round's change against the round before it.
 
     The change is the one the standing instruction named, and the instruction
@@ -2446,6 +2462,154 @@ def _verify_round(
         )
     )
     console.print(f"[dim]recorded in {atlas.path}[/]")
+
+    return RoundVerdict(
+        verdict=result.verdict,
+        lap_time_before_s=lap_before,
+        lap_time_after_s=lap_after,
+        scatter_s=scatter,
+    )
+
+
+def _take_the_change_back(paths, args, last_change, checked: RoundVerdict) -> None:
+    """Put the adjustment back where it was, because the change cost time.
+
+    The change reaches the car by two routes, so it goes back by both: the file
+    the game keeps, and a request to the app in the running session. A revert
+    that only reaches one of them leaves the car and the file disagreeing, which
+    is the confusion the two routes exist to prevent.
+
+    The other corner of the same axle comes back with it. A rule that moves both
+    corners as one change is one prescription, so undoing half of it would leave
+    the car asymmetric, which is worse than the change it undid.
+    """
+    from .ac.setups import write_setup
+
+    parameter = last_change.parameter
+    before_value = last_change.before
+    after_value = last_change.after
+    cost = checked.cost_s
+    scatter = checked.scatter_s
+    console.print(
+        f"[yellow]the change comes back out:[/] {parameter} "
+        f"{before_value:g} -> {after_value:g} made the car "
+        f"{cost if cost is not None else 0.0:.3f} s slower, and the lap time moves "
+        f"{scatter if scatter is not None else 0.0:.3f} s on its own here"
+    )
+    setup = _fitted_setup(paths, args.car)
+    if setup is None:
+        console.print(
+            "[yellow]the setup the car is running cannot be read, so the change is "
+            "left where it is[/]"
+        )
+        return
+    restored = setup.with_value(parameter, before_value)
+    if last_change.sibling is not None:
+        key, sibling_before, sibling_after = last_change.sibling
+        restored = restored.with_value(key, sibling_before)
+        console.print(
+            f"  and {key} {sibling_before:g} -> {sibling_after:g} with it"
+        )
+    target = paths.setups_root / args.car / args.track / (
+        f"autotune-{args.car}-revert-{parameter.lower()}-back-to-{before_value:g}.ini"
+    )
+    write_setup(target, restored)
+    console.print(f"  written {target.name}")
+
+    # The instruction asked the driver for the change that has just been undone,
+    # so it is taken back by name. A contract left standing would go on asking
+    # for a change the car no longer has, which is the one thing there being
+    # only ever one instruction is there to prevent.
+    from .diagnosis.instruction import DEFAULT_PATH as INSTRUCTION_PATH
+    from .diagnosis.instruction import InstructionError
+    from .diagnosis.instruction import retract as retract_instruction
+
+    try:
+        withdrawn = retract_instruction(INSTRUCTION_PATH)
+    except InstructionError as error:
+        console.print(
+            f"  [yellow]the standing instruction cannot be read, so it is left "
+            f"where it is: {error}[/]"
+        )
+    else:
+        if withdrawn is not None:
+            console.print(
+                f"  the instruction that asked for {withdrawn.parameter} "
+                f"{withdrawn.before:g} -> {withdrawn.after:g} is retracted"
+            )
+
+    if not getattr(args, "apply", False):
+        console.print(
+            "  [yellow]load that setup in the game, or the car keeps the change[/]"
+        )
+        return
+    from .ac.setups import last_setup_path
+
+    game_file = last_setup_path(paths.setups_root, args.car)
+    if game_file is not None:
+        write_setup(game_file, restored)
+    answer = _rig_for(args).ask(parameter, before_value, 0)
+    if answer is None:
+        console.print(
+            "[yellow]the app in the game did not answer the revert; the next round "
+            "may measure the car with the change still in it[/]"
+        )
+    else:
+        console.print(f"  the app says: {answer.get('result', '?')}")
+
+
+@dataclass(frozen=True)
+class RoundChange:
+    """The change one round made, in the form the next round needs it.
+
+    `sibling` is the other corner of the same axle when the rule moves both.
+    It travels with the change because a revert that put back only one of the
+    two would leave the car asymmetric, and the pair is one prescription.
+    """
+
+    parameter: str
+    before: float
+    after: float
+    rule_id: str
+    sibling: tuple[str, float, float] | None = None
+
+
+@dataclass(frozen=True)
+class RoundVerdict:
+    """What one round measured, in the form the loop acts on.
+
+    `cost_s` is how much slower the car was after the change, when both
+    sessions were timed. It is the number that decides whether the change
+    stays in the car: a direction the atlas will refuse to repeat has no
+    business left fitted while the next round is driven, because that round
+    would then diagnose a car that is worse than the one before it and build
+    the next change on top of the loss.
+    """
+
+    verdict: str
+    lap_time_before_s: float | None = None
+    lap_time_after_s: float | None = None
+    scatter_s: float | None = None
+
+    @property
+    def cost_s(self) -> float | None:
+        """How much slower the car was, when it was slower at all."""
+        if self.lap_time_before_s is None or self.lap_time_after_s is None:
+            return None
+        difference = self.lap_time_after_s - self.lap_time_before_s
+        return difference if difference > 0.0 else None
+
+    @property
+    def worth_reverting(self) -> bool:
+        """Whether the loss is bigger than the lap time moves on its own.
+
+        Below that the difference is the driving, and a change is not undone
+        on the strength of the driving.
+        """
+        cost = self.cost_s
+        if cost is None or self.scatter_s is None or self.scatter_s <= 0.0:
+            return False
+        return cost > self.scatter_s
 
 
 def _corners_for(paths: AcPaths, track_id: str | None) -> tuple:

@@ -180,3 +180,24 @@ def test_a_second_write_replaces_the_first(tmp_path: Path, monkeypatch) -> None:
     again = load(target)
     assert again is not None
     assert again.parameter == "WING_2"
+
+
+def test_an_instruction_can_be_taken_back_and_is_named(written: Path) -> None:
+    """The one it was goes back with it, so it can be named to the driver."""
+    from acautotune.diagnosis.instruction import retract
+
+    withdrawn = retract(written)
+
+    assert withdrawn is not None
+    assert withdrawn.parameter == "ARB_FRONT"
+    assert withdrawn.changes == (("ARB_FRONT", 4.0, 3.0), ("ARB_REAR", 5.0, 4.0))
+    assert not written.exists(), "a retracted instruction is not left standing"
+
+
+def test_taking_back_an_instruction_that_is_not_there_is_not_an_error(
+    tmp_path: Path,
+) -> None:
+    """No instruction is an absence, which is what the loop reports."""
+    from acautotune.diagnosis.instruction import retract
+
+    assert retract(tmp_path / "instruction.json") is None
