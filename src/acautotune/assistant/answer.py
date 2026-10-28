@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from .client import LlmSettings, ask_any
@@ -22,6 +23,15 @@ ANSWER_SYSTEM = (
     "they mean. Four sentences at most."
 )
 
+#: How far a number in the answer may sit from a number in the facts and
+#: still be the same number, as a fraction.
+#:
+#: The facts carry four decimals, and an answer that quotes them rounded is
+#: quoting the same number.
+TOLERANCE = 0.01
+
+_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
+
 
 @dataclass(frozen=True)
 class Facts:
@@ -33,6 +43,41 @@ class Facts:
     def text(self) -> str:
         """The facts as one block of text."""
         return "\n".join(self.lines)
+
+
+def numbers_in(text: str) -> tuple[float, ...]:
+    """The numbers a piece of text carries."""
+    return tuple(float(match.group()) for match in _NUMBER.finditer(text))
+
+
+def _same(one: float, other: float) -> bool:
+    """Whether two numbers are the same number, allowing for the rounding."""
+    scale = max(abs(one), abs(other), 1.0)
+    return abs(one - other) <= TOLERANCE * scale
+
+
+def invented_numbers(answer: str, facts: Facts) -> tuple[float, ...]:
+    """The numbers in the answer that are not among the facts.
+
+    The model is told that a number which is not among the facts is one it
+    made up. This is the check that the telling is worth something: every
+    number the answer carries is compared with the numbers the facts carry,
+    and the ones that match nothing are given back.
+
+    The facts' own text counts, because it holds the values of the
+    adjustments and the lap times, and the driver is entitled to hear them
+    again. A number that matches nothing is reported, not refused: the
+    answer is the model's to say, and the tool's numbers are the ones
+    printed beside it.
+    """
+    allowed = numbers_in(facts.text()) + tuple(facts.numbers.values())
+    if not allowed:
+        return ()
+    missing: list[float] = []
+    for number in numbers_in(answer):
+        if not any(_same(number, candidate) for candidate in allowed):
+            missing.append(number)
+    return tuple(missing)
 
 
 def answer(

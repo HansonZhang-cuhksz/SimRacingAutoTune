@@ -105,6 +105,64 @@ def test_the_facts_are_the_numbers_the_tool_measured() -> None:
     assert facts.numbers["understeer_ratio"] == 1.1369
 
 
+def test_a_number_the_measurements_do_not_carry_is_named() -> None:
+    """The model is told that a number which is not among the facts is one it
+    made up, and the ones it did make up are given back."""
+    from acautotune.assistant.answer import invented_numbers
+
+    facts = Facts(
+        lines=("The car is a bmw_z4_gt3.", "understeer_ratio = 1.1369"),
+        numbers={"understeer_ratio": 1.1369},
+    )
+
+    made_up = invented_numbers(
+        "The front is loose, the ratio is 1.1369 and the grip is 1.8.", facts
+    )
+
+    assert made_up == (1.8,)
+
+
+def test_a_number_the_measurements_carry_is_not_named() -> None:
+    from acautotune.assistant.answer import invented_numbers
+
+    facts = Facts(
+        lines=("The car is a bmw_z4_gt3.", "understeer_ratio = 1.1369"),
+        numbers={"understeer_ratio": 1.1369},
+    )
+
+    assert invented_numbers("The ratio is 1.1369 and the car is a bmw_z4_gt3.", facts) == ()
+
+
+def test_a_number_quoted_rounded_is_the_same_number() -> None:
+    from acautotune.assistant.answer import invented_numbers
+
+    facts = Facts(
+        lines=("understeer_ratio = 1.1369",),
+        numbers={"understeer_ratio": 1.1369},
+    )
+
+    assert invented_numbers("The ratio is 1.14.", facts) == ()
+
+
+def test_a_number_the_facts_carry_in_their_text_is_allowed() -> None:
+    """The values of the adjustments and the lap times are in the facts' text,
+    and the driver is entitled to hear them again."""
+    from acautotune.assistant.answer import invented_numbers
+
+    facts = Facts(
+        lines=("ARB_FRONT 4 -> 1", "the best lap was 72.015 s"),
+        numbers={},
+    )
+
+    assert invented_numbers("Take the front bar from 4 to 1; the lap was 72.0 s.", facts) == ()
+
+
+def test_the_numbers_in_a_piece_of_text_are_read() -> None:
+    from acautotune.assistant.answer import numbers_in
+
+    assert numbers_in("the front is 1.1369 and the rear -0.25") == (1.1369, -0.25)
+
+
 def test_the_settings_come_from_the_environment(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("ACAUTOTUNE_LLM_BASE_URL", "https://example.test/v1")
     monkeypatch.setenv("ACAUTOTUNE_LLM_API_KEY", "k" * 40)

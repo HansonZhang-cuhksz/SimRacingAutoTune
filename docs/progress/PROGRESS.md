@@ -1506,5 +1506,15 @@ and the pace, and the atlas measures how much the best lap of a round moves
 on its own on this car here, so that the report can say how many times
 that the difference is. Recorded in ADR-0019.
 
+### The numbers in the answer
+
+The model is told that a number which is not among the facts is a number it
+made up. Telling it is worth something only when the telling is checked,
+so every number the answer carries is now compared with the numbers the
+facts carry, and the ones that match nothing are named beside the answer.
+A number quoted rounded is the same number, and the values of the
+adjustments and the lap times are in the facts' own text, so the driver is
+entitled to hear them again.
+
 
 

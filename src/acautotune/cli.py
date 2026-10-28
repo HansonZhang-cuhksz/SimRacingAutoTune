@@ -1553,6 +1553,19 @@ def cmd_chat(args: argparse.Namespace) -> int:
             console.print(f"[dim]  {name} = {value:.4f}[/]")
         console.print(f"[dim]said by {used.model}[/]")
 
+        # The model is told that a number which is not among the facts is one
+        # it made up. The numbers it did make up are named, so that the
+        # driver is not left to find them.
+        from .assistant.answer import invented_numbers
+
+        made_up = invented_numbers(reply, facts)
+        if made_up:
+            listed = ", ".join(f"{number:g}" for number in made_up)
+            console.print(
+                f"[yellow]the answer says {listed}, which is not among the "
+                f"measurements: the numbers above are the ones the tool took[/]"
+            )
+
 
 def _session_hint(paths: AcPaths) -> str:
     """What the game is waiting for, in the words the game uses.
