@@ -140,3 +140,40 @@ def test_an_instruction_from_before_the_time_layer_still_loads(tmp_path: Path) -
 
     assert again is not None
     assert again.predicted_s is None
+
+# --- the instruction and the drive have to agree ---------------------------
+
+
+def test_an_instruction_that_describes_the_change_says_nothing() -> None:
+    from acautotune.diagnosis.instruction import says_something_else
+
+    assert says_something_else(_instruction(), "SPRING_RATE_LF", 160.0, 150.0) is None
+
+
+def test_an_instruction_that_names_another_change_is_reported() -> None:
+    """A session checked against a prescription nobody made is how a tool
+    reports a result for a change that was never asked for."""
+    from acautotune.diagnosis.instruction import says_something_else
+
+    said = says_something_else(_instruction(), "ARB_FRONT", 4.0, 3.0)
+
+    assert said is not None
+    assert "SPRING_RATE_LF" in said
+    assert "ARB_FRONT" in said
+    assert "disagree" in said
+
+
+def test_the_same_adjustment_in_another_direction_is_reported() -> None:
+    from acautotune.diagnosis.instruction import says_something_else
+
+    said = says_something_else(_instruction(), "SPRING_RATE_LF", 150.0, 160.0)
+
+    assert said is not None
+
+
+def test_no_instruction_is_not_a_disagreement() -> None:
+    """The first round of a loop has not written one yet, and that is a
+    different case from two records that contradict each other."""
+    from acautotune.diagnosis.instruction import says_something_else
+
+    assert says_something_else(None, "ARB_FRONT", 4.0, 3.0) is None

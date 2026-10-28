@@ -1609,6 +1609,20 @@ def cmd_tune(args: argparse.Namespace) -> int:
             setup = _fitted_setup(paths, args.car)
             written = _write_setup(paths, args, spec, setup, change, round_number)
             console.print(f"  written {written}")
+            # The contract the change is. It replaces any earlier one, because
+            # there is only ever one standing instruction, and the check next
+            # round is made against this rather than against what the loop
+            # remembers having asked for.
+            instruction_path = _write_the_instruction(
+                args,
+                change,
+                found.prescription,
+                found.candidate,
+                setup,
+                log,
+                found.worth_s,
+            )
+            console.print(f"  the instruction is written to {instruction_path}")
             if args.apply:
                 console.print(
                     "  the setup is also written to the file the game keeps, and the "
@@ -2028,6 +2042,55 @@ def _write_setup(paths, args, spec, setup, change, round_number: int) -> Path:
     return target
 
 
+def _write_the_instruction(
+    args: argparse.Namespace,
+    change,
+    prescription,
+    candidate,
+    setup,
+    log: Path | None,
+    worth_s: float | None,
+) -> Path:
+    """Write the standing instruction for a change the loop is about to make.
+
+    The loop asked the car to change one thing, and that is a contract: there is
+    only ever one standing instruction, and the check after the session is made
+    against it rather than against what the loop remembers. Writing it here is
+    what keeps the loop and `acautotune verify` talking about the same change;
+    without it the instruction on disk would be whichever one `diagnose` last
+    wrote, and a check run afterwards would be checking a prescription nobody
+    drove.
+    """
+    from .diagnosis.instruction import DEFAULT_PATH as INSTRUCTION_PATH
+    from .diagnosis.instruction import Expectation, Instruction
+    from .diagnosis.instruction import write as write_instruction
+
+    instruction = Instruction(
+        car_id=args.car,
+        track_id=args.track,
+        rule_id=prescription.rule_id,
+        parameter=change.parameter,
+        before=change.before_stored,
+        after=change.after_stored,
+        log=log.name if log is not None else "",
+        written_at=datetime.now().isoformat(timespec="seconds"),
+        expectations=(
+            tuple(
+                Expectation(measure=item.measure, direction=item.direction)
+                for item in candidate.signature
+            )
+            if candidate is not None
+            else ()
+        ),
+        sibling=change.sibling,
+        expected=change.expected,
+        counter_effect=change.counter_effect,
+        setup=dict(setup.values) if setup is not None else {},
+        predicted_s=worth_s,
+    )
+    return write_instruction(INSTRUCTION_PATH, instruction)
+
+
 def _grip_of(paths: AcPaths, car_id: str, before_log, after_log):
     """The grip the tyres made in the session before and the one after.
 
@@ -2076,12 +2139,39 @@ def _verify_round(
     rule_id: str,
     zones=(),
 ) -> None:
-    """Check the last round's change against the round before it."""
+    """Check the last round's change against the round before it.
+
+    The change is the one the standing instruction named, and the instruction
+    is read back here rather than taken from what the loop remembers. There is
+    only ever one standing instruction, so this is also where a mismatch is
+    caught: an instruction that names a different change than the one about to
+    be checked means the record and the drive disagree, and that is said rather
+    than averaged over.
+    """
+    from .diagnosis.instruction import DEFAULT_PATH as INSTRUCTION_PATH
+    from .diagnosis.instruction import InstructionError, says_something_else
+    from .diagnosis.instruction import load as load_instruction
     from .diagnosis.rules import default_rules
     from .diagnosis.verify import Verification, verify
     from .telemetry.balance import measure
     from .telemetry.features import analyse
     from .telemetry.ingest import read_log
+
+    try:
+        written = load_instruction(INSTRUCTION_PATH)
+    except InstructionError as error:
+        console.print(f"[red]the standing instruction cannot be read: {error}[/]")
+        written = None
+    if written is None:
+        console.print(
+            "[yellow]there is no standing instruction for this round, so the check "
+            "is made against the change the loop remembers[/]"
+        )
+    else:
+        disagreement = says_something_else(written, parameter, before_value, after_value)
+        if disagreement is not None:
+            console.print(f"[yellow]{disagreement}[/]")
+
 
     before_log_data = read_log(before_log)
     after_log_data = read_log(after_log)

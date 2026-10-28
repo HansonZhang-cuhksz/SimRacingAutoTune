@@ -87,6 +87,36 @@ class Instruction:
         return abs(before - self.before) < 1e-9 and abs(after - self.after) < 1e-9
 
 
+def says_something_else(
+    instruction: Instruction | None,
+    parameter: str,
+    before: float,
+    after: float,
+) -> str | None:
+    """Why the standing instruction does not describe this change, or None.
+
+    There is only ever one standing instruction, so a check made against a
+    change it does not describe is a check of the wrong thing. That is a fact
+    about the record and the drive disagreeing, and it is said rather than
+    averaged over: a session checked against a prescription nobody made is how
+    a tool reports a result for a change that was never asked for.
+
+    No instruction at all is a different case and not a disagreement -- the
+    first round of a loop has not written one yet -- so it answers None and the
+    caller says so in its own words.
+    """
+    if instruction is None:
+        return None
+    if instruction.describes(parameter, before, after):
+        return None
+    return (
+        f"the standing instruction names {instruction.parameter} "
+        f"{instruction.before:g} -> {instruction.after:g}, and this change is "
+        f"{parameter} {before:g} -> {after:g}. The instruction and the drive "
+        f"disagree, and the instruction is the record of what was asked for"
+    )
+
+
 def write(path: Path, instruction: Instruction) -> Path:
     """Write the standing instruction out, so that there is only ever one.
 
