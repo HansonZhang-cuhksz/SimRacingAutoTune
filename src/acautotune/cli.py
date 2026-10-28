@@ -883,17 +883,20 @@ def _pricer_for(paths: AcPaths, spec, setup, car_id: str, track_id: str, log) ->
     yardstick is how much the lap time moves on its own here. Without
     either, the pricer is silent rather than made up: a model measured
     against nothing is worse than none.
+
+    `log` is the session already read. Reading it here would read the same
+    forty megabytes a second time in the same round, which is several seconds
+    of nothing on every round of the loop.
     """
     from .optimization.pricing import make_pricer
     from .optimization.reference import ReferenceError, measure_reference
     from .optimization.vehicle import read_vehicle
-    from .telemetry.ingest import read_log
 
-    if log is None or not log.is_file():
+    if log is None:
         return None
 
     try:
-        reference = measure_reference(read_log(log), car_id, track_id)
+        reference = measure_reference(log, car_id, track_id)
     except ReferenceError:
         return None
 
@@ -1282,7 +1285,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
         setup,
         diagnosis,
         refuses_tried(atlas, args.car, track_id),
-        _pricer_for(paths, spec, setup, args.car, track_id, Path(args.file)),
+        _pricer_for(paths, spec, setup, args.car, track_id, log),
     )
     change = found.change
     chosen = found.prescription
@@ -1442,6 +1445,27 @@ def _corners(install_root: Path, track_id: str | None) -> tuple[Corner, ...]:
     return tuple(Corner(section.name, section.start, section.end) for section in track.sections)
 
 
+#: The rig the tuning loop drives through, when one has been supplied. It is
+#: built on the first use and kept, because a session control belongs to the
+#: run and closing it twice is not a thing to do.
+_rig: object | None = None
+
+
+def _rig_for(args: argparse.Namespace):
+    """The rig the loop drives through: the game, unless one was supplied."""
+    global _rig
+    if _rig is None:
+        from .reference.rig import the_game
+
+        _rig = the_game(getattr(args, "car_index", 0))
+    return _rig
+
+
+def _atlas_path_for(car_id: str, track_id: str) -> Path:
+    """Where this car and track's memory lives."""
+    return Path(__file__).resolve().parents[2] / "var" / "atlas" / f"{car_id}__{track_id}.json"
+
+
 def cmd_tune(args: argparse.Namespace) -> int:
     """Drive, measure, prescribe, and drive again.
 
@@ -1456,16 +1480,9 @@ def cmd_tune(args: argparse.Namespace) -> int:
     from .diagnosis.atlas import Atlas
     from .diagnosis.classify import diagnose
     from .diagnosis.playbook import plan, refuses_tried
-    from .reference.csp import SessionControl
     from .reference.driver import distance_to_line
     from .reference.readiness import readiness
-    from .reference.session import (
-        TRACK_TOLERANCE_M,
-        DriveError,
-        ask_for_the_setup_change,
-        drive_the_laps,
-        wait_for_the_session,
-    )
+    from .reference.session import DriveError
     from .telemetry.balance import measure
     from .telemetry.features import analyse
     from .telemetry.ingest import read_log
@@ -1488,14 +1505,13 @@ def cmd_tune(args: argparse.Namespace) -> int:
     for note in state.notes():
         console.print(f"[dim]{note}[/]")
 
-    atlas_path = (
-        Path(__file__).resolve().parents[2]
-        / "var"
-        / "atlas"
-        / f"{args.car}__{args.track}.json"
-    )
-    atlas = Atlas.load(atlas_path)
-    session_control = SessionControl()
+    # The four calls that need the game come from a rig, so the loop's own
+    # logic can be run against a recorded log by a test. See
+    # `reference/rig.py` for what is stood in for and what is not.
+    from .reference.rig import TRACK_TOLERANCE_M
+
+    rig = _rig_for(args)
+    atlas = Atlas.load(_atlas_path_for(args.car, args.track))
     previous_log: Path | None = None
     last_change: tuple[str, float, float] | None = None
 
@@ -1508,9 +1524,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
                         "[dim]waiting for the session; press Drive in the game if it is "
                         "at its main menu[/]"
                     )
-                car_state = wait_for_the_session(
-                    args.car_index, timeout_s=args.wait, hint=_session_hint(paths)
-                )
+                car_state = rig.wait(args.wait, _session_hint(paths))
                 distance = distance_to_line(track_data.ai_line, car_state)
                 if distance > TRACK_TOLERANCE_M:
                     console.print(
@@ -1524,11 +1538,9 @@ def cmd_tune(args: argparse.Namespace) -> int:
                 # before it is named, and the log of this round is the one
                 # that is not that.
                 before = _newest_log(paths)
-                session_control.restart()
+                rig.restart()
                 time.sleep(RESTART_SETTLE_S)
-                report = drive_the_laps(
-                    args.laps, _telemetry_folder(), previous_log=before
-                )
+                report = rig.drive(args.laps, _telemetry_folder(), before)
             except DriveError as error:
                 console.print(f"[red]{error}[/]")
                 return 1
@@ -1579,9 +1591,13 @@ def cmd_tune(args: argparse.Namespace) -> int:
                 previous_log = None
                 last_change = None
 
-            session = analyse(read_log(log))
+            # The session is read once for the whole round. It was being read
+            # four or five times here, at nearly three seconds a read, which is
+            # most of a round's wall clock spent parsing the same file again.
+            log_data = read_log(log)
+            session = analyse(log_data)
             balance = measure(
-                read_log(log), session, _corners_for(paths, args.track), spec.damper_zones
+                log_data, session, _corners_for(paths, args.track), spec.damper_zones
             )
             diagnosis = diagnose(balance, session)
 
@@ -1603,7 +1619,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
                         lap_time_median_s=session.median_lap_s,
                         pace_variation=session.pace_variation,
                         laps=len(session.valid_laps),
-                        grip=_grip_of_log(paths, args.car, read_log(log)),
+                        grip=_grip_of_log(paths, args.car, log_data),
                         setup=dict(setup_at_start.values) if setup_at_start else {},
                         log=log.name,
                     )
@@ -1616,7 +1632,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
             # passed over, so a round is not spent finding out what the car's
             # own aero tables already say.
             fitted = _fitted_setup(paths, args.car)
-            pricer = _pricer_for(paths, spec, fitted, args.car, args.track, log)
+            pricer = _pricer_for(paths, spec, fitted, args.car, args.track, log_data)
             found = plan(
                 spec,
                 fitted,
@@ -1687,7 +1703,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
                     "change is asked for in the running session; the next round "
                     "starts a session of its own"
                 )
-                answer = ask_for_the_setup_change(
+                answer = rig.ask(
                     change.parameter, change.after_stored, round_number
                 )
                 if answer is None:
@@ -1713,7 +1729,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
                 found.prescription.rule_id,
             )
     finally:
-        session_control.close()
+        rig.close()
 
     _report_the_best(paths, args, atlas)
     return 0
@@ -2200,6 +2216,9 @@ def _write_the_instruction(
 def _grip_of_log(paths: AcPaths, car_id: str, log):
     """The grip the tyres made in one session, or None when it cannot be taken.
 
+    `log` is the session already read, for the same reason `_pricer_for` takes
+    one: reading the same file twice in one round costs seconds.
+
     A change is judged by its measures and by its lap time, and the grip is
     the third reading: it says how much of the tyre was used, which is why a
     change worked rather than only whether it did. It is None when the car does
@@ -2614,7 +2633,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
             _fitted_setup(paths, args.car),
             args.car,
             args.at or "unknown",
-            Path(args.file),
+            log,
         ),
     )
 

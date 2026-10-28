@@ -2316,3 +2316,55 @@ the measurements of the car, up to and including the one it arrived with.
 ### Blocked
 
 - The stint in the game still waits for the owner.
+
+## 2026-10-28 -- the loop got a seam, and four readings became tests
+
+Work is on the branch `local-agent`.
+
+### Why
+
+Four defects were found in `cmd_tune` by reading it in four passes: the search
+kept one round of memory, the loop never wrote the standing instruction, a round
+that could not tell whether the change reached the car said nothing, the normal
+ending skipped the report, and a round with no lap crashed inside a `min()`. Each
+was found by reading, because the function reaches straight for the game and
+cannot be run on a machine that is not driving.
+
+A fifth reading would have found a fifth. That is a reason to change the shape of
+the function rather than to read it again.
+
+### What landed
+
+`reference/rig.py` holds the four calls that touch Assetto Corsa -- wait for a
+session, restart it, drive the laps, ask the app for a change -- and the loop
+takes them from there. What that means precisely: the game is stood in for, and
+nothing else is. A test supplies a rig whose calls hand back a recorded session,
+and the telemetry reading, the measurement, the diagnosis, the rule book, the
+time layer, the atlas and the report are the real code, on real laps.
+
+`tests/test_loop.py` now runs the loop six ways with the game stood in for: the
+baseline is recorded once and only on the first round, a round with no lap is
+refused with a message instead of a `ValueError`, every ending reaches the
+report, the change is asked for in the running session, a run without `--apply`
+tells the driver to load the file, and the session is let go whichever way the
+loop ends.
+
+The first of those found something immediately that no reading had: with a log
+of two laps the evidence gate refuses to diagnose the car at all, so the loop had
+nothing to plan and ended after one drive. The test's input has to be a session
+the loop would act on, which means at least four counted laps and a pace that
+varies. That is the gate working, and it is worth knowing when writing a test
+that stands a session in for a drive.
+
+### The cost that made it affordable
+
+A round was reading the same log four or five times -- `read_log` is 2.8 seconds
+on a 44 megabyte session and `measure` 4.4 -- so most of a round's wall clock was
+spent parsing the same file again. The session is now read once per round and the
+parsed log is passed to the measurement, the grip and the time layer. That is
+about ten seconds saved on every round of a real run, and it is what made these
+tests affordable at all.
+
+### Blocked
+
+- The stint in the game still waits for the owner.
