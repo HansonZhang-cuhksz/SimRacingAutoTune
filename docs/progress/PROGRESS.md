@@ -2625,6 +2625,77 @@ driver finds both routes' files in one place rather than in two. And
 was already resolved against the car's own declaration when the plan was made --
 so the argument is gone.
 
+## 2026-10-28 -- the program presses Drive itself
+
+Work is on the branch `local-agent`.
+
+### What was asked
+
+The owner asked for the one thing `ADR-0026` said could not be had: the program
+presses Drive rather than waiting for a person to. *"If the program cannot
+start drive from software pipes, simulate mouse behavior and click the button
+on the screen directly."*
+
+### The three routes that were read before the screen was
+
+The game's own app interface. The binary offers an app a `setTitle`, an
+`addButton` and an `addOnClickedListener`, and the install ships a Lua app and
+a Python app -- but those are apps the program itself writes. The main menu is
+not one of them: the install's `apps` folder holds `Chat`, `gMeter` and
+`actelemetry`, and nothing that is the menu.
+
+The UI Automation API. A WPF window answers the operating system with its own
+element tree, and the launcher is a WPF program whose own resources name a
+`BtnMainMenu` button. The API is on this machine -- the type library generates
+and both classes are registered in the registry -- but the automation object
+did not answer for any of the interfaces the type library knows, and the
+game's menu is drawn in three dimensions, which has no controls for the API to
+find. That route can serve a window that is a window; it cannot serve a menu
+that is a picture.
+
+The screen. A menu that is a picture can be looked for in a picture, so that
+is the route that was built.
+
+### What was built
+
+`reference/screen.py` reads the screen, finds the Drive button in it and
+clicks it. The button is found by its own picture: a patch of the screen
+around the button is captured, and the program looks for that patch in the
+screen every time, at eleven sizes, and clicks where it agrees most. The
+window the patch is looked for in is found by the name the game gives itself,
+so the click cannot land on another program's window.
+
+The patch is captured once, by a person, with the mouse over the button:
+`acautotune drive-button --capture` waits for a press of Enter, reads where
+the mouse is, cuts a patch around it and keeps it in the project's own `var/`
+folder. Every run after that is automatic.
+
+The press happens only when the session has not started on its own. The wait is
+given six seconds first, so a session that is already running is left alone,
+and only then is the screen looked at. A game that is not showing its menu is
+not a fault: the program says what it saw and keeps waiting.
+
+The loop, `drive` and `sweep` all wait for the session through this one path.
+
+### The defect the real screen found
+
+The matching was checked against this machine's actual screen, and it was wrong
+there: the score came out at 29848, where a correlation is at most one. The
+picture's own squares were summed in single precision, so the energy of a dark
+part of the screen came out *negative* -- the difference of four very large
+numbers loses its last digits -- and the score there was a division by nothing.
+The sum is in double precision now, a place with no brightness of its own is
+marked as no match rather than left to become a large number, and a test says
+the score is never more than one.
+
+The pictures the tests use are made by the test, so they could not have found
+that. The check against the real screen did.
+
+### What still needs a person
+
+The capture of the button's picture, once. Until it is taken, the program says
+so plainly and names the command that takes it.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.

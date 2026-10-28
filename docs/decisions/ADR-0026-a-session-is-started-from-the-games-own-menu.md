@@ -4,6 +4,8 @@
 - Date: 2026-10-28
 - Decided by: reading the game and the server binaries, and the program's own
   code
+- Partly superseded by: ADR-0028, which has the program press the button
+  itself
 
 ## Context
 
@@ -77,3 +79,6 @@ never needs a person either.
   fragility. It is not begun here because the game offers no way to ask it
   nicely, and a program that moves the mouse on a window it does not own is
   intrusive in a way that a program that reads a shared file is not.
+
+`ADR-0028` takes that route up. The press is gone: the program reads the
+screen, finds the button and clicks it.
