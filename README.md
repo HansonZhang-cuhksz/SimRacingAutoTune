@@ -138,6 +138,13 @@ and says which crashed. A refusal is not a fault: a command that cannot do its
 work exits non-zero with a message, and that is the right answer. A traceback, or
 nothing printed at all, is what the check is looking for.
 
+`python scripts/check_intake.py` asks the model on this machine to read a set of
+realistic driver complaints and says which of them it read as something else. It
+needs a model that answers, it costs a request per line, and the answers are not
+deterministic, so it is a check and not a test. What it measures is whether the
+agent hears the driver before the rule book tries to answer: "it won't turn in"
+and "the back steps out" are different cars.
+
 ## Requirements the code must honour
 
 The non-negotiables are in [`AGENTS.md`](AGENTS.md). The three that shape every line of code:
