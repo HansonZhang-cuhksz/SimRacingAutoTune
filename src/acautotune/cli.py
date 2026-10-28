@@ -3057,6 +3057,10 @@ def cmd_drive_button(args: argparse.Namespace) -> int:
             console.print(f"[red]{error}[/]")
             return 1
         console.print(f"[green]taken[/] the picture is at {path}")
+        console.print(
+            "[dim]the program presses the button by itself from now on; this is done "
+            "once[/]"
+        )
         return 0
 
     try:

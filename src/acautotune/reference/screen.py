@@ -47,7 +47,6 @@ WINDOW_NAMES = ("assettocorsa", "content manager")
 #: picture is a little inside that, and the border around it is what makes the
 #: patch a particular shape rather than a rectangle of letters.
 PATCH_RADIUS = 90
-
 #: How alike two pictures have to be for the program to be sure it has found
 #: the button. Below this the program says it did not find it rather than
 #: clicking on a guess.
@@ -156,9 +155,13 @@ def capture_template(path: Path = TEMPLATE_PATH) -> Path:
     The picture is cut out of a picture of the whole screen rather than taken
     as a second grab, so that the two are the same moment of the screen and
     the button's place in the window can be worked out from it.
+
+    The picture is checked against the screen as it is after the capture, and
+    how well it agrees is reported: the owner is told whether the program will
+    find the button, and not only that the picture was taken.
     """
     print(
-        "put the mouse over the Drive button and press Enter; "
+        "put the mouse over the middle of the game's Drive button and press Enter; "
         "the picture around it is what the program will look for"
     )
     try:
@@ -176,6 +179,24 @@ def capture_template(path: Path = TEMPLATE_PATH) -> Path:
     picture = whole.crop((left, top, right, bottom))
     path.parent.mkdir(parents=True, exist_ok=True)
     picture.save(path)
+
+    # The picture is checked against the screen as it is now. The game's menu
+    # may have something moving behind the button, and a picture of a moving
+    # thing is a picture that will not match later -- so the owner is told
+    # what the agreement is rather than only that the capture happened.
+    later = grab()
+    found = find_template(later, picture)
+    if found is None:
+        print(
+            "  the picture is kept, but it does not agree with the screen as it is "
+            "now; the game's menu may have something moving behind the button. The "
+            "program will still look for it on every run"
+        )
+    else:
+        print(
+            f"  the picture agrees with the screen to {found[2]:.2f}, and it is at "
+            f"{found[0]}, {found[1]}; the program will find the button by it"
+        )
     return path
 
 

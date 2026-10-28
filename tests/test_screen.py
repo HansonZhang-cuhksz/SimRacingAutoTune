@@ -220,6 +220,43 @@ def test_nothing_is_clicked_when_the_button_is_not_there(
     assert "was not found" in str(error.value)
 
 
+def test_the_capture_keeps_a_picture_and_says_how_well_it_agrees(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    """The capture checks its own work and reports it."""
+    scene = _scene_with_a_button_at((300, 120))
+    target = tmp_path / "drive.png"
+
+    monkeypatch.setattr(screen, "cursor_position", lambda: (390, 150))
+    monkeypatch.setattr(screen, "grab", lambda region=None: scene)
+    monkeypatch.setattr("builtins.input", lambda: "")
+
+    path = screen.capture_template(target)
+
+    assert path == target
+    assert target.is_file()
+    printed = capsys.readouterr().out
+    assert "agrees with the screen" in printed
+
+
+def test_a_capture_that_does_not_agree_is_said_so(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    """A picture of something that moves is a picture that will not match later."""
+    from PIL import Image
+
+    target = tmp_path / "drive.png"
+
+    monkeypatch.setattr(screen, "cursor_position", lambda: (390, 150))
+    monkeypatch.setattr(screen, "grab", lambda region=None: Image.new("RGB", (800, 400)))
+    monkeypatch.setattr("builtins.input", lambda: "")
+
+    screen.capture_template(target)
+
+    printed = capsys.readouterr().out
+    assert "does not agree with the screen" in printed
+
+
 def test_the_reason_says_how_to_take_the_picture(tmp_path: Path) -> None:
     """Without the picture, the reason says what to do about it."""
     missing = tmp_path / "not-there.png"

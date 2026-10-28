@@ -2696,6 +2696,15 @@ that. The check against the real screen did.
 The capture of the button's picture, once. Until it is taken, the program says
 so plainly and names the command that takes it.
 
+The capture is the owner's to do, and it is one command and one press of Enter:
+open the game at its menu, put the mouse over the middle of the Drive button,
+and run `acautotune drive-button --capture`. The command cuts the picture
+around the mouse, keeps it, and then checks it against the screen as it is at
+that moment, so it reports how well the picture agrees rather than only that
+it was taken. A picture that does not agree -- which is what a menu with
+something moving behind the button gives -- is said so, because a picture that
+will not match later is worth knowing about before a stint is spent on it.
+
 The pre-flight check now carries it, like the bridge and the app. A stint that
 the program cannot start by itself is a stint that would be lost waiting for
 somebody who may not be there, so the run is refused with the reason, and the
