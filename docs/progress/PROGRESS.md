@@ -1870,6 +1870,19 @@ That is the exit gate of P5 in miniature: between two mechanically valid
 alternatives the faster one wins, and the discipline that decides which
 alternatives are valid is untouched.
 
+### And the loop knows when to stop
+
+A change worth less than the lap time moves on its own here cannot be told
+from the driving by any number of stints. The loop now stops when the best
+change left is smaller than that scatter, and says the car is where this
+tool can still see it. That is what makes "a few automatic drives" a few
+rather than however many were asked for: the search ends when the next stint
+would measure the driving and not the car.
+
+The rule only fires on a change the model can price. A candidate the model
+has nothing to say about is not a reason to stop, because nothing is known
+about it.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.
