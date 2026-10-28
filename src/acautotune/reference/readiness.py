@@ -26,7 +26,7 @@ from pathlib import Path
 from ..telemetry.bridge import state as bridge_state
 from ..telemetry.bridge_check import BridgeCheck
 from ..telemetry.bridge_check import check as check_bridge
-from .lua import APP_NAME, APPS_FOLDER, LuaState
+from .lua import APP_NAME, APPS_FOLDER, SHIPPED_FOLDER, LuaState
 from .lua import state as lua_state
 from .settings import Switch, custom_ai, extended_physics
 
@@ -51,14 +51,14 @@ class Readiness:
             found.append(
                 f"the app that hands the car to the game's autopilot was moved aside by "
                 f"the patch, which is what the patch does with an app that has stopped "
-                f"the game; it belongs in {APPS_FOLDER / APP_NAME}, and `acautotune "
-                f"telemetry` says so once it is there"
+                f"the game; copy {SHIPPED_FOLDER} to {APPS_FOLDER / APP_NAME} to put it "
+                f"back, and `acautotune telemetry` says so once it is there"
             )
         elif self.app.installed is None:
             found.append(
                 f"the app that hands the car to the game's autopilot is not installed in "
-                f"the game; it belongs in {APPS_FOLDER / APP_NAME}, and `acautotune "
-                f"telemetry` says so once it is there"
+                f"the game; copy {SHIPPED_FOLDER} to {APPS_FOLDER / APP_NAME}, and "
+                f"`acautotune telemetry` says so once it is there"
             )
         elif not self.app.current:
             found.append(

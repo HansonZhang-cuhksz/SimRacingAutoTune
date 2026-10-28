@@ -1456,5 +1456,18 @@ The driver and the model are told the lap time of every change the car has
 already had here, so the conversation can say what worked and not only what
 was tried.
 
+### What the game is waiting for
+
+The game waits at its main menu for somebody to press Drive, so a session
+that does not start is usually a game that is waiting for that. The tool
+now reads the session the game is set up to run out of the game's own file
+and says what it is: "press Drive to start the Hotlap at magione with the
+bmw_z4_gt3".
+
+The two things the owner has to put in place are named the same way, with
+the folder to copy and the place to copy it to: the app that hands the car
+to the autopilot, and the bridge build that carries the change of the setup
+between two rounds.
+
 
 

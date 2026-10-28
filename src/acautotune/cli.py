@@ -1033,7 +1033,9 @@ def cmd_tune(args: argparse.Namespace) -> int:
         for round_number in range(1, args.rounds + 1):
             console.print(f"[bold]round {round_number} of {args.rounds}[/]")
             try:
-                car_state = wait_for_the_session(args.car_index)
+                car_state = wait_for_the_session(
+                    args.car_index, hint=_session_hint(paths)
+                )
                 distance = distance_to_line(track_data.ai_line, car_state)
                 if distance > TRACK_TOLERANCE_M:
                     console.print(
@@ -1519,6 +1521,18 @@ def cmd_chat(args: argparse.Namespace) -> int:
         console.print(f"[dim]said by {used.model}[/]")
 
 
+def _session_hint(paths: AcPaths) -> str:
+    """What the game is waiting for, in the words the game uses.
+
+    The game waits at its main menu for somebody to press Drive, so a
+    session that does not start is usually a game that is waiting for that.
+    """
+    from .ac.session_file import read_session_file
+
+    described = read_session_file(paths.session_file).describe()
+    return f"the game may be at its main menu: press Drive to start the {described}"
+
+
 def cmd_drive(args: argparse.Namespace) -> int:
     """Drive the car round the track by itself, and say what it did.
 
@@ -1573,7 +1587,9 @@ def cmd_drive(args: argparse.Namespace) -> int:
 
     session_control = SessionControl()
     try:
-        car_state = wait_for_the_session(args.car_index, timeout_s=args.wait)
+        car_state = wait_for_the_session(
+            args.car_index, timeout_s=args.wait, hint=_session_hint(paths)
+        )
         distance = distance_to_line(track_data.ai_line, car_state)
         if distance > TRACK_TOLERANCE_M:
             console.print(

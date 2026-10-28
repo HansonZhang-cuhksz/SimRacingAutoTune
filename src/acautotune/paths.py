@@ -80,6 +80,11 @@ class AcPaths:
         return self.documents_root / "cfg"
 
     @property
+    def session_file(self) -> Path:
+        """The session the game is set up to run."""
+        return self.cfg_root / "race.ini"
+
+    @property
     def logs_root(self) -> Path:
         return self.documents_root / "logs"
 

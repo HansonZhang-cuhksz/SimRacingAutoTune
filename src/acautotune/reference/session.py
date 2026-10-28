@@ -241,13 +241,21 @@ def ask_for_the_setup_change(
     return None
 
 
-def wait_for_the_session(index: int = 0, timeout_s: float = CONNECT_TIMEOUT_S) -> PublicState:
+def wait_for_the_session(
+    index: int = 0,
+    timeout_s: float = CONNECT_TIMEOUT_S,
+    hint: str = "",
+) -> PublicState:
     """Wait for the patch to publish the car's state, and give it back.
 
     The patch publishes the state of every car of a running session, so the
     car can be watched without asking for it. Asking for it is what makes
     the patch swap the car's controller for one the program feeds, and that
     is wanted when the program drives and not wanted when the game does.
+
+    The game waits at its main menu for somebody to press Drive, so a
+    session that does not come is usually a game that is waiting. The hint
+    says what it is waiting for.
     """
     from .csp import public_state
 
@@ -260,6 +268,7 @@ def wait_for_the_session(index: int = 0, timeout_s: float = CONNECT_TIMEOUT_S) -
             raise DriveError(
                 "the game did not start a session: the session has to be the one the "
                 "game's own session file describes, and the game has to be running"
+                + (f"; {hint}" if hint else "")
             )
         time.sleep(0.1)
 

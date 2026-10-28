@@ -22,6 +22,9 @@ APPS_FOLDER = Path("apps") / "lua"
 #: The patch moves an app aside rather than let it stop the game again.
 OFF_FOLDER = Path("apps") / "lua-off"
 
+#: The folder in this project that holds the app the game runs.
+SHIPPED_FOLDER = Path(__file__).resolve().parents[3] / "lua" / APP_NAME
+
 _VERSION = re.compile(r"""^\s*VERSION\s*=\s*([0-9.]+)\s*$""", re.MULTILINE)
 
 
@@ -45,13 +48,15 @@ class LuaState:
         if self.moved_aside:
             return (
                 f"the app that drives the car was moved aside by the patch, which is what "
-                f"the patch does with an app that has stopped the game; it belongs in "
-                f"{APPS_FOLDER / APP_NAME}"
+                f"the patch does with an app that has stopped the game; copy "
+                f"{SHIPPED_FOLDER} to {APPS_FOLDER / APP_NAME} to put it back, and "
+                f"`acautotune telemetry` says so once it is there"
             )
         if self.path is None:
             return (
-                f"the app that drives the car is not installed in the game; it belongs "
-                f"in {APPS_FOLDER / APP_NAME}"
+                f"the app that drives the car is not installed in the game; copy "
+                f"{SHIPPED_FOLDER} to {APPS_FOLDER / APP_NAME}, and `acautotune "
+                f"telemetry` says so once it is there"
             )
         if self.current:
             return f"the app that drives the car in the game is {self.installed}, the current one"
