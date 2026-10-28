@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .client import LlmSettings, ask
+from .client import LlmSettings, ask_any
 
 # Saying it back.
 #
@@ -35,11 +35,19 @@ class Facts:
         return "\n".join(self.lines)
 
 
-def answer(settings: LlmSettings, question: str, facts: Facts) -> str:
-    """The facts, said back in the driver's language."""
+def answer(
+    candidates: list[LlmSettings], question: str, facts: Facts
+) -> tuple[str, LlmSettings]:
+    """The facts, said back in the driver's language.
+
+    Each model on the machine is asked in turn, and the first answer is the
+    one used. The model that answered is given back with it, so that the
+    driver can be told which one it was.
+    """
     prompt = (
         f"The facts the tool measured:\n{facts.text()}\n\n"
         f"The driver says: {question}\n\n"
         "Answer the driver."
     )
-    return ask(settings, ANSWER_SYSTEM, prompt).strip()
+    text, settings = ask_any(candidates, ANSWER_SYSTEM, prompt)
+    return text.strip(), settings

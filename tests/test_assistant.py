@@ -11,10 +11,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import httpx
 import pytest
 
 from acautotune.assistant.answer import Facts
-from acautotune.assistant.client import LlmError, LlmSettings, clean_text
+from acautotune.assistant.client import LlmError, LlmSettings, ask_any, clean_text
 from acautotune.assistant.intake import IntakeError, read_complaint
 
 
@@ -156,3 +157,124 @@ def test_a_provider_with_a_real_key_is_used(tmp_path: Path) -> None:
 def test_no_model_at_all_is_reported_plainly(tmp_path: Path) -> None:
     with pytest.raises(LlmError, match="no model is configured"):
         LlmSettings.resolve(tmp_path / "nothing.yaml")
+
+
+def test_every_provider_with_a_usable_key_is_a_candidate(tmp_path: Path) -> None:
+    """A machine may have several providers, and one of them may be refused."""
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        "provider:\n"
+        "  first:\n"
+        "    options:\n"
+        f"      apiKey: {'k' * 40}\n"
+        "      baseURL: https://first.test/v1\n"
+        "    models:\n"
+        "      - id: first-model\n"
+        "  second:\n"
+        "    options:\n"
+        f"      apiKey: {'k' * 40}\n"
+        "      baseURL: https://second.test/v1\n"
+        "    models:\n"
+        "      - id: second-model\n"
+        "  third:\n"
+        "    options:\n"
+        "      apiKey: sk-xxx\n"
+        "      baseURL: https://third.test/v1\n"
+        "    models:\n"
+        "      - id: third-model\n",
+        encoding="utf-8",
+    )
+
+    found = LlmSettings.candidates(config)
+
+    assert [settings.model for settings in found] == ["first-model", "second-model"]
+
+
+def test_the_first_answer_is_the_one_that_is_used(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The providers are asked in turn until one answers.
+
+    The network is stood in for: a model is a service that cannot exist
+    inside a test. What is under test is the order the providers are asked
+    in and the fact that the first answer is the one taken.
+    """
+    asked: list[str] = []
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        asked.append(json["model"])
+        if json["model"] == "second-model":
+            return _Response({"content": [{"type": "text", "text": "the answer"}]})
+        raise _Refused("refused")
+
+    monkeypatch.setattr("acautotune.assistant.client.httpx.post", fake_post)
+
+    text, settings = ask_any(
+        [
+            LlmSettings(base_url="https://first.test/v1", api_key="k" * 40, model="first-model"),
+            LlmSettings(base_url="https://second.test/v1", api_key="k" * 40, model="second-model"),
+        ],
+        "system",
+        "prompt",
+    )
+
+    assert asked == ["first-model", "second-model"]
+    assert text == "the answer"
+    assert settings.model == "second-model"
+
+
+def test_a_machine_where_no_model_answers_says_why_each_one_did_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The network is stood in for; the reasons are the part under test."""
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        raise _Refused("refused")
+
+    monkeypatch.setattr("acautotune.assistant.client.httpx.post", fake_post)
+
+    with pytest.raises(LlmError) as failure:
+        ask_any(
+            [
+                LlmSettings(
+                    base_url="https://first.test/v1", api_key="k" * 40, model="first-model"
+                ),
+                LlmSettings(
+                    base_url="https://second.test/v1", api_key="k" * 40, model="second-model"
+                ),
+            ],
+            "system",
+            "prompt",
+        )
+
+    message = str(failure.value)
+    assert "first-model" in message
+    assert "second-model" in message
+    assert "refused" in message
+
+
+def test_no_candidate_at_all_is_refused() -> None:
+    with pytest.raises(LlmError, match="no model is configured"):
+        ask_any([], "system", "prompt")
+
+
+class _Refused(httpx.HTTPError):
+    """A provider that refused the call.
+
+    The network is stood in for here: a model is a service that cannot exist
+    inside a test. What is under test is the order the providers are asked
+    in, the fact that the first answer is the one taken, and the reasons a
+    machine with no working provider gives.
+    """
+
+
+class _Response:
+    """A reply from a provider."""
+
+    def __init__(self, document: dict) -> None:
+        self._document = document
+
+    def raise_for_status(self) -> None:
+        return None
+
+    def json(self) -> dict:
+        return self._document
+

@@ -1032,7 +1032,17 @@ def cmd_tune(args: argparse.Namespace) -> int:
                         f"be on, so the session is not on that track[/]"
                     )
                     return 1
-                report = drive_the_laps(args.laps, _telemetry_folder())
+
+                # Every round runs in a session of its own, so the laps that
+                # are counted are the ones this round drove. The session
+                # before it is named, and the log of this round is the one
+                # that is not that.
+                before = _newest_log(paths)
+                session_control.restart()
+                time.sleep(RESTART_SETTLE_S)
+                report = drive_the_laps(
+                    args.laps, _telemetry_folder(), previous_log=before
+                )
             except DriveError as error:
                 console.print(f"[red]{error}[/]")
                 return 1
@@ -1041,7 +1051,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
                 f"  driven {len(report.laps)} laps, best {min(report.laps) / 1000:.3f} s"
             )
 
-            log = _newest_log(paths)
+            log = report.log if report.log is not None else _newest_log(paths)
             if log is None:
                 console.print("[red]the bridge wrote no log for that session[/]")
                 return 1
@@ -1072,9 +1082,9 @@ def cmd_tune(args: argparse.Namespace) -> int:
             console.print(f"  written {written}")
             if args.apply:
                 console.print(
-                    "  the setup is also written to the file the game keeps; "
-                    "the change is asked for in the running session, and the "
-                    "session is restarted and the car drives again"
+                    "  the setup is also written to the file the game keeps, and the "
+                    "change is asked for in the running session; the next round "
+                    "starts a session of its own"
                 )
                 answer = ask_for_the_setup_change(
                     change.parameter, change.after_stored, round_number
@@ -1086,8 +1096,6 @@ def cmd_tune(args: argparse.Namespace) -> int:
                     )
                 else:
                     console.print(f"  the app says: {answer.get('result', '?')}")
-                session_control.restart()
-                time.sleep(RESTART_SETTLE_S)
             else:
                 console.print(
                     "[yellow]load that setup in the game and the loop continues[/]"
@@ -1286,10 +1294,13 @@ def cmd_chat(args: argparse.Namespace) -> int:
     paths = _paths(args)
     spec = read_car(paths.install_root, args.car)
 
-    try:
-        settings = LlmSettings.resolve()
-    except LlmError as error:
-        console.print(f"[red]{error}[/]")
+    candidates = LlmSettings.candidates()
+    if not candidates:
+        console.print(
+            "[red]no model is configured: set ACAUTOTUNE_LLM_BASE_URL, "
+            "ACAUTOTUNE_LLM_API_KEY and ACAUTOTUNE_LLM_MODEL, or make sure the "
+            "machine's own provider configuration names a provider[/]"
+        )
         return 1
 
     log = read_log(Path(args.file))
@@ -1388,7 +1399,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
             continue
 
         try:
-            heard = intake(settings, message)
+            heard = intake(candidates, message)
         except (LlmError, IntakeError) as error:
             console.print(f"[red]{error}[/]")
             continue
@@ -1410,13 +1421,14 @@ def cmd_chat(args: argparse.Namespace) -> int:
         console.print(f"  {prescription.mechanism}")
 
         try:
-            reply = answer(settings, message, facts)
+            reply, used = answer(candidates, message, facts)
         except LlmError as error:
             console.print(f"[red]{error}[/]")
             continue
         console.print(reply)
         for name, value in facts.numbers.items():
             console.print(f"[dim]  {name} = {value:.4f}[/]")
+        console.print(f"[dim]said by {used.model}[/]")
 
 
 def cmd_drive(args: argparse.Namespace) -> int:
@@ -1426,7 +1438,7 @@ def cmd_drive(args: argparse.Namespace) -> int:
     game's own counter says which laps count.
     """
     from .ac.tracks import read_track
-    from .reference.csp import published
+    from .reference.csp import SessionControl, published
     from .reference.driver import distance_to_line
     from .reference.game import GameError, start_game
     from .reference.readiness import readiness
@@ -1471,6 +1483,7 @@ def cmd_drive(args: argparse.Namespace) -> int:
             console.print(f"[red]{error}[/]")
             return 1
 
+    session_control = SessionControl()
     try:
         car_state = wait_for_the_session(args.car_index, timeout_s=args.wait)
         distance = distance_to_line(track_data.ai_line, car_state)
@@ -1480,10 +1493,22 @@ def cmd_drive(args: argparse.Namespace) -> int:
                 f"on, so the session is not on that track[/]"
             )
             return 1
-        report = drive_the_laps(args.laps, _telemetry_folder())
+
+        # The stint runs in a session of its own, so the laps that are
+        # counted are the ones this stint drove and not the ones the session
+        # already had.
+        previous = _newest_log(paths)
+        session_control.restart()
+        time.sleep(RESTART_SETTLE_S)
+
+        report = drive_the_laps(
+            args.laps, _telemetry_folder(), previous_log=previous
+        )
     except DriveError as error:
         console.print(f"[red]{error}[/]")
         return 1
+    finally:
+        session_control.close()
 
     if not report.laps:
         console.print("[yellow]the car did not finish a lap[/]")

@@ -86,24 +86,53 @@ class LlmSettings:
     @classmethod
     def from_config(cls, path: Path | None = None) -> LlmSettings | None:
         """The settings from the machine's provider configuration."""
+        found = cls._from_config_file(path)
+        return found[0] if found else None
+
+    @classmethod
+    def _from_config_file(cls, path: Path | None) -> list[LlmSettings]:
+        """Every provider in the machine's configuration that has a usable key."""
         config_path = Path(path) if path else DEFAULT_CONFIG
         if not config_path.is_file():
-            return None
+            return []
         try:
             document = yaml.safe_load(config_path.read_text(encoding="utf-8"))
         except (OSError, yaml.YAMLError) as error:
             raise LlmError(f"cannot read the provider configuration at {config_path}: {error}") from error
         if not isinstance(document, dict):
-            return None
+            return []
 
+        found: list[LlmSettings] = []
+        seen: set[tuple[str, str, str]] = set()
         for providers in (document.get("custom_provider"), document.get("provider")):
             if not isinstance(providers, dict):
                 continue
             for provider in providers.values():
                 settings = cls._from_provider(provider)
-                if settings is not None:
-                    return settings
-        return None
+                if settings is None:
+                    continue
+                key = (settings.base_url, settings.model, settings.protocol)
+                if key in seen:
+                    continue
+                seen.add(key)
+                found.append(settings)
+        return found
+
+    @classmethod
+    def candidates(cls, path: Path | None = None) -> list[LlmSettings]:
+        """Every model the machine is set up for, in the order they are set up.
+
+        A machine may have several providers, and one of them may be refused
+        or rate limited while another answers. The program asks each in turn
+        and takes the first answer, so a machine with a working provider is
+        not held up by one that is not working.
+        """
+        found: list[LlmSettings] = []
+        from_env = cls.from_environment()
+        if from_env is not None:
+            found.append(from_env)
+        found.extend(cls._from_config_file(path))
+        return found
 
     @classmethod
     def _from_provider(cls, provider: object) -> LlmSettings | None:
@@ -139,12 +168,9 @@ class LlmSettings:
     @classmethod
     def resolve(cls, path: Path | None = None) -> LlmSettings:
         """The settings to use, from the environment or the machine's own."""
-        settings = cls.from_environment()
-        if settings is not None:
-            return settings
-        settings = cls.from_config(path)
-        if settings is not None:
-            return settings
+        found = cls.candidates(path)
+        if found:
+            return found[0]
         raise LlmError(
             f"no model is configured: set {ENV_BASE_URL}, {ENV_API_KEY} and {ENV_MODEL}, "
             f"or make sure {DEFAULT_CONFIG} names a provider"
@@ -207,6 +233,29 @@ def ask(settings: LlmSettings, system: str, prompt: str) -> str:
         raise LlmError(f"the model's answer was not readable: {error}") from error
 
     return _text_of(data)
+
+
+def ask_any(
+    candidates: list[LlmSettings], system: str, prompt: str
+) -> tuple[str, LlmSettings]:
+    """Ask each model in turn, and take the first answer.
+
+    A machine may have several providers, and one of them may be refused or
+    rate limited while another answers. Every failure is kept, so that a
+    machine where none of them answers says why each one did not.
+    """
+    if not candidates:
+        raise LlmError(
+            f"no model is configured: set {ENV_BASE_URL}, {ENV_API_KEY} and {ENV_MODEL}, "
+            f"or make sure {DEFAULT_CONFIG} names a provider"
+        )
+    problems: list[str] = []
+    for settings in candidates:
+        try:
+            return ask(settings, system, prompt), settings
+        except LlmError as error:
+            problems.append(f"{settings.model} at {settings.base_url}: {error}")
+    raise LlmError("no model answered: " + "; ".join(problems))
 
 
 def _text_of(data: object) -> str:

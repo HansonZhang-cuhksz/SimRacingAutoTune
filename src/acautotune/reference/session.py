@@ -75,6 +75,7 @@ class DriveReport:
     best_ms: int = 0
     connected: bool = False
     stopped: bool = False
+    log: Path | None = None
 
 
 def _take_the_car(controls: CarControls) -> bool:
@@ -266,6 +267,7 @@ def wait_for_the_session(index: int = 0, timeout_s: float = CONNECT_TIMEOUT_S) -
 def drive_the_laps(
     laps: int,
     telemetry_folder: Path,
+    previous_log: Path | None = None,
     timeout_s: float = LAP_TIMEOUT_S,
     poll_s: float = POLL_INTERVAL_S,
 ) -> DriveReport:
@@ -274,6 +276,11 @@ def drive_the_laps(
     The car's own autopilot drives, and the game's own counter says which
     laps count. The bridge writes that counter into the log it writes while
     the session runs, so the laps are read from the log as it grows.
+
+    Each round runs in a session of its own, and the bridge writes a log for
+    each session. The log of the round before is named, and the log of this
+    round is the one that is not that: a round that counted the laps of the
+    round before would measure the car as it was before the change.
     """
     report = DriveReport()
     watcher = LiveLaps(telemetry_folder)
@@ -284,6 +291,16 @@ def drive_the_laps(
 
     while True:
         watcher.read()
+        if previous_log is not None and watcher.path == previous_log:
+            # The session has not started again yet, so the laps in the log
+            # are the laps of the round before.
+            if time.monotonic() > deadline:
+                raise DriveError(
+                    "the session did not start again: the game kept the session it was "
+                    "in, so the laps of this round are not there to be counted"
+                )
+            time.sleep(poll_s)
+            continue
         if watcher.count >= laps:
             break
         now = time.monotonic()
@@ -297,8 +314,8 @@ def drive_the_laps(
             )
         if now > deadline:
             raise DriveError(
-                f"the game counted {counted} of {laps} laps in "
-                f"{timeout_s * max(laps, 1):.0f} seconds"
+                f"the game counted {counted} of {laps} laps; "
+                f"{timeout_s * max(laps, 1):.1f} seconds were allowed"
             )
         time.sleep(poll_s)
 
@@ -306,4 +323,5 @@ def drive_the_laps(
     report.best_ms = min(report.laps) if report.laps else 0
     report.connected = True
     report.stopped = True
+    report.log = watcher.path
     return report

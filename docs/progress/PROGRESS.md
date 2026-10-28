@@ -1400,3 +1400,36 @@ never gets there.
 - The Lua app sits in `apps\lua-off`.
 - The model is still unreachable from this machine.
 
+## 2026-10-28 -- each round in a session of its own, and every model in turn
+
+### The round measures its own laps
+
+The bridge writes one log per session, and the game's lap counter counts the
+laps of the session it is in. A session that was already running when the
+program began therefore holds two kinds of lap in one log, and a round that
+read the counter as it stood would count the laps of the round before: the
+change would be measured against the car as it was before the change.
+
+Every round now runs in a session of its own. The program asks for the
+restart at the start of the round, the log of the round before is named, and
+the log of the round is the one that is not that one. A round that waits
+for a log of its own says so when the session does not start again, instead
+of counting laps that belong to the round before. Recorded in ADR-0016.
+
+### The conversation asks every model in turn
+
+The machine's provider configuration may name several providers, and the
+program took the first one with a key of the right length and stopped
+there. A machine whose second provider answers was held up by its first.
+
+Every provider with a usable key is now a candidate, and the candidates are
+asked in turn until one answers. The first answer is the one used, and the
+model that gave it is reported. When none of them answers, every reason is
+kept, so that the driver is told what each provider said. Recorded in
+ADR-0017.
+
+The machine's own configuration now holds one provider, whose key is a
+placeholder, so the conversation still cannot happen here. The program says
+so plainly, and the conversation layer is built and tested.
+
+

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from ..diagnosis.playbook import Complaint
 from ..diagnosis.rules import PHASES, SPEED_REGIMES, SYMPTOM_CLASSES
-from .client import LlmSettings, ask
+from .client import LlmSettings, ask_any
 
 # Reading what the driver said.
 #
@@ -63,14 +63,19 @@ def _parse(text: str) -> dict:
     return document
 
 
-def intake(settings: LlmSettings, message: str) -> Intake:
-    """The driver's words, turned into a complaint the rule book can answer."""
+def intake(candidates: list[LlmSettings], message: str) -> Intake:
+    """The driver's words, turned into a complaint the rule book can answer.
+
+    Each model on the machine is asked in turn, and the first answer is the
+    one read.
+    """
     system = INTAKE_SYSTEM.format(
         classes=", ".join(SYMPTOM_CLASSES),
         phases=", ".join(PHASES),
         speeds=", ".join(SPEED_REGIMES),
     )
-    return read_complaint(ask(settings, system, message))
+    text, _settings = ask_any(candidates, system, message)
+    return read_complaint(text)
 
 
 def read_complaint(text: str) -> Intake:
