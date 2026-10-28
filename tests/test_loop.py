@@ -142,39 +142,17 @@ class Fake:
 
 
 @pytest.fixture(autouse=True)
-def no_real_state(tmp_path: Path, monkeypatch):
+def _keep_the_real_files_out_of_it(no_real_state):
     """Keep the loop's writes out of the project's own files.
 
     The loop writes two things that outlive a round: the standing instruction,
     which belongs in `var/instruction.json`, and a setup file in the user's
     setups folder. A test that let either through would be editing the project's
     record and the driver's setups, which is the one thing a test must not do.
+    The scratch files are made in `tests/conftest.py`, so every test that runs
+    the loop is protected in the same way.
     """
-    from acautotune.diagnosis import instruction as instruction_module
-    from acautotune.paths import AcPaths, discover
-
-    monkeypatch.setattr(
-        instruction_module, "DEFAULT_PATH", tmp_path / "instruction.json"
-    )
-
-    real = discover()
-    documents = tmp_path / "documents"
-    setups = documents / "setups" / "bmw_z4_gt3" / "generic"
-    setups.mkdir(parents=True, exist_ok=True)
-    real_setup = real.setups_root / "bmw_z4_gt3" / "generic" / "last.ini"
-    if real_setup.is_file():
-        (setups / "last.ini").write_bytes(real_setup.read_bytes())
-
-    monkeypatch.setattr(
-        cli,
-        "_paths",
-        lambda args: AcPaths(
-            install_root=real.install_root,
-            documents_root=documents,
-            content_manager=real.content_manager,
-        ),
-    )
-    return documents
+    return no_real_state
 
 
 @pytest.fixture
