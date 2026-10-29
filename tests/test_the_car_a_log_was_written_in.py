@@ -66,6 +66,23 @@ def test_the_name_is_compared_without_its_spacing(spec) -> None:
     assert car_of_log.the_car_is_wrong(log, spec) is None
 
 
+def test_the_folder_name_is_the_same_car(spec) -> None:
+    """The game may call a car by the folder it lives in."""
+    log = _log_with_meta(car_name="bmw_z4_gt3")
+
+    assert car_of_log.the_car_is_wrong(log, spec) is None
+
+
+def test_a_shorter_car_is_not_this_one(spec) -> None:
+    """The road car and the racing car are different cars.
+
+    The install has both, and the names of one are the beginning of the other's.
+    """
+    log = _log_with_meta(car_name="BMW Z4")
+
+    assert car_of_log.the_car_is_wrong(log, spec) is not None
+
+
 def test_a_log_of_another_car_is_wrong(spec) -> None:
     log = _log_with_meta(car_name="Cadillac CT5-V Blackwing")
 

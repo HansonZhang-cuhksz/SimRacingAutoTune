@@ -2896,8 +2896,15 @@ silent rather than wrong. The loop refuses to compare two sessions of two
 different cars.
 
 The bridge is at 0.6.0 for this, so the build in the game has to be installed
-again before the next stint. The pre-flight check says so, and the zip is in
-the project's own `dist` folder: `ac-telemetry-0.6.0.zip`.
+again before the next stint. The pre-flight check says so and names the way
+out: drag the zip in the project's own dist folder onto Content Manager. The
+zip is built: `dist/ac-telemetry-0.6.0.zip`.
+
+The name the game reports is compared against every name the car answers to,
+because the game may call a car by the name it shows -- "BMW Z4 GT3" -- or by
+the folder it lives in -- "bmw_z4_gt3". Both are this car. The names are
+compared whole, so the road car and the racing car, whose names begin the same
+way, are not confused: the install has both.
 
 ### Blocked
 

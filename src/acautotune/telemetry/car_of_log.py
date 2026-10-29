@@ -28,6 +28,21 @@ def _same_name(one: str, other: str) -> bool:
     return plain(one) == plain(other)
 
 
+def the_names_the_car_answers_to(spec: CarSpec | None) -> tuple[str, ...]:
+    """Every name this car is called by.
+
+    The game may report a car by the name it shows -- "BMW Z4 GT3" -- or by the
+    folder it lives in -- "bmw_z4_gt3". Both are this car, so both are accepted,
+    and a name that is neither is another car.
+    """
+    if spec is None:
+        return ()
+    names = [spec.car_id]
+    if spec.screen_name:
+        names.append(spec.screen_name)
+    return tuple(names)
+
+
 def whose_car(log, spec: CarSpec | None) -> str | None:
     """The name of the car a log was written in, when the log says."""
     name = log.meta.get("car_name")
@@ -57,9 +72,7 @@ def the_car_is_wrong(log, spec: CarSpec | None) -> str | None:
     recorded = whose_car(log, spec)
     if recorded is None:
         return None
-    if not spec.screen_name:
-        return None
-    if _same_name(recorded, spec.screen_name):
+    if any(_same_name(recorded, name) for name in the_names_the_car_answers_to(spec)):
         return None
     return (
         f"the log was written in a {recorded}, and it is being read against "
