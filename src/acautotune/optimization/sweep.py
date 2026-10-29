@@ -212,6 +212,7 @@ class Sweep:
                 "them is inside what the driving alone is worth."
             )
         )
+        verb = "was" if not others else "were"
         beyond = self.beyond_the_tie()
         if not self.is_a_result():
             # A driver's next question is how close it was, so both numbers are
@@ -231,14 +232,14 @@ class Sweep:
                     "too few laps at one of them to say whether that is real"
                 )
             return (
-                f"{group} was the fastest at {float(best.best_lap_s or 0.0):.3f} s, but "
-                "nothing in this sweep is clear of the driving alone, so it is not a "
+                f"{group} {verb} the fastest at {float(best.best_lap_s or 0.0):.3f} s, "
+                "but nothing in this sweep is clear of the driving alone, so it is not a "
                 f"result{detail}.{together}"
             )
         limit = _limit_between(best, beyond) if beyond is not None else None
         clear = float(beyond.best_lap_s or 0.0) - float(best.best_lap_s or 0.0)
         return (
-            f"{group} was the fastest at {float(best.best_lap_s or 0.0):.3f} s, "
+            f"{group} {verb} the fastest at {float(best.best_lap_s or 0.0):.3f} s, "
             f"{clear:.3f} s clear of {beyond.value:g}, which is more than the driving "
             "alone is worth"
             + (f" ({limit:.3f} s)" if limit is not None else "")
