@@ -2305,6 +2305,15 @@ def cmd_sweep(args: argparse.Namespace) -> int:
         )
     console.print(table)
     console.print(f"[bold]{sweep.describe()}[/]")
+    if sweep.is_at_the_edge() and sweep.best is not None:
+        # The best value is the first or the last one tried, so the sweep has
+        # found the best of the values it drove and not the best the car will
+        # take. Saying so is the difference between an answer and a boundary.
+        console.print(
+            f"[yellow]{sweep.parameter} = {sweep.best.value:g} was also the "
+            f"{'highest' if sweep.best.value == max(p.value for p in sweep.points) else 'lowest'} "
+            f"value tried, so the best may lie past the end of this sweep[/]"
+        )
     for note in sweep.notes:
         console.print(f"  [yellow]{note}[/]")
     if not sweep.is_a_result() and sweep.best is not None:

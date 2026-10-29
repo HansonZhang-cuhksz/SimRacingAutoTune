@@ -82,6 +82,22 @@ class Sweep:
         """Whether the best value is faster by more than the sweep scatters."""
         return a_result([point.best_lap_s for point in self.timed])
 
+    def is_at_the_edge(self) -> bool:
+        """Whether the fastest value is the first or the last one tested.
+
+        A sweep that stops at the edge of its own range has found the best of
+        the values it drove, not the best the car will take. Measured on this
+        machine: eighteen pounds was the fastest of sixteen, seventeen and
+        eighteen, and it was also the highest value tried -- so the answer may
+        lie past the end of the sweep, and the sweep does not say so on its
+        own.
+        """
+        best = self.best
+        if best is None or len(self.points) < 2:
+            return False
+        values = [point.value for point in self.points]
+        return best.value in (min(values), max(values))
+
     def describe(self) -> str:
         """What the sweep found, in one sentence, without overclaiming."""
         best = self.best

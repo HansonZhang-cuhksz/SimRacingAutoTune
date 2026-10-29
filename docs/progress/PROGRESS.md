@@ -3838,6 +3838,24 @@ That sentence was missing and it matters: the sweep changes the setting in the
 Measured after the eight-lap sweep: the file held 18 psi and `last.ini` still
 held 16.
 
+### The best value was the edge of the range
+
+Eighteen pounds was the fastest of sixteen, seventeen and eighteen -- and it
+was also the highest value tried. A sweep that stops at the end of its own
+range has found the best of the values it drove, not the best the car will
+take, and nothing in the output said so. A driver reads "fastest" and takes
+the boundary for the answer.
+
+The sweep now says it:
+
+    PRESSURE_LF = 18 was also the highest value tried, so the best may lie
+    past the end of this sweep
+
+Sixteen and seventeen were the same to four thousandths of a second, so the car
+was still getting faster at the top of the range. The sweep upward from
+eighteen was started on the strength of that sentence.
+
+
 
 
 
