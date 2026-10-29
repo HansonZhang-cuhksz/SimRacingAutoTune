@@ -89,7 +89,7 @@ def test_a_game_that_never_answers_the_key_is_reported(monkeypatch) -> None:
     with pytest.raises(DriveError) as error:
         cli._wait_for_the_session(never, None, 120.0)
 
-    assert "did not start after 3 presses" in str(error.value)
+    assert "did not start after 3 runs of the menu sequence" in str(error.value)
     assert len(waits) == 1 + cli.PRESS_DRIVE_ATTEMPTS, (
         "the six second wait and one wait per press, and then it stops"
     )

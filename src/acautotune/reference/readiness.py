@@ -139,8 +139,9 @@ class Readiness:
                 "by the program by hand; the game's autopilot drives any car"
             )
         lines.append(
-            "the program starts a session by itself, by handing the game's menu an "
-            "Enter, so a stint needs nobody at the keyboard"
+            "the program starts a session by itself, by driving the game's menu to "
+            "its first button with the pointer and two keys, so a stint needs nobody "
+            "at the keyboard"
         )
         return tuple(lines)
 

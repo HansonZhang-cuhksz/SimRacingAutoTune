@@ -41,12 +41,12 @@ console = Console()
 #: How long the car is given to settle after the session is restarted.
 RESTART_SETTLE_S = 3.0
 
-#: How long the program waits for a session before it looks at the screen for
-#: the Drive button. A session that is already running appears at once, and
-#: the game takes a few seconds to show its menu.
+#: How long the program waits for a session before it drives the game's menu to
+#: Drive. A session that is already running appears at once, and the game takes
+#: a few seconds to show its menu.
 PRESS_DRIVE_AFTER_S = 6.0
 
-#: How many times the game's menu is handed an Enter before the run says the
+#: How many times the game's menu is driven to Drive before the run says the
 #: session would not start.
 #:
 #: More than once because the game takes tens of seconds to open its menu
@@ -3402,11 +3402,12 @@ def _wait_for_the_session(wait, paths: AcPaths, timeout_s: float):
     """Wait for the session, and start it if the game is waiting at its menu.
 
     The game waits at its menu for somebody to press Drive, and the program
-    starts it itself: it finds the game's own window -- by the program behind
-    it, not by a word in a title -- brings it forward, and hands it an Enter,
-    which is the key the game's own menu starts the session with.
+    does it itself: it finds the game's own window -- by the program behind it,
+    not by a word in a title -- brings it forward, and drives the menu to the
+    Drive button with the pointer and two keys, which is the sequence the owner
+    measured.
 
-    The key is only sent when there is no session and the game is up. When
+    The menu is only driven when there is no session and the game is up. When
     neither is true nothing can be started from here, so the reason is given
     and the command stops: a run that waits five minutes for a session nobody
     asked the game for is a run that looks stuck, and that is exactly how it
@@ -3451,7 +3452,8 @@ def _wait_for_the_session(wait, paths: AcPaths, timeout_s: float):
                 f"the session could not be started, so this run is stopped: {error}"
             ) from None
         console.print(
-            "  pressed Enter at the game's menu, which starts the session"
+            "  put the pointer in the corner, pressed the down arrow once to select "
+            "the first button, and pressed Enter to click it"
             + ("" if attempt == 1 else f" (press {attempt} of {PRESS_DRIVE_ATTEMPTS})")
         )
         try:
@@ -3459,13 +3461,13 @@ def _wait_for_the_session(wait, paths: AcPaths, timeout_s: float):
         except DriveError:
             if attempt == PRESS_DRIVE_ATTEMPTS:
                 raise DriveError(
-                    f"the session did not start after {attempt} presses of Enter at the "
-                    f"game's menu, so this run is stopped. The game is up, and it is not "
-                    f"showing the menu that key starts a session from"
+                    f"the session did not start after {attempt} runs of the menu "
+                    f"sequence, so this run is stopped. The game is up, and it is not "
+                    f"showing the menu whose first button is Drive"
                 ) from None
             console.print(
-                "[dim]  no session yet; the game may still be loading, so the key is "
-                "sent again[/]"
+                "[dim]  no session yet; the game may still be loading, so the menu is "
+                "driven again[/]"
             )
             if published():
                 return wait(timeout_s, _session_hint(paths))
@@ -3494,11 +3496,13 @@ def _session_hint(paths: AcPaths) -> str:
 
 
 def cmd_drive_button(args: argparse.Namespace) -> int:
-    """Start the session the game is waiting for.
+    """Start the session the game is waiting for, from its menu.
 
-    The game's menu starts a session when it is handed an Enter, which is what
-    the owner found by pressing it. That is the whole of it: no picture of the
-    button is taken, and there is nothing to set up first.
+    Enter clicks whichever button the menu has selected, and the selection
+    depends on where the pointer is, so the menu is driven the way the owner
+    drives it: the pointer to the corner where no button is, the down arrow
+    once for the first button, and Enter to click it. That is the whole of it:
+    no picture of the button is taken, and there is nothing to set up first.
     """
     from .reference.screen import ScreenError, press_drive, the_game_window
 
@@ -3518,7 +3522,8 @@ def cmd_drive_button(args: argparse.Namespace) -> int:
         console.print(f"[red]{error}[/]")
         return 1
     console.print(
-        "[green]pressed[/] Enter at the game's menu, which starts the session"
+        "[green]pressed[/] the first button of the game's menu: the pointer to the "
+        "corner, the down arrow once, then Enter"
     )
     return 0
 

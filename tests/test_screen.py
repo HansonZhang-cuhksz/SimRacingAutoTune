@@ -124,8 +124,14 @@ def test_the_program_behind_a_window_is_the_name_of_its_exe(monkeypatch) -> None
 
 
 def test_the_key_the_game_answers_is_enter() -> None:
-    """The key is Enter, which is what the owner measured the menu answering."""
+    """Enter clicks the selected button, and the down arrow selects the next.
+
+    The owner measured both: pressing Enter at the menu does not start a drive,
+    it clicks whichever button is highlighted, and the down arrow moves the
+    highlight.
+    """
     assert screen.VK_RETURN == 0x0D
+    assert screen.VK_DOWN == 0x28
 
 
 def test_the_input_block_is_the_size_the_operating_system_reads() -> None:
@@ -138,11 +144,22 @@ def test_the_input_block_is_the_size_the_operating_system_reads() -> None:
     assert ctypes.sizeof(screen._INPUT) == 40
 
 
-def test_pressing_drive_sends_one_enter_to_the_game(monkeypatch) -> None:
-    """One press: the key down and the key up, in one block, after the window
-    has been given the foreground."""
+def test_drive_is_reached_by_the_corner_the_arrow_and_enter(monkeypatch) -> None:
+    """The whole sequence, in the order the menu needs it.
+
+    Enter clicks whatever is highlighted, and what is highlighted depends on
+    where the pointer is. So the pointer is put where there is no button, the
+    down arrow selects the first button, and Enter clicks it.
+    """
     _one_window(monkeypatch)
     _shown, forwarded = _a_window_that_takes_the_key(monkeypatch)
+    monkeypatch.setattr(screen, "BETWEEN_KEYS_S", 0.0)
+    order: list[object] = []
+
+    def move(x, y):
+        order.append(("pointer", x, y))
+        return 1
+
     sent: list[tuple[int, list[tuple[int, int]]]] = []
 
     def fake_send_input(count, events, size):
@@ -155,20 +172,25 @@ def test_pressing_drive_sends_one_enter_to_the_game(monkeypatch) -> None:
                 ],
             )
         )
+        order.append(("key", sent[-1][1][0][0]))
         return count
 
+    monkeypatch.setattr(screen._user32, "SetCursorPos", move)
     monkeypatch.setattr(screen._user32, "SendInput", fake_send_input)
 
     screen.press_drive(looks=1)
 
     assert forwarded == [1234], "the game's window is given the foreground first"
-    assert len(sent) == 1, "one press, not two"
-    size, presses = sent[0]
-    assert size == ctypes.sizeof(screen._INPUT)
-    assert presses == [
-        (screen.VK_RETURN, 0),
-        (screen.VK_RETURN, screen._KEYEVENTF_KEYUP),
-    ]
+    assert order == [
+        ("pointer", 100 + screen.CORNER_INSET_PX, 50 + screen.CORNER_INSET_PX),
+        ("key", screen.VK_DOWN),
+        ("key", screen.VK_RETURN),
+    ], "the corner, then the arrow, then Enter -- and in that order"
+
+    for size, presses in sent:
+        assert size == ctypes.sizeof(screen._INPUT)
+        assert presses[0][1] == 0, "the key goes down"
+        assert presses[1] == (presses[0][0], screen._KEYEVENTF_KEYUP), "and comes up"
 
 
 def test_a_window_that_is_minimised_is_put_back_before_the_key(monkeypatch) -> None:
@@ -278,14 +300,15 @@ def test_a_window_that_does_not_come_to_the_front_is_not_sent_a_key(
 
 
 def test_a_game_that_is_not_up_is_never_sent_a_key(monkeypatch) -> None:
-    """No window, no key, and a plain reason."""
-    sent: list[int] = []
+    """No window, no key, no pointer, and a plain reason."""
+    sent: list[object] = []
 
     monkeypatch.setattr(screen, "window_handle", lambda _program: None)
-    monkeypatch.setattr(screen, "_press_enter", lambda: sent.append(1))
+    monkeypatch.setattr(screen, "_press_key", lambda key: sent.append(key))
+    monkeypatch.setattr(screen, "_put_the_mouse_in_the_corner", lambda hwnd: sent.append(hwnd))
 
     with pytest.raises(screen.ScreenError) as error:
         screen.press_drive(looks=2, look_interval_s=0.0)
 
-    assert not sent
+    assert not sent, "nothing is sent when there is no window to send it to"
     assert "did not come up" in str(error.value)

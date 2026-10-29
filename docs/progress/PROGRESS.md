@@ -3275,3 +3275,41 @@ menu that key starts a session from. `ADR-0035`.
   reasons. `tests/test_starting_the_game.py` gains the fault end to end -- the
   launcher open and the game started anyway.
 
+### Enter does not start a drive, it clicks the selected button
+
+The owner corrected the measurement that `ADR-0032` was built on. Pressing
+Enter at the menu did start a drive -- because the pointer was over the Drive
+button at the time. Enter clicks whichever button is selected, and the menu has
+several buttons down its left side with Drive at the top, each of them
+highlighting when the pointer is over it. So one Enter was one chance in six,
+with no way to know which one it had been.
+
+The sequence the owner uses instead, and which the program now uses, has a
+fixed starting state:
+
+1. the pointer goes to the window's top-left corner, where no button is, so the
+   selection starts from the same place every time;
+2. the down arrow is pressed once, which selects the first button, and the first
+   button is Drive;
+3. Enter is pressed once, which clicks it.
+
+A pause of a fifth of a second sits between the steps, because the game reads
+its input once a frame and two keys delivered in one instant can be read as one
+press. The pointer is left in the corner rather than put back: that is the state
+the sequence starts from, and putting it somewhere else would re-introduce the
+thing that was wrong. `ADR-0036`.
+
+### Changed by this work
+
+- `src/acautotune/reference/screen.py`: `_press_enter` becomes `_press_key`, and
+  `_put_the_mouse_in_the_corner` puts the pointer where no button is. The order
+  is corner, down arrow, Enter, with `VK_DOWN` and `BETWEEN_KEYS_S` beside
+  them. The module's own description says why a single Enter was wrong.
+- `src/acautotune/cli.py` and `src/acautotune/reference/readiness.py`: every
+  sentence about starting a session says what actually happens -- the pointer,
+  the arrow and Enter -- instead of "handing the menu an Enter".
+- `tests/test_screen.py` asserts the order of the three steps and that the
+  pointer lands in the window's corner; `tests/test_starting_a_session.py` and
+  `tests/test_readiness.py` follow the wording.
+
+

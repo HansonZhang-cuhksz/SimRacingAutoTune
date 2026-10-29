@@ -1,20 +1,24 @@
-"""The screen: finding the game's window and handing its menu an Enter.
+"""The screen: finding the game's window and driving its menu to Drive.
 
 The one thing Assetto Corsa does not offer a way to ask for is starting a
 session. The game waits at its menu for somebody to press Drive, and the
 patch, the shared memory and Content Manager all stop short of that button.
 
-How the session is started was measured, not assumed: the owner pressed
-Enter with the game's menu up, and the session started. So the program does
-not look for the button on the screen at all. It finds the game's window by
-the name the game gives itself -- so the key never goes to another program
--- brings that window forward, and hands it an Enter, which is the key the
-game's own menu answers.
+How the menu is driven was measured, not assumed, and it took two attempts.
+Enter does not start a session on its own: it clicks whichever button the menu
+has selected. The buttons sit down the left side, and the one the pointer is
+over is the one that is highlighted, so which button Enter would click depends
+on where the pointer happens to be.
 
-What this module deliberately does not do. It does not move the mouse, and
-it does not read a picture of the screen. A click aimed at a place that was
-guessed is worse than no click, and a key press aimed at the game's own
-window is the one thing the menu is certain to answer.
+The sequence that does not depend on that is three steps: put the pointer in
+the window's top-left corner, where no button is, so the selection starts the
+same every time; press the down arrow once, which selects the first button, and
+the first button is Drive; press Enter, which clicks it.
+
+What this module does not do. It does not look at the screen, and it does not
+click a place that was worked out from a picture. The menu is driven the way a
+person drives it with a keyboard, and the window it is driven in is the one
+owned by the game's own program.
 """
 
 from __future__ import annotations
@@ -45,6 +49,8 @@ _user32.BringWindowToTop.restype = wintypes.BOOL
 _user32.IsIconic.argtypes = (wintypes.HWND,)
 _user32.ShowWindow.argtypes = (wintypes.HWND, ctypes.c_int)
 _user32.GetWindowRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
+_user32.SetCursorPos.argtypes = (ctypes.c_int, ctypes.c_int)
+_user32.SetCursorPos.restype = wintypes.BOOL
 _kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
 _kernel32.OpenProcess.restype = wintypes.HANDLE
 _kernel32.QueryFullProcessImageNameW.argtypes = (
@@ -70,11 +76,23 @@ GAME_EXECUTABLE = "acs.exe"
 #: done with it.
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 
-#: The key the game's menu answers with: Enter, which its Drive button is
-#: the default of.
+#: The keys the menu is driven with. Enter clicks the selected button, and the
+#: down arrow selects the next one, so the two together reach the first
+#: button from a known starting place.
 VK_RETURN = 0x0D
+VK_DOWN = 0x28
 _KEYEVENTF_KEYUP = 0x0002
 _INPUT_KEYBOARD = 1
+
+#: How far into the window's top-left corner the pointer is put, in pixels.
+#: Far enough in to be inside the window, near enough the corner to be over no
+#: button at all.
+CORNER_INSET_PX = 2
+
+#: How long to leave between the steps of the sequence, in seconds. The game
+#: reads its input once a frame, so a key sent in the same instant as the one
+#: before it can arrive in the same frame as it and be read as one press.
+BETWEEN_KEYS_S = 0.2
 
 #: How many times the window is looked for before the program says the game
 #: is not up. The game can take a moment to open its window after it starts.
@@ -265,8 +283,8 @@ def _bring_forward(hwnd: int) -> None:
         )
 
 
-def _press_enter() -> None:
-    """One Enter key press, down and up, the way a person's press is made.
+def _press_key(key: int) -> None:
+    """One key press, down and up, the way a person's press is made.
 
     The two events go into one block, because that is what the operating
     system reads: it is handed a count and the address of the first of them,
@@ -275,11 +293,11 @@ def _press_enter() -> None:
     """
     events = (_INPUT * 2)()
     events[0].type = _INPUT_KEYBOARD
-    events[0].union.ki.wVk = VK_RETURN
+    events[0].union.ki.wVk = key
     events[0].union.ki.wScan = 0
     events[0].union.ki.dwFlags = 0
     events[1].type = _INPUT_KEYBOARD
-    events[1].union.ki.wVk = VK_RETURN
+    events[1].union.ki.wVk = key
     events[1].union.ki.wScan = 0
     events[1].union.ki.dwFlags = _KEYEVENTF_KEYUP
     sent = _user32.SendInput(
@@ -287,18 +305,42 @@ def _press_enter() -> None:
     )
     if sent != 2:
         raise ScreenError(
-            f"the Enter key was not delivered: the operating system took {sent} of "
+            f"the key {key:#04x} was not delivered: the operating system took {sent} of "
             "the 2 key events, so the game did not see a press"
         )
+    time.sleep(BETWEEN_KEYS_S)
+
+
+def _put_the_mouse_in_the_corner(hwnd: int) -> None:
+    """Put the pointer in the window's top-left corner.
+
+    The menu's buttons highlight the one the pointer is over, so which button
+    is selected depends on where the pointer happens to be. A place with no
+    button on it is what makes the selection the same on every run, and the
+    top-left corner of the window is that place: the buttons are down the left
+    side and none of them reaches the corner.
+    """
+    rect = wintypes.RECT()
+    _user32.GetWindowRect(hwnd, ctypes.byref(rect))
+    _user32.SetCursorPos(rect.left + CORNER_INSET_PX, rect.top + CORNER_INSET_PX)
+    time.sleep(BETWEEN_KEYS_S)
 
 
 def press_drive(looks: int = LOOKS, look_interval_s: float = LOOK_INTERVAL_S) -> None:
-    """Start the session the game is waiting for: hand its menu an Enter.
+    """Start the session the game is waiting for, from its menu.
 
-    The game's window is looked for a number of times, because the game can
-    take a moment to open its window after it starts. When the window is
-    there it is brought forward and given one Enter, which is the key the
-    game's own menu starts the session with.
+    Enter does not start a session on its own: it clicks whichever button the
+    menu has selected, and which one that is depends on where the pointer is,
+    because the buttons highlight the one the pointer is over. The owner found
+    the sequence that does not depend on that at all:
+
+    1. the pointer goes to the window's top-left corner, where there is no
+       button, so the selection is the same on every run;
+    2. one press of the down arrow selects the first button, which is Drive;
+    3. one press of Enter clicks it.
+
+    The game's window is looked for a number of times first, because the game
+    can take a moment to open its window after it starts.
     """
     hwnd = None
     for _look in range(looks):
@@ -309,7 +351,9 @@ def press_drive(looks: int = LOOKS, look_interval_s: float = LOOK_INTERVAL_S) ->
     if hwnd is None:
         raise ScreenError(
             f"the game's window did not come up in {looks} looks, so there is "
-            "no menu to hand an Enter to"
+            "no menu to start a session from"
         )
     _bring_forward(hwnd)
-    _press_enter()
+    _put_the_mouse_in_the_corner(hwnd)
+    _press_key(VK_DOWN)
+    _press_key(VK_RETURN)

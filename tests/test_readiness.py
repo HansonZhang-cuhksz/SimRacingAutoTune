@@ -153,7 +153,7 @@ def test_the_notes_say_what_is_in_force() -> None:
 
     assert len(notes) == 3
     assert any("on" in note for note in notes)
-    assert any("Enter" in note for note in notes)
+    assert any("first button" in note for note in notes)
 
 
 def test_the_folder_the_patch_moves_the_app_to_is_named() -> None:
@@ -234,7 +234,8 @@ def test_a_writable_telemetry_folder_stands_in_the_way_of_nothing(tmp_path: Path
 
 
 def test_starting_a_session_itself_is_what_is_in_force() -> None:
-    """The program starts a session by handing the game's menu an Enter.
+    """The program starts a session by driving the game's menu to its first
+    button.
 
     Nothing has to be captured first, so the note is there whether or not the
     owner has done anything, and it is a note rather than a reason: a missing
@@ -253,7 +254,7 @@ def test_starting_a_session_itself_is_what_is_in_force() -> None:
     )
 
     assert state.ready is True
-    assert any("Enter" in note for note in state.notes())
+    assert any("first button" in note for note in state.notes())
 
 
 def test_the_write_probe_writes_and_cleans_up(tmp_path: Path) -> None:
