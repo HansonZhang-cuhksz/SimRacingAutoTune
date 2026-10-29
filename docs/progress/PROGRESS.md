@@ -3564,6 +3564,59 @@ are answered by the same numbers. `ADR-0040`.
 - `tests/test_the_pace_of_two_rounds.py` is new, and it is written on the lap
   times this machine actually measured.
 
+### The car was never handed back
+
+The owner asked, at 18:14, whether a test drive on its 96th lap was normal. It
+was not. The program had finished at 16:15 and the car was still lapping,
+past a hundred and six laps.
+
+The app hands the car to the game's own autopilot at the start of a session.
+Only the game can take it back, and nothing in the program ever asked. A
+practice session runs until the game is closed, so the car kept going.
+
+The program now says whether it is driving: `var/telemetry/drive.txt` holds
+`active=1` before a stint asks the game for anything and `active=0` in the
+loop's `finally`, so a run that fails or is interrupted hands the car back
+too. The bridge passes the value through the patch's storage on the channel
+the setup changes already use, and the app calls
+`physics.setCarAutopilot(false)` once when it is told the program has stopped.
+The app is 2.5 and the bridge is 0.10.0, and both are installed in the game.
+
+Measuring the 106-lap session found a second fault of the same shape: the pace
+comparison counted every lap the game counted, and the autopilot took the car
+into the pits every seventh lap, where it stood still for seven and a half
+seconds. That is where a reported 1.34 s "loss" came from -- the car standing
+in its pit box. Two kinds of lap are now left out, and they are not the same
+kind:
+
+    the lap out of the pits   81.414 s, 0.88 s below racing speed
+                              -- the pit lane here is fast, so the lap number
+                                 is the only thing that says what it is
+    a lap the car stopped on  82.147 s, 7.5 s below racing speed, minimum 0.5
+    the lap after that        73.950 s, no stop in it at all, but it starts
+                              from a standstill
+
+Read honestly, the same 106 laps say: 7 laps of the first round at 71.729 s
+against 82 laps of the second at 71.702 s, a gain of 0.027 s against a
+yardstick of 0.021 s. `ADR-0041`.
+
+### Changed by this work
+
+- `lua/ACAutoTune/ACAutoTune.lua`: the app parks the car when the program says
+  it has stopped, and hands it over again when the program drives again;
+  version 2.5.
+- `bridge/actelemetry/actelemetry.py`: the value is passed to the app through
+  the patch's storage; version 0.10.0.
+- `src/acautotune/reference/channel.py`: `write_drive` and `read_drive`.
+- `src/acautotune/cli.py`: the loop says it is driving before it asks for
+  anything, and hands the car back in its `finally`.
+- `src/acautotune/telemetry/features.py`: each lap records the seconds it
+  spent below racing speed, which is what tells a pit lap from a slow one.
+- `src/acautotune/diagnosis/pace.py`: a lap is compared only when the car was
+  lapping -- not the lap numbered one, not a lap the car stopped on, and not
+  the lap after one.
+
+
 
 
 

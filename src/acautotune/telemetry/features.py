@@ -75,6 +75,16 @@ class Lap:
     slip_p90_raw: float | None
     ride_height_front_m: tuple[float | None, ...] = ()
     ride_height_rear_m: tuple[float | None, ...] = ()
+    #: How long this lap spent below racing speed, in seconds.
+    #:
+    #: A lap that comes down the pit lane or that stopped spends seconds
+    #: there; a lap of the car on the track drops below it only into the
+    #: slowest corner, for a fraction of a second. Measured on this machine:
+    #: the racing laps spend 0.64 to 0.92 s below sixty kilometres an hour,
+    #: and the laps down the pit lane spend 7.5 to 7.6 s. The two do not
+    #: overlap, and the difference is what lets a comparison leave the pit
+    #: laps out without guessing from the lap time.
+    seconds_below_racing_speed: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -455,9 +465,16 @@ def _commit_row(lap_counts: list[float | None], boundary: int, limit: int) -> in
     return None
 
 
+#: Below this the car is not lapping, in kilometres an hour.
+#:
+#: A lap of the car on the track drops below it only into the slowest corner,
+#: for a fraction of a second. A lap that came down the pit lane or that
+#: stopped sits below it for seconds. Measured on this machine the two do not
+#: come near each other, so the time spent below it tells them apart.
+RACING_SPEED_KMH = 60.0
+
 IMPACT_G = 4.0
 """Acceleration beyond this is a contact, not driving.
-
 The tyres of a GT3 car on slicks deliver something like two grams, and a
 kerb or a racing transition adds briefly to that. Four grams is well past
 anything the tyres can produce, so a reading that far out is the car
@@ -759,6 +776,12 @@ def analyse(log: TelemetryLog) -> SessionAnalysis:
                 dive_under_braking_m=dive,
                 squat_under_braking_m=squat,
                 slip_p90_raw=_percentile(cornering, 0.9),
+                seconds_below_racing_speed=sum(
+                    1
+                    for value in speed
+                    if value is not None and value < RACING_SPEED_KMH
+                )
+                / max(log.sample_hz, 1.0),
             )
         )
 

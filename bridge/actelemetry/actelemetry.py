@@ -72,7 +72,12 @@ import acsys
 #: zero when the session was restarted, and the laps that followed went into
 #: the file of the session before, so the tool could not tell the two rounds
 #: apart and said the session had not started again.
-VERSION = "0.9.0"
+#:
+#: 0.10.0 passes on whether the program is still driving the car. The Lua app
+#: hands the car to the game's autopilot and only the game can take it back,
+#: so a stint that ended left the car lapping: measured on this machine, past
+#: a hundred and six laps after the program had finished with it.
+VERSION = "0.10.0"
 
 CONFIG_FILE = "config.ini"
 DEFAULT_OUTPUT_DIR = os.path.join(
@@ -190,6 +195,18 @@ SETUP_RESULT_KEYS = (
     ("result", "acautotune.setup.result"),
     ("value", "acautotune.setup.applied"),
 )
+
+#: The file that says whether the program is driving the car at all.
+#:
+#: The Lua app hands the car to the game's autopilot and nothing hands it
+#: back, so a stint that ends leaves the car lapping for as long as the game
+#: is open. Measured on this machine: a stint the program had finished went
+#: on to a hundred and six laps. The program says here whether it is still
+#: driving, and the app parks the car when it is not.
+DRIVE_FILE = "drive.txt"
+
+#: The key the answer to that question is passed on under.
+DRIVE_KEY = "acautotune.drive.active"
 
 #: The patch's own functions, which the game does not publish.
 #:
@@ -409,6 +426,27 @@ def _read_pairs(path):
         name, _, value = line.partition("=")
         values[name.strip()] = value.strip()
     return values
+
+
+def _relay_drive():
+    """Pass on whether the program is driving the car.
+
+    The Lua app hands the car to the game's autopilot at the start of a
+    session and has no way of its own to know that the program has finished
+    with it. This is how it finds out, and a car handed back is a car that
+    stops lapping.
+    """
+    store = getattr(ac, "ext_storeLua", None)
+    if store is None:
+        return
+    path = os.path.join(_state["config"]["output_dir"], DRIVE_FILE)
+    values = _read_pairs(path)
+    if "active" not in values:
+        return
+    try:
+        store(DRIVE_KEY, values["active"])
+    except Exception:
+        return
 
 
 def _relay_setup():
@@ -832,6 +870,7 @@ def acUpdate(deltaT):
     """Called by the game every frame."""
     _relay_controls()
     _relay_setup()
+    _relay_drive()
 
     if _state["handle"] is None:
         # Wait until a car is actually there, so the channel shapes are

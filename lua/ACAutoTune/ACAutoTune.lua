@@ -52,6 +52,26 @@ local stillSince = 0.0
 --: Whether the Start button has been pressed for this session.
 local startPressed = false
 
+--: Whether the car has been handed back because the program is not driving.
+local parked = false
+
+local function toldToStop()
+  -- The program says whether it is still driving. It hands the car to the
+  -- game's autopilot and only the game can take the car back, so a stint
+  -- that ends without saying so leaves the car lapping for as long as the
+  -- game is open. Measured on this machine: a stint the program had
+  -- finished went on past a hundred laps.
+  local value = ac.load(PREFIX .. ".drive.active")
+  if value == nil then
+    return false
+  end
+  local number = tonumber(value)
+  if number == nil then
+    return false
+  end
+  return number < 0.5
+end
+
 local function releaseTheCar(index, car, now)
   -- Press the Start button of the pits menu, once, for a session that has
   -- loaded and left the car standing in the pits.
@@ -126,6 +146,32 @@ local function apply()
     return
   end
   lastTick = now
+
+  -- The program has finished with the car, so the car is handed back. The
+  -- car stops lapping instead of going on until the session ends, which on
+  -- a practice session is when the game is closed.
+  if toldToStop() then
+    if parked ~= true then
+      parked = true
+      if car.isAIControlled == true then
+        physics.setCarAutopilot(false)
+      end
+      switched = false
+      startPressed = false
+      stillSince = 0.0
+      ac.log("ACAutoTune: the program is not driving, so the car is handed back")
+    end
+    return
+  end
+
+  if parked then
+    -- The program is driving again, so this is a session to be driven from
+    -- the start: the Start button is looked for and pressed again.
+    parked = false
+    startPressed = false
+    stillSince = 0.0
+    ac.log("ACAutoTune: the program is driving again")
+  end
 
   -- The autopilot is the game's own driver and it drives the player's car.
   -- A car the game already drives by itself is left alone, and the switch

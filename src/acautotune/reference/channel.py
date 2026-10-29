@@ -29,6 +29,17 @@ SETUP_RESULT_FILE = (
     Path(__file__).resolve().parents[3] / "var" / "telemetry" / "setup-result.txt"
 )
 
+#: The file that says whether the program is driving the car at all.
+#:
+#: The app hands the car to the game's autopilot, and nothing else hands it
+#: back: a session that is left running keeps the car lapping for as long as
+#: the game is open. Measured on this machine, a stint the program had
+#: finished went on to a hundred laps because the autopilot was still on.
+#:
+#: So the program says whether it is driving, and the app parks the car when
+#: it is not.
+DRIVE_FILE = Path(__file__).resolve().parents[3] / "var" / "telemetry" / "drive.txt"
+
 #: The order the controls are written in.
 #:
 #: The in-game app reads them in the same order, so the two sides cannot
@@ -91,6 +102,37 @@ def read_setup_request() -> dict[str, str] | None:
         name, _, value = line.partition("=")
         values[name.strip()] = value.strip()
     return values or None
+
+
+def write_drive(active: bool) -> None:
+    """Say whether the program is driving the car.
+
+    The app hands the car to the game's autopilot and keeps it there until it
+    is told otherwise, because only the game can take the car back. A stint
+    that ends without this leaves the car lapping for as long as the game is
+    open, which is what happened on this machine.
+    """
+    DRIVE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    DRIVE_FILE.write_text(
+        "active=1\n" if active else "active=0\n", encoding="utf-8"
+    )
+
+
+def read_drive() -> bool | None:
+    """Whether the program is driving, or None when it has not said."""
+    try:
+        text = DRIVE_FILE.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        name, _, value = line.partition("=")
+        if name.strip() != "active":
+            continue
+        try:
+            return float(value.strip()) >= 0.5
+        except ValueError:
+            return None
+    return None
 
 
 def read_setup_result() -> dict[str, str] | None:

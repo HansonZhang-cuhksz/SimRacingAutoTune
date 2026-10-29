@@ -40,18 +40,44 @@ from ..telemetry.features import SessionAnalysis
 SIGNIFICANCE = 2.0
 
 
-def _steady_laps(session: SessionAnalysis) -> tuple[float, ...]:
-    """The lap times of the laps that are the car on the track.
+#: How long a lap may spend below racing speed and still be the car on the
+#: track, in seconds.
+#:
+#: Measured on this machine: the racing laps of this car spent 0.64 to 0.92
+#: seconds below sixty kilometres an hour -- the slowest corner -- and the
+#: laps down the pit lane spent 7.5 to 7.6. Two seconds sits between the two
+#: with room on both sides.
+PIT_LAP_SLOW_S = 2.0
 
-    The lap the game numbered one is the lap out of the pits, and it is left
-    out: it is a run down the lane and a lap, and the two together are not a
-    lap of the car on the track.
+
+def _steady_laps(session: SessionAnalysis) -> tuple[float, ...]:
+    """The lap times of the laps that are the car lapping.
+
+    Three kinds of lap are left out, and they are not the same kind.
+
+    **The lap the game numbered one** is the lap out of the pits: the game
+    counts it from the moment the car leaves the pits, so it is a run down
+    the lane and a lap. Measured on this car: 81.414 s against 71.7 s. The
+    pit lane here is fast enough that the car does not fall below racing
+    speed in it, so the number is the only thing that says what it is.
+
+    **A lap that spent seconds below racing speed** is a lap the car stopped
+    on. Measured on this car: 82.1 s with 7.5 s below sixty kilometres an
+    hour and a minimum speed of 0.5, which is a car standing still.
+
+    **The lap after one of those** is the car pulling away from a standstill.
+    Measured on this car: 73.950 s, which is two seconds off a racing lap and
+    has no stop in it at all. It is not the car lapping either.
     """
-    return tuple(
-        float(lap.official_lap_time_s or lap.lap_time_s)
-        for lap in session.valid_laps
-        if lap.game_lap_number != 1
-    )
+    steady = []
+    stopped_before = False
+    for lap in session.valid_laps:
+        time = float(lap.official_lap_time_s or lap.lap_time_s)
+        stopped = lap.seconds_below_racing_speed > PIT_LAP_SLOW_S
+        if not stopped and not stopped_before and lap.game_lap_number != 1:
+            steady.append(time)
+        stopped_before = stopped
+    return tuple(steady)
 
 
 def _mean(values: tuple[float, ...]) -> float:

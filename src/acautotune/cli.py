@@ -1684,6 +1684,14 @@ def cmd_tune(args: argparse.Namespace) -> int:
     if not _start_the_game_if_asked(paths, args):
         return 1
 
+    # The app in the game hands the car to the autopilot and only the game can
+    # take it back, so the program says that it is driving before it asks for
+    # anything. Measured on this machine: a stint that ended without saying so
+    # went on past a hundred laps, because the autopilot was still on.
+    from .reference import channel
+
+    channel.write_drive(True)
+
     try:
         for round_number in range(1, args.rounds + 1):
             console.print(f"[bold]round {round_number} of {args.rounds}[/]")
@@ -1930,6 +1938,16 @@ def cmd_tune(args: argparse.Namespace) -> int:
                 sibling=change.sibling,
             )
     finally:
+        # The car is handed back before the program lets go of the game. The
+        # autopilot is the game's own, and leaving it on leaves the car
+        # lapping until somebody closes the game -- which is what happened on
+        # this machine, a stint that had finished going on past a hundred
+        # laps. This is in the `finally` so that a run that fails, or that is
+        # interrupted, hands the car back too.
+        channel.write_drive(False)
+        console.print(
+            "[dim]the car is handed back to the game, so it stops lapping[/]"
+        )
         rig.close()
 
     _report_the_best(paths, args, atlas)
