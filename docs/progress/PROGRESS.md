@@ -3789,6 +3789,18 @@ pit box:
 That is the same fault `ADR-0042` fixed in the loop, in the command next door.
 The sweep now restarts value one only when the session already has laps in it.
 
+**And the sweep says how close it was.** A verdict of "not a result" leaves the
+driver asking by how much, so the sentence now carries both numbers:
+
+    PRESSURE_LF = 17 was the fastest at 71.615 s, but the difference from the
+    next value is inside the scatter of this sweep, so it is not a result: the
+    two best values were 0.048 s apart, and this sweep can only call a
+    difference bigger than 0.056 s
+
+A miss of 0.008 s is a different thing from a miss of 0.5 s, and a reader can
+now tell which one it was.
+
+
 
 
 ### The first round measured somebody else's laps

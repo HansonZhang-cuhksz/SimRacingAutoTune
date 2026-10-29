@@ -67,6 +67,14 @@ def test_a_win_inside_the_scatter_is_not_a_result() -> None:
     assert sweep.scatter() == pytest.approx(0.089, abs=0.01)
     assert sweep.is_a_result() is False
     assert "not a result" in sweep.describe()
+    # A driver's next question is how close it was, so both numbers are given:
+    # the gap between the two best values, and the smallest gap this sweep
+    # could have called. Measured on this machine: the first live pressure
+    # sweep found the two best values 0.048 s apart against a yardstick of
+    # 0.056 s, which is a miss a reader can judge for themselves.
+    sentence = sweep.describe()
+    assert "0.020 s apart" in sentence
+    assert "bigger than" in sentence
 
 
 def test_below_three_points_there_is_no_yardstick() -> None:

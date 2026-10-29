@@ -88,10 +88,23 @@ class Sweep:
         if best is None:
             return "no value of this sweep produced a lap the game counted"
         if not self.is_a_result():
+            # A driver's next question is how close it was, so both numbers
+            # are given: the gap between the best two values, and the smallest
+            # gap this sweep could have called. The second is the sweep's own
+            # scatter, which is what a difference has to clear.
+            gap = self.difference()
+            scatter = self.scatter()
+            detail = ""
+            if gap is not None and scatter is not None:
+                detail = (
+                    f": the two best values were {gap:.3f} s apart, and this sweep can "
+                    f"only call a difference bigger than {scatter:.3f} s"
+                )
             return (
                 f"{self.parameter} = {best.value:g} was the fastest at "
                 f"{float(best.best_lap_s or 0.0):.3f} s, but the difference from the "
-                "next value is inside the scatter of this sweep, so it is not a result"
+                f"next value is inside the scatter of this sweep, so it is not a "
+                f"result{detail}"
             )
         difference = self.difference()
         return (
