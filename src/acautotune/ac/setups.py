@@ -251,6 +251,28 @@ def physical_value(spec: CarSpec, setup: SetupValues, key: str) -> float:
     return parameter.to_physical(stored)
 
 
+#: The adjustments a driver thinks about as soft and stiff.
+#:
+#: Only these are described that way. A toe change is not the car getting
+#: softer, and calling it that is a wrong statement in the tool's own output:
+#: the driver reading "TOE_OUT_LF: mark 5 -> 4 (-1 mark, softer)" is told about
+#: compliance when the change was to the angle the wheels point at.
+SOFTNESS_PREFIXES = ("SPRING_RATE", "ARB", "DAMP")
+
+
+def _the_way_it_moved(parameter: SetupParameter, moved: float) -> str:
+    """The word for a change of a stored value, in the words that fit it.
+
+    A spring, a bar and a damper go softer and stiffer. Everything else goes
+    down and up, which is true of every adjustment and cannot say something
+    about the car that is not so.
+    """
+    down = moved < 0
+    if parameter.key.startswith(SOFTNESS_PREFIXES):
+        return "softer" if down else "stiffer"
+    return "down" if down else "up"
+
+
 def describe_change(spec: CarSpec, parameter: SetupParameter, before: float, after: float) -> str:
     """How a change reads to a driver.
 
@@ -264,7 +286,7 @@ def describe_change(spec: CarSpec, parameter: SetupParameter, before: float, aft
     """
     if parameter.stores_click_index:
         moved = after - before
-        direction = "softer" if moved < 0 else "stiffer"
+        direction = _the_way_it_moved(parameter, moved)
         plural = "" if abs(moved) == 1 else "s"
         return (
             f"{parameter.key}: mark {before:g} -> {after:g} "
@@ -272,7 +294,7 @@ def describe_change(spec: CarSpec, parameter: SetupParameter, before: float, aft
             f"physical {parameter.to_physical(before):g} -> {parameter.to_physical(after):g})"
         )
     moved = after - before
-    direction = "lower" if moved < 0 else "higher"
+    direction = _the_way_it_moved(parameter, moved)
     return f"{parameter.key}: {before:g} -> {after:g} ({moved:+g}, {direction})"
 
 

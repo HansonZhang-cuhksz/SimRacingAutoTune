@@ -3010,6 +3010,24 @@ comparing what came out, which is what `scripts/check_complaints.py` does. The
 rule is now one line, and a test asks both cars for "less" and checks that the
 quantity in the car's own units went down.
 
+### And the words for a toe change were a spring's words
+
+The same reading of the range had a second consequence in the sentence the
+driver reads. Every change to a click-index adjustment was described as
+"softer" or "stiffer", which is a statement about compliance:
+
+    TOE_OUT_LF: mark 5 -> 4 (-1 mark, softer; physical 0 -> -10)
+
+A toe angle does not make a car softer. The tool was describing one adjustment
+in the vocabulary that belongs to another, and the driver reading it was told
+about the wrong property of the car.
+
+A spring, a bar and a damper go softer and stiffer. Everything else goes down
+and up, which is true of every adjustment and cannot say something about the
+car that is not so:
+
+    TOE_OUT_LF: mark 5 -> 4 (-1 mark, down; physical 0 -> -10)
+
 ### Blocked
 
 - The stint in the game still waits for the owner.
