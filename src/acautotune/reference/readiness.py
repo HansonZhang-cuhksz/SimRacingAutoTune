@@ -51,6 +51,9 @@ class Readiness:
     #: from outside, so the button is found on the screen and clicked, and the
     #: picture it is found by is taken once by a person.
     drive_button: Path | None = None
+    #: The name of the zip that carries the build the tool was written
+    #: against, so that the reason names the file and not the folder.
+    bridge_zip_name: str = ""
 
     @property
     def reasons(self) -> tuple[str, ...]:
@@ -86,9 +89,10 @@ class Readiness:
         elif self.bridge_version != self.bridge_expected:
             found.append(
                 f"the telemetry bridge in the game is {self.bridge_version or 'older than 0.2.0'} "
-                f"and the tool was written against {self.bridge_expected}; the build that "
-                f"goes with this tool is in the project's own dist folder, and the owner "
-                f"installs it by dragging it onto Content Manager"
+                f"and the tool was written against {self.bridge_expected}; a log from that "
+                f"build does not say whose car it was, so it cannot be checked against the "
+                f"car it is read against. Install {self.bridge_zip_name} from the "
+                f"project's own dist folder by dragging it onto Content Manager"
             )
 
         # The two things in the owner's own folders that the stint would be
@@ -190,6 +194,9 @@ def readiness(
             True if telemetry_folder is None else _can_write(telemetry_folder)
         ),
         drive_button=TEMPLATE_PATH if TEMPLATE_PATH.is_file() else None,
+        bridge_zip_name=(
+            f"ac-telemetry-{versions.expected}.zip" if versions.expected else ""
+        ),
     )
 
 
