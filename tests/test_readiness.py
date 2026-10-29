@@ -128,7 +128,7 @@ def test_a_bridge_that_is_not_the_one_the_tool_was_written_against_is_refused() 
 def test_the_reason_names_the_zip_to_install() -> None:
     """The reason names the file, so the owner does not have to look for it."""
     state = _readiness(
-        _app(installed="2.0", expected="2.0"), installed="0.5.0", expected="0.7.0"
+        _app(installed="2.0", expected="2.0"), installed="0.5.0", expected="0.8.0"
     )
     state = Readiness(
         app=state.app,
@@ -137,12 +137,12 @@ def test_the_reason_names_the_zip_to_install() -> None:
         custom_ai=state.custom_ai,
         bridge_version=state.bridge_version,
         bridge_expected=state.bridge_expected,
-        bridge_zip_name="ac-telemetry-0.7.0.zip",
+        bridge_zip_name="ac-telemetry-0.8.0.zip",
     )
 
     reason = state.reasons[0]
 
-    assert "ac-telemetry-0.7.0.zip" in reason
+    assert "ac-telemetry-0.8.0.zip" in reason
     assert "dist folder" in reason
 
 

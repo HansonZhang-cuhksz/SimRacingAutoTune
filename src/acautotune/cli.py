@@ -571,6 +571,28 @@ def cmd_laps(args: argparse.Namespace) -> int:
     return 0
 
 
+def _say_how_much_of_the_log_was_a_paused_frame(log) -> None:
+    """Say it when much of a log is the same frame handed over again.
+
+    The game goes on answering with the frame it last had while it is paused,
+    and a bridge older than 0.8.0 wrote that frame again every time. Those
+    rows carry no new state, and every share taken over the samples counts
+    them as though they were measurements -- so a session that is mostly
+    nothing reads as a session that was measured.
+
+    Measured on a real log: 16621 of 21425 rows, 77.6 per cent, in one run.
+    """
+    share = log.share_repeated
+    if share < 0.1:
+        return
+    console.print(
+        f"[yellow]{share * 100:.0f} per cent of this log is the same frame handed "
+        f"over again ({log.repeated_rows} of {len(log.rows)} rows): the game was "
+        f"paused, and the shares taken over the samples count that time as if it "
+        f"were measured. The lap times are the game's own and are not affected[/]"
+    )
+
+
 def cmd_analyse(args: argparse.Namespace) -> int:
     """Per-lap features of a telemetry log."""
     from .telemetry.features import analyse, lap_state, select_laps
@@ -597,6 +619,7 @@ def cmd_analyse(args: argparse.Namespace) -> int:
         f"[bold]{path.name}[/]  {len(log.rows)} samples, {log.duration_s:.0f} s, "
         f"{log.sample_hz:.0f} Hz, {len(session.laps)} laps found"
     )
+    _say_how_much_of_the_log_was_a_paused_frame(log)
 
     table = Table("lap", "game", "time", "state")
     for lap in session.laps:
@@ -1249,6 +1272,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
         f"[bold]{Path(args.file).name}[/]  {len(report.laps)} laps the game counted, "
         f"pace variation {report.pace_variation * 100:.2f} %"
     )
+    _say_how_much_of_the_log_was_a_paused_frame(log)
     for name, value in diagnosis.measurements:
         console.print(f"  {name} = {value:.4f}")
 

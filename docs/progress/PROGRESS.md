@@ -3158,3 +3158,65 @@ installed for a new log to say what track it was on.
   answer the question.
 - `tests/test_screen.py` is rewritten around the press; `tests/test_readiness.py`
   and `tests/test_the_car_a_log_was_written_in.py` follow the change.
+
+### Most of that session was one frame written over and over
+
+Asking what else the log could say turned up something larger than the name it
+got wrong. From 42 seconds to 355 seconds every channel is identical to the
+sample before it -- speed 106.6 km/h, spline position 0.023, gear 3, sixteen
+samples twenty seconds apart. The game was paused and went on answering with
+the frame it last had, and the bridge asked forty-eight times a second and
+wrote the answer every time.
+
+Counted over the file: **16621 of 21425 rows are the row before them, 77.6 per
+cent, in one run of 16551 rows** -- 313 seconds of a session that lasted 447.
+
+Three numbers were wrong because of it. The damper histogram reports shares
+over samples that are a stationary car counted four times, and says so in the
+same breath: `17672 samples the channel cannot resolve`. The lap the game
+counted is 99.019 s and the trace's own span between two wraps of the spline is
+419.5 s, because the pause sits inside it. And the log's 447 seconds reads as
+seven and a half minutes of driving.
+
+The bridge at 0.8.0 counts a frame that is identical to the frame before it and
+does not write it; the next frame with new state keeps its own time, so the gap
+stays visible, and the count goes into the sidecar as `repeated_rows`. Nothing
+is remembered across logs, so a session always writes its first frame.
+
+The tool applies the same comparison when it reads a log, because logs from
+0.7.0 and earlier are already on disk, and `analyse` and `diagnose` say the
+share in plain words when it is above ten per cent. On the real log both now
+print:
+
+    78 per cent of this log is the same frame handed over again (16621 of 21425
+    rows): the game was paused, and the shares taken over the samples count that
+    time as if it were measured. The lap times are the game's own and are not
+    affected
+
+The sample rate now comes from the sidecar. A log that has gaps in it cannot be
+measured for a rate by dividing its row count by its duration: that log now
+reads 50 Hz from `sample_hz`, where counting the rows would have said 48.
+`ADR-0034`.
+
+`dist/ac-telemetry-0.8.0.zip` carries this and the name fix, so it is the one
+to install.
+
+### What the owner must do, in order
+
+1. Drag `dist/ac-telemetry-0.8.0.zip` onto Content Manager. `acautotune
+   telemetry` prints the version of the bridge it finds in the game, and says
+   `0.8.0` once it took.
+2. Say when the game may be driven, and the loop can run.
+
+### Changed by this work
+
+- `bridge/actelemetry/actelemetry.py`: a frame identical to the one before it
+  is counted and not written, the count is in the sidecar, and a new log
+  remembers nothing; version 0.8.0.
+- `src/acautotune/telemetry/ingest.py`: `repeated_rows` and `share_repeated`,
+  and the sample rate taken from the sidecar rather than from the row count.
+- `src/acautotune/cli.py`: `analyse` and `diagnose` say how much of a log is
+  the same frame handed over again.
+- `tests/test_a_paused_game_does_not_fill_the_log.py` is new, and
+  `tests/test_bridge_patch.py` gains the two tests over the bridge's own
+  decision.

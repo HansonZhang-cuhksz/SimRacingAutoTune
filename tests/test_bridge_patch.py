@@ -117,3 +117,56 @@ def test_the_patch_functions_get_a_column_for_each_corner(bridge: ModuleType) ->
     assert "damper_travel_FL" in columns
     assert "damper_travel_RR" in columns
     assert "extended_physics" in columns
+
+
+def test_a_frame_the_game_handed_over_again_is_not_written(
+    bridge: ModuleType,
+) -> None:
+    """A paused game answers with the frame it last had, and it is not new.
+
+    Measured on a real log: 16621 of 21425 rows were the row before them, in
+    one run of 16551. Writing those rows made three quarters of a session
+    nothing, and every share taken over its samples counted that time as
+    though it had been measured.
+    """
+    bridge._state["last_row"] = None
+    bridge._state["repeated"] = 0
+    frame = ["100.0000", "3.0000", "0.0200"]
+
+    assert bridge._the_same_frame(list(frame)) is False, "the first frame is new"
+    assert bridge._the_same_frame(list(frame)) is True, "the same frame again"
+    assert bridge._the_same_frame(list(frame)) is True
+    assert bridge._state["repeated"] == 2
+
+    assert bridge._the_same_frame(["101.0000", "3.0000", "0.0200"]) is False, (
+        "one channel moving is a new frame"
+    )
+    assert bridge._state["repeated"] == 2, "and the count does not follow it"
+
+
+def test_a_new_session_writes_its_first_frame_even_if_it_is_the_old_one(
+    bridge: ModuleType, tmp_path
+) -> None:
+    """Nothing is remembered across logs, so a session always starts written.
+
+    A car that comes back to the pits and starts again has the same frame as
+    the end of the session before. A session whose first frame is passed over
+    because of that is a session with no rows at all.
+    """
+    bridge._state["last_row"] = ["100.0000"]
+    bridge._state["repeated"] = 4
+    bridge._state["config"] = {
+        "output_dir": str(tmp_path),
+        "sample_hz": 50.0,
+    }
+    bridge.acMain("1.16.4")
+
+    handle = bridge._open_log(bridge._state["config"])
+    try:
+        assert bridge._state["last_row"] is None
+        assert bridge._state["repeated"] == 0
+        assert handle is not None
+    finally:
+        if handle is not None:
+            handle.close()
+

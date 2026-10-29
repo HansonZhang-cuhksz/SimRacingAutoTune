@@ -46,11 +46,72 @@ class TelemetryLog:
 
     @property
     def sample_hz(self) -> float:
-        """The rate the session was logged at, from the samples themselves."""
+        """The rate the session was logged at.
+
+        The sidecar's own figure is used when the bridge wrote one, because
+        the rate is not derivable from a log that has gaps in it: a bridge
+        that passes over the frames of a paused game leaves the samples
+        further apart, and dividing the row count by the duration would then
+        report a rate the session never had.
+        """
+        raw = self.meta.get("sample_hz")
+        if raw is not None:
+            try:
+                stated = float(raw)
+            except ValueError:
+                stated = 0.0
+            if stated > 0.0:
+                return stated
         duration = self.duration_s
         if duration <= 0:
             return 0.0
         return (len(self.rows) - 1) / duration
+
+    @property
+    def repeated_rows(self) -> int:
+        """How many rows are the same as the row before them.
+
+        A game that is paused goes on answering with the frame it last had,
+        and a bridge older than 0.8.0 wrote that frame again every time it was
+        asked. Measured on a real log: 16621 of 21425 rows were the row before
+        them, in one run of 16551 -- 313 seconds of a session that lasted 447.
+
+        Such a row carries no new state. It is worth counting, because every
+        share and every average taken over the samples counts it as though it
+        were a measurement.
+        """
+        counted = self.meta.get("repeated_rows")
+        if counted is not None:
+            try:
+                return int(float(counted))
+            except ValueError:
+                pass
+        return self._count_repeats()
+
+    def _count_repeats(self) -> int:
+        """How many rows repeat the one before, counted from the rows."""
+        cache = getattr(self, "_repeats", None)
+        if cache is not None:
+            return cache
+        index = [place for place, name in enumerate(self.columns) if name != "time_s"]
+        counted = 0
+        for row in range(1, len(self.rows)):
+            here, before = self.rows[row], self.rows[row - 1]
+            if all(
+                here[place] == before[place]
+                for place in index
+                if place < len(here) and place < len(before)
+            ):
+                counted += 1
+        self._repeats = counted
+        return counted
+
+    @property
+    def share_repeated(self) -> float:
+        """What part of the log is the same frame handed over again."""
+        if not self.rows:
+            return 0.0
+        return self.repeated_rows / len(self.rows)
 
     @property
     def min_height_m(self) -> float | None:

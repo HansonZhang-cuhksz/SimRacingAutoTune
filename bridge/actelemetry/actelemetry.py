@@ -60,7 +60,13 @@ import acsys
 #: with the number -1, so the sidecar said the session was driven on a track
 #: called -1. A number is not a name, and a file whose whole purpose is to
 #: say whose session it was must not contain one.
-VERSION = "0.7.0"
+#:
+#: 0.8.0 does not write a frame the game has already handed over. Measured on
+#: a real log: 16621 of its 21425 rows were the same frame as the row before,
+#: in one run of 16551, because the game was paused and the channels went on
+#: answering with the last frame. Three quarters of that session was nothing,
+#: and every share taken over its samples was three parts nothing.
+VERSION = "0.8.0"
 
 CONFIG_FILE = "config.ini"
 DEFAULT_OUTPUT_DIR = os.path.join(
@@ -220,6 +226,11 @@ _state = {
     "last_sample": 0.0,
     "started": 0.0,
     "rows": 0,
+    # The frame written last, so a game that is paused and keeps handing back
+    # the same frame does not fill the log with it, and how many such frames
+    # have been passed over.
+    "last_row": None,
+    "repeated": 0,
 }
 
 
@@ -586,6 +597,11 @@ def _open_log(config):
     _state["handle"] = handle
     _state["columns"] = columns
     _state["started"] = time.time()
+    # A new session starts with nothing remembered, so its first frame is
+    # always written even when it is the same as the last frame of the
+    # session before it.
+    _state["last_row"] = None
+    _state["repeated"] = 0
     _write_meta(path, columns, False, 0)
     return handle
 
@@ -617,6 +633,7 @@ def _write_meta(path, columns, ok, errors):
         handle.write("bridge_version={0}\n".format(VERSION))
         handle.write("bridge_ok={0}\n".format(1 if ok else 0))
         handle.write("errors={0}\n".format(errors))
+        handle.write("repeated_rows={0}\n".format(_state.get("repeated", 0)))
         handle.write("car_name={0}\n".format(_car_name()))
         handle.write("track_name={0}\n".format(_track_name()))
         handle.close()
@@ -711,6 +728,28 @@ def acMain(ac_version):
     return "AC Telemetry Logger"
 
 
+def _the_same_frame(row):
+    """Whether the game handed over the frame it handed over last time.
+
+    It does that while it is paused or loading: the channels go on answering
+    with the values they had, so the frame is identical to the one before it
+    in every channel.
+
+    Measured on a real log: 16621 of 21425 rows were the row before them, in
+    one run of 16551, which is 313 seconds of a session that lasted 447. Every
+    share and every average taken over the samples was then four parts nothing
+    and one part driving.
+
+    So such a frame is counted and not written. The next frame that carries
+    new state keeps its own time, so the gap stays visible in the log.
+    """
+    if row == _state.get("last_row"):
+        _state["repeated"] = _state.get("repeated", 0) + 1
+        return True
+    _state["last_row"] = row
+    return False
+
+
 def acUpdate(deltaT):
     """Called by the game every frame."""
     _relay_controls()
@@ -745,6 +784,9 @@ def acUpdate(deltaT):
         # sample is skipped, the failure is recorded beside the log, and
         # the next tick tries again.
         _note_error("reading the channels", sys.exc_info())
+        return
+
+    if _the_same_frame(row):
         return
 
     handle = _state["handle"]
