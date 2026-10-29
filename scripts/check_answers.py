@@ -34,7 +34,11 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from acautotune.ac.cars import read_car  # noqa: E402
 from acautotune.ac.setups import read_setup  # noqa: E402
-from acautotune.assistant.answer import answer, invented_numbers  # noqa: E402
+from acautotune.assistant.answer import (  # noqa: E402
+    answer,
+    invented_numbers,
+    numbers_in,
+)
 from acautotune.assistant.client import LlmError, LlmSettings  # noqa: E402
 from acautotune.assistant.facts import Material, for_the_driver  # noqa: E402
 from acautotune.assistant.intake import IntakeError, intake  # noqa: E402
@@ -151,18 +155,40 @@ def main() -> int:
         if made_up:
             print(f"  INVENTED NUMBERS: {', '.join(f'{n:g}' for n in made_up)}")
             faults += 1
+
+        # Did it narrate the change the tool made? A model names an adjustment
+        # in its own words -- "the left-rear spring" for SPRING_RATE_LR -- so
+        # matching the parameter's name alone reports "none" for answers that
+        # described the change perfectly well. It can also narrate the change
+        # by its two values, which is what the tool printed: "from 75 to 80".
+        # Either is narration; neither is not.
         named = [
             parameter.key
             for parameter in spec.parameters.values()
             if parameter.key.lower().replace("_", " ") in text.lower().replace("_", " ")
         ]
-        print(f"  adjustment names in the answer: {named or 'none'}")
+        spoken = numbers_in(text)
+        by_value = any(
+            _close(value, made.before_stored) for value in spoken
+        ) and any(_close(value, made.after_stored) for value in spoken)
+        how = "by name" if named else ("by its two values" if by_value else "")
+        print(f"  the change it narrates: {how or 'not at all'}")
         if named and made.parameter not in named:
             print(f"  NOTE: it never names {made.parameter} while naming others")
+            faults += 1
+        if not how:
+            faults += 1
         print()
 
-    print(f"{faults} of {len(complaints)} answers carried a number the tool did not take")
+    print(f"{faults} faults over {len(complaints)} complaints, counting a number the "
+          "tool did not take and a change that was never narrated")
     return faults
+
+
+def _close(one: float, other: float) -> bool:
+    """Whether two numbers are the same to the precision the answer quotes."""
+    scale = max(abs(one), abs(other), 1.0)
+    return abs(one - other) <= 0.01 * scale
 
 
 if __name__ == "__main__":

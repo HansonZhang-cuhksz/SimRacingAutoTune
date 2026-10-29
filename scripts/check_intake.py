@@ -39,12 +39,16 @@ from acautotune.assistant.intake import IntakeError, intake  # noqa: E402
 #: be alignment (balance) or the car moving on its suspension (ride); forcing
 #: one would encode this file's preference as the truth. What matters is that
 #: the reading is one of the plausible ones and not something else entirely.
+#:
+#: The same applies where the rule book holds two classes for one thing. A car
+#: that snaps on a lift is read as oversteer or as over_rotation, and the book
+#: has a rule under each name, so both are right and the check accepts both.
 CASES: tuple[tuple[str, tuple[str, ...], str | None], ...] = (
     ("the front washes out when i turn in, slow corners, every lap", ("understeer",), "entry"),
     ("it pushes wide in the middle of the corner, all the fast ones", ("understeer",), "mid_corner"),
     ("i can't get on the power out of the hairpin, it just pushes", ("understeer",), "exit"),
     ("the back steps out when i get on the throttle out of slow corners", ("oversteer",), "exit"),
-    ("it snaps on me when i lift off in fast corners", ("oversteer",), None),
+    ("it snaps on me when i lift off in fast corners", ("oversteer", "over_rotation"), None),
     ("the rear feels loose mid corner at high speed", ("oversteer",), "mid_corner"),
     ("i keep locking the front left under braking", ("lockups",), None),
     ("the fronts lock up every time i brake hard", ("lockups",), None),
