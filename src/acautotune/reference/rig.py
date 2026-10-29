@@ -52,6 +52,10 @@ def the_game(index: int = 0) -> Rig:
     from .session import ask_for_the_setup_change, drive_the_laps, wait_for_the_session
 
     control = SessionControl()
+    # A request left in place by an interrupted run would still be acting on
+    # the session when this one starts, so the controls are taken back before
+    # anything is asked for.
+    control.release()
     return Rig(
         wait=lambda timeout_s, hint: wait_for_the_session(
             index, timeout_s=timeout_s, hint=hint

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import ctypes
 import struct
+import time
 from ctypes import wintypes
 from dataclasses import dataclass
 
@@ -34,6 +35,22 @@ from . import channel
 
 #: The namespace the patch's mappings live in.
 NAMESPACE = "Local"
+
+#: How long a request to restart the session is left in place before it is
+#: taken back, in seconds.
+#:
+#: The patch reads this control as part of the session's own update, which
+#: happens every frame. A request left in place is therefore a request acted
+#: on again and again: measured on this machine as a game window that reloads
+#: over and over with no progress, which looks exactly like somebody clicking
+#: restart in the game's own menu.
+#:
+#: Long enough to be read: nine frames at sixty a second, three at twenty, so
+#: a game that is loading slowly still sees it. Short enough that the patch
+#: cannot ask for a second restart in a later second -- several reads inside
+#: one moment all ask for the same restart, and the game ignores a restart
+#: while it is already restarting.
+RESTART_DWELL_S = 0.15
 
 #: The prefix of every mapping the patch uses.
 PREFIX = "AcTools.CSP.NewBehaviour.CustomAI"
@@ -506,9 +523,42 @@ class SessionControl:
         self._sim.write(struct.pack("<3Bb", *flags, 0))
         self._sim_v1.write(struct.pack("<3Bbf", *flags, 0, time_scale))
 
-    def restart(self) -> None:
-        """Ask for the session to start again."""
-        self.apply(restart=True)
+    def restart(self, dwell_s: float = RESTART_DWELL_S) -> None:
+        """Ask for the session to start again, and take the request back.
+
+        The patch reads this control as part of the session's own update, so a
+        request that is written and left there is a request acted on every
+        frame: the session starts again and again, and the window reloads over
+        and over. That is what a run on 29 October did, and it looked exactly
+        like somebody clicking restart in the game's own menu: the window kept
+        flashing and nothing made progress.
+
+        So the request is written, given time for the patch to read it, and
+        written back. The write-back is in a `finally`, because a request left
+        behind by an interrupted run would leave the game restarting with
+        nobody watching it.
+        """
+        written = False
+        try:
+            self.apply(restart=True)
+            written = True
+            time.sleep(dwell_s)
+        finally:
+            if written:
+                self.apply(restart=False)
+
+    def release(self) -> None:
+        """Take back every request, without making one.
+
+        A request left in place by an interrupted run outlives the program that
+        made it: the patch goes on acting on it with nobody watching, and the
+        game reloads until somebody closes it. So a run takes the controls back
+        before it asks for anything.
+
+        This writes the flags as they are when nothing is asked for, which is
+        also what a session that is not being driven should look like.
+        """
+        self.apply()
 
     def close(self) -> None:
         for mapping in (self._sim, self._sim_v1):

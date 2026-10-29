@@ -3312,4 +3312,46 @@ thing that was wrong. `ADR-0036`.
   pointer lands in the window's corner; `tests/test_starting_a_session.py` and
   `tests/test_readiness.py` follow the wording.
 
+### The restart was a request that nobody took back
+
+The next run started the game and the window reloaded over and over with no
+progress, exactly as the owner put it: as if somebody kept clicking "restart
+session". That is what it was.
+
+The loop restarts the session at the start of every round, and it did it with
+`SessionControl.restart()`, which wrote one byte into the patch's session
+control and left it there. The patch reads that control as part of its own
+update, every frame, so a request left in place is a request acted on every
+frame: the session starts again and again for as long as the program runs.
+
+The project already knew. `reference/session.py` says it in the docstring of the
+function that asks the patch for a car -- "left in place, the session starts
+again and again" -- and that function does take its request back. The restart
+the loop uses did not, and nothing caught it because that path had never been
+run against a real game.
+
+`SessionControl.restart()` now writes the request, waits 150 milliseconds, and
+writes it back, with the write-back in a `finally`: 150 ms is nine frames of a
+game at sixty a second and three of one at twenty, so a slowly loading game
+still reads it, and it never survives into a later second. `release()` writes
+the flags as they are when nothing is asked for, and the rig calls it when it
+takes the game, so a game still restarting from a killed run is cleared before
+the new run waits for a session that could never settle.
+
+The pause, the time scale and the collision switch are states and are meant to
+stay; the restart is the only one of them that is a request. `ADR-0037`.
+
+### Changed by this work
+
+- `src/acautotune/reference/csp.py`: `restart()` takes the request back in a
+  `finally`, `release()` clears everything without asking for anything, and
+  `RESTART_DWELL_S` is documented in frames.
+- `src/acautotune/reference/rig.py`: the rig clears the controls before it
+  hands the game to the loop.
+- `tests/test_the_restart_is_taken_back.py` is new: the request goes in and
+  comes out, it comes out when the wait is interrupted, the dwell is inside the
+  frame bound, the bytes are where the patch reads them, and a run clears the
+  controls before asking anything.
+
+
 
