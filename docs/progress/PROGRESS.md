@@ -2986,6 +2986,30 @@ The judgement "is this sweep's difference a result" is one function in
 `optimization/sweep.py`, used by a fresh sweep and by a recorded one, so the two
 cannot disagree about it.
 
+### "More" and "less" moved the wrong way on a car whose range sits below zero
+
+The direction of a change was decided by comparing the two ends of the car's
+declared range and calling the larger magnitude the bigger end:
+
+    low_is_bigger = abs(parameter.minimum) > abs(parameter.maximum)
+
+That is not what a range says. The stored value counts up with the quantity on
+every car -- a physical parameter stores the quantity, and a click index is
+read as `MIN + index * STEP` with a positive step -- so "more" is up and "less"
+is down, and there is nothing to work out.
+
+On the Z4 GT3 the front toe runs from -50 to 100, so the high end has the
+larger magnitude and the tool happened to move the right way. On the M3 E30 it
+runs from -70 to 20, so the *low* end has the larger magnitude: a rule that
+asked for less toe-out moved the stored value from 5 to 6, which is from -20 to
+-10 -- more toe-out -- and the change was printed as "less". Nothing in the
+output said it had gone the other way.
+
+It was found by asking the same rule for the same change on two cars and
+comparing what came out, which is what `scripts/check_complaints.py` does. The
+rule is now one line, and a test asks both cars for "less" and checks that the
+quantity in the car's own units went down.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.

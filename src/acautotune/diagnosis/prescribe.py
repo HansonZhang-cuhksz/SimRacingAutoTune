@@ -103,24 +103,34 @@ def watched(change: Change) -> str:
     return "the balance"
 
 
-def direction_of(parameter: SetupParameter, verb: str) -> int:
+def direction_of(verb: str) -> int:
     """Which way the stored value has to move for this verb: +1 or -1.
 
-    The rule's own vocabulary decides it, so a rule that says the camber
-    goes "more" and a rule that says the spring goes "softer" are both read
-    against the range the car declares, and a verification can ask which
-    way a change actually went in the same words the rule used.
+    The rule's own vocabulary decides it, so a rule that says the camber goes
+    "more" and a rule that says the spring goes "softer" are both read against
+    the range the car declares, and a verification can ask which way a change
+    actually went in the same words the rule used.
+
+    The stored value always counts up with the quantity, in both
+    representations: a physical parameter stores the quantity itself, and a
+    click index is read as `MIN + index * STEP` with a positive step. So
+    "more" is up and "less" is down, and there is nothing to work out.
+
+    This used to compare the two ends of the range and take the larger
+    magnitude for the bigger end, which is not what a range says. On the M3 E30
+    the front toe runs from -70 to 20, so the low end has the larger magnitude
+    and the tool moved toe *up* when the rule asked for less -- and described
+    the change as "less", so nothing in the output said it had gone the wrong
+    way. It was found by asking the same rule for the same change on two cars
+    and comparing what came out.
     """
     if verb in ("softer", "lower"):
         return -1
     if verb in ("stiffer", "higher"):
         return 1
-    # "more" and "less" are about the size of the quantity, and the
-    # declared range says which end of it is the bigger one.
-    low_is_bigger = abs(parameter.minimum) > abs(parameter.maximum)
     if verb == "more":
-        return -1 if low_is_bigger else 1
-    return 1 if low_is_bigger else -1
+        return 1
+    return -1
 
 
 def _snap_physical(
@@ -229,7 +239,7 @@ def resolve(
             ),
         )
 
-    direction = direction_of(parameter, candidate.change)
+    direction = direction_of(candidate.change)
     amount = candidate.amount if candidate.amount is not None else 1.0
 
     # An adjustment the car declares with no step has no grid, and a change
@@ -380,6 +390,6 @@ def hypotheses(
         for candidate in rule.candidates:
             if candidate.parameter != parameter.key:
                 continue
-            if direction_of(parameter, candidate.change) == direction:
+            if direction_of(candidate.change) == direction:
                 found.append((rule, candidate))
     return found
