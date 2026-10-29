@@ -149,6 +149,45 @@ def test_a_car_that_moves_and_is_not_counted_says_so(
     assert "120 km/h" in str(raised.value)
 
 
+def test_a_command_says_when_the_stint_was_started_again(capsys) -> None:
+    """A lap time from a stint that was put back has to be named as one."""
+    from acautotune import cli
+
+    cli._say_when_the_stint_was_started_again(session_module.DriveReport(restarts=1))
+
+    printed = capsys.readouterr().out
+    assert "session was started again once" in printed
+    assert "after that" in printed
+
+
+def test_a_stint_that_was_not_put_back_says_nothing(capsys) -> None:
+    from acautotune import cli
+
+    cli._say_when_the_stint_was_started_again(session_module.DriveReport())
+
+    assert capsys.readouterr().out == ""
+
+
+def test_both_commands_ask_for_the_same_two_answers_as_the_loop() -> None:
+    """`tune` and `sweep` drive the car themselves; neither starts with a rig.
+
+    So the window going back in front for a log that stopped growing, and the
+    session starting again for a car that stopped, have to be asked for here
+    as well -- and the sweep asked for neither until this was fixed.
+    """
+    import inspect
+
+    from acautotune import cli
+
+    for name in ("cmd_tune", "cmd_sweep"):
+        source = inspect.getsource(getattr(cli, name))
+        assert "_say_when_the_stint_was_started_again(report)" in source, name
+
+    sweep = inspect.getsource(cli.cmd_sweep)
+    assert "on_stall=bring_the_game_to_the_front" in sweep
+    assert "restart=session_control.restart" in sweep
+
+
 def test_a_log_that_stops_growing_is_a_pause_and_not_a_stopped_car(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

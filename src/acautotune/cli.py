@@ -1756,6 +1756,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
             console.print(
                 f"  driven {len(report.laps)} laps, best {min(report.laps) / 1000:.3f} s"
             )
+            _say_when_the_stint_was_started_again(report)
 
             log = report.log if report.log is not None else _newest_log(paths)
             if log is None:
@@ -2014,6 +2015,7 @@ def cmd_sweep(args: argparse.Namespace) -> int:
     from .reference.csp import SessionControl
     from .reference.driver import distance_to_line
     from .reference.readiness import readiness
+    from .reference.screen import bring_the_game_to_the_front
     from .reference.session import (
         TRACK_TOLERANCE_M,
         DriveError,
@@ -2213,8 +2215,16 @@ def cmd_sweep(args: argparse.Namespace) -> int:
                     )
                     return 1
                 report = drive_the_laps(
-                    args.laps, _telemetry_folder(), previous_log=previous
+                    args.laps,
+                    _telemetry_folder(),
+                    previous_log=previous,
+                    # The same two things the loop's own rig asks for: the game's
+                    # window put back in front when the log stops growing, and
+                    # the session started again for a car that has stopped.
+                    on_stall=bring_the_game_to_the_front,
+                    restart=session_control.restart,
                 )
+                _say_when_the_stint_was_started_again(report)
             except DriveError as error:
                 console.print(f"[red]{error}[/]")
                 return 1
@@ -2605,6 +2615,23 @@ def _grip_of(paths: AcPaths, car_id: str, before_log, after_log):
     return (
         _grip_of_log(paths, car_id, before_log),
         _grip_of_log(paths, car_id, after_log),
+    )
+
+
+def _say_when_the_stint_was_started_again(report) -> None:
+    """Say when a car stopped and the session was started again for it.
+
+    A stint that had to be started again measured a different session from the
+    one it began with, so the laps it reports are the laps after the stop. A
+    driver reading a lap time needs to know that, and so does anyone comparing
+    two runs.
+    """
+    if not report.restarts:
+        return
+    times = "once" if report.restarts == 1 else f"{report.restarts} times"
+    console.print(
+        f"[yellow]the car stopped, so the session was started again {times}; the laps "
+        "counted are the ones after that[/]"
     )
 
 

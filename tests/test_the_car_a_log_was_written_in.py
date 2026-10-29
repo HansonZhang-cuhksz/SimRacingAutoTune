@@ -161,12 +161,16 @@ def test_every_command_that_reads_a_log_against_a_car_checks_it() -> None:
 
 def test_the_bridge_is_the_build_the_tool_was_written_against() -> None:
     """The tool reads the expected version out of the bundle, so the two move
-    together and a stale build in the game is noticed."""
-    from acautotune.telemetry.bridge import state
+    together and a stale build in the game is noticed.
+
+    What is checked is that the expected version is the bundle's own, read from
+    the file the game is given, rather than a number written down twice.
+    """
+    from acautotune.telemetry.bridge import _version_of, state
 
     paths = discover()
     found = state(paths.install_root)
 
     assert found.expected is not None
-    assert found.expected == "0.10.0"
+    assert found.expected == _version_of(BUNDLE)
     assert "car_name" in BUNDLE.read_text(encoding="utf-8")
