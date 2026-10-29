@@ -87,7 +87,7 @@ Every rule in this file is binding. There is no exception and no exemption: a ru
 ### The machine, the files and the web
 
 - **Intermediate results stay in the project.** The system temporary directory is not read and not written. Intermediate results go in `var/`, which is listed in `.gitignore`.
-- **Images are opened when they are needed**, not on your own initiative.
+- **The screen is looked at when looking would answer the question.** A picture is opened, and a screenshot taken, on your own initiative whenever what the game or a tool actually shows is the thing in doubt. A question about what is on the screen is answered by looking at the screen, not by inferring it from code that was meant to draw it.
 - **A link is read before it is used.** The whole page, not the first paragraph. If a library is being used wrongly, the page is read again.
 - **Plan mode is entered when the user asks for it.**
 

@@ -3074,3 +3074,87 @@ after it.
 ### Blocked
 
 - The stint in the game still waits for the owner.
+
+## 2026-10-29 — An Enter starts the session, and a number is not a name
+
+### The session is started with a key
+
+The owner ran `acautotune drive-button --capture`, put the mouse over the
+game's Drive button, and pressed Enter. Two things came out of that press.
+
+The capture never completed. And the game started the drive.
+
+The second is the one that matters: the game's main menu starts a session when
+it is handed an Enter, because that is what its Drive button is the default of.
+So the button never had to be found, and the picture-taking, the matching at
+eleven sizes, the match and uniqueness limits and the mouse click are gone from
+`src/acautotune/reference/screen.py`. What is left is the window lookup by the
+name the game gives itself, a restore for a minimised window, the window given
+the foreground, and one Enter sent as a key down and a key up in one block.
+
+The window is checked to be the one in front before the key is sent. An Enter
+sent while another window has the focus goes to that window, which is the same
+failure as a click aimed at a place that was not recognised. The size of the
+structure handed to `SendInput` is checked by the operating system and refused
+silently when it is wrong, so it is 40 bytes, a test says so, and a call the
+system did not take in full raises.
+
+`acautotune drive-button` now presses the Enter and says so. The pre-flight
+check no longer asks for a picture, and no longer refuses a stint without one.
+`ADR-0032` records the decision and supersedes `ADR-0028`.
+
+### The first real log from the bridge
+
+The session the press started wrote `var/telemetry/ac-20261029-132630.csv`:
+21425 rows, 447 seconds, 48 Hz, 143 channels, the car's floor at 55 mm. Its
+sidecar names the car:
+
+```
+car_name=bmw_z4_gt3
+track_name=-1
+```
+
+The car answered with its own name and the track answered with the number `-1`,
+at the same moment from the same code, so the answer is not a missing function:
+`getTrackName`, `getTrackConfiguration` and `getTrackLength` are all in the
+game's own list of Python functions. It is an error code where a name would be.
+
+Two faults came out of that. The sidecar claimed the session was driven on a
+track called `-1`, and `acautotune diagnose` compares the track a log says
+against the track it is diagnosing for, so every log from that build would have
+carried a false warning.
+
+The bridge at 0.7.0 takes a name only when the game answers with one, keeps the
+first name it is given, and writes that. The tool applies the same rule when it
+reads a sidecar, so the logs already on disk from 0.6.0 are read as silent about
+their track rather than as driven on `-1`. `ADR-0033` records it.
+
+`dist/ac-telemetry-0.7.0.zip` is built. The build in the game has to be
+installed for a new log to say what track it was on.
+
+### What the owner must do, in order
+
+1. Drag `dist/ac-telemetry-0.7.0.zip` onto Content Manager. `acautotune
+   telemetry` prints the version of the bridge it finds in the game, and says
+   `0.7.0` once it took.
+2. Say when the game may be driven, and the loop can run.
+
+### Changed by this work
+
+- `src/acautotune/reference/screen.py`: the picture matching and the click are
+  gone; the window lookup, the foreground call and the Enter press are what is
+  left.
+- `src/acautotune/reference/readiness.py`: the button picture is no longer a
+  reason a stint cannot start, and the note says a session is started with an
+  Enter.
+- `src/acautotune/cli.py`: `drive-button` presses the Enter, has no `--capture`,
+  and the wait says what it did.
+- `src/acautotune/telemetry/car_of_log.py`: a value that is a number is not a
+  name, so it is read as silence.
+- `bridge/actelemetry/actelemetry.py`: a name is written only when the game
+  answers with one; version 0.7.0.
+- `AGENTS.md`: the line that said images are not opened on your own initiative
+  is replaced by one that says the screen is looked at when looking would
+  answer the question.
+- `tests/test_screen.py` is rewritten around the press; `tests/test_readiness.py`
+  and `tests/test_the_car_a_log_was_written_in.py` follow the change.
