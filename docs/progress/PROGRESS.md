@@ -3744,6 +3744,52 @@ The manual `verify` also judges by the pace now, and keeps it in the record. It
 was recording the behaviour verdict alone, so a change checked by hand could
 never be the record that lets a direction continue.
 
+### The first sweep that ever completed
+
+The search had run out of directions: `TOE_OUT_LF` 2 -> 1 was open but the car
+was at 3, and the tool would not repeat 3 -> 2 because that had already been
+measured. Pressures were still at the car's own 16 psi and had never been
+measured, and pressures are the first stage of the tuning order.
+
+So three values were swept with four laps each:
+
+     value  best lap  median   pace   grip  laps
+      16    71.701 s  71.755 s 4.91 % 1.208   4
+      17    71.615 s  71.671 s 5.80 % 1.211   4
+      18    71.663 s  71.675 s 5.86 % 1.214   4
+
+    PRESSURE_LF = 17 was the fastest at 71.615 s, but the difference from the
+    next value is inside the scatter of this sweep, so it is not a result
+
+That is the honest answer with four laps a value: the grip rises as the
+pressure rises (1.208, 1.211, 1.214) and the best lap does not separate the
+values. A sweep whose own points scatter by more than the gap has found
+nothing, and the tool says so rather than promoting 17.
+
+Getting there took two faults, both of them in the sweep and neither of them
+reachable until it ran:
+
+**It crashed on its first value.** `changed.get(key, 0.0)` was called on a
+`SetupValues`, whose `get` takes one argument:
+
+    TypeError: SetupValues.get() takes 2 positional arguments but 3 were given
+
+Every sweep raised it after writing its first value. No sweep had ever
+completed, and the tests never caught it because none of them ran the sweep
+against a setup. It now reads the value once, and a value that is missing is
+raised rather than quietly asked for as zero -- which would have put a zero
+into the car and measured it.
+
+**It restarted a session the program had just started.** Value one restarted
+before waiting, and the game refuses a restart while the car is still in its
+pit box:
+
+    the session did not start again: the game kept the session it was in
+
+That is the same fault `ADR-0042` fixed in the loop, in the command next door.
+The sweep now restarts value one only when the session already has laps in it.
+
+
 
 ### The first round measured somebody else's laps
 

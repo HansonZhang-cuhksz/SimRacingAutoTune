@@ -2190,9 +2190,18 @@ def cmd_sweep(args: argparse.Namespace) -> int:
                 console.print(f"  the app says: {answer.get('result', '?')}")
 
             try:
-                previous = _newest_log(paths)
-                session_control.restart()
-                time.sleep(RESTART_SETTLE_S)
+                # The first value measures the session the program has just
+                # started, and the game refuses a restart while the car is
+                # still in its pit box waiting to be let out -- so that one is
+                # not restarted. A session that already has laps in it is a
+                # session from before, and it has to be replaced or the value
+                # would be measured on laps nobody asked for.
+                if index == 1 and _laps_already_in_the_session(paths) == 0:
+                    previous = None
+                else:
+                    previous = _newest_log(paths)
+                    session_control.restart()
+                    time.sleep(RESTART_SETTLE_S)
                 car_state = wait_for_the_session(
                     args.car_index, timeout_s=args.wait, hint=_session_hint(paths)
                 )
