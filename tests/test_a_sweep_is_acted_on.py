@@ -42,13 +42,24 @@ def setup():
 
 
 def _sweep(values_and_times: tuple[tuple[float, float], ...], parameter="PRESSURE_LF"):
+    """A recorded sweep, with the laps that say how much it repeats.
+
+    The laps matter: whether the fastest value was faster by more than the
+    driving is worth is a question about them, so a record without laps cannot
+    be judged a result at all.
+    """
     return SweepRecord(
         car_id="bmw_z4_gt3",
         track_id="magione",
         parameter=parameter,
         measured_at="2026-10-29T12:00:00",
         points=tuple(
-            Swept(value=value, best_lap_s=best, laps=4)
+            Swept(
+                value=value,
+                best_lap_s=best,
+                laps=4,
+                steady_laps=tuple(best + offset for offset in (0.0, 0.02, 0.01, 0.03)),
+            )
             for value, best in values_and_times
         ),
     )

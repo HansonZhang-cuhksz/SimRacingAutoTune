@@ -50,7 +50,7 @@ SIGNIFICANCE = 2.0
 PIT_LAP_SLOW_S = 2.0
 
 
-def _steady_laps(session: SessionAnalysis) -> tuple[float, ...]:
+def steady_laps(session: SessionAnalysis) -> tuple[float, ...]:
     """The lap times of the laps that are the car lapping.
 
     Three kinds of lap are left out, and they are not the same kind.
@@ -84,8 +84,14 @@ def _mean(values: tuple[float, ...]) -> float:
     return sum(values) / len(values)
 
 
-def _standard_error(values: tuple[float, ...]) -> float:
-    """How much the mean of these values moves by chance."""
+def standard_error(values: tuple[float, ...]) -> float:
+    """How much the mean of these values moves by chance.
+
+    This is the yardstick the whole project judges a lap time with, so it is
+    written once: a sweep compares two values with it, the pace of two rounds
+    compares two sessions with it, and a behaviour verdict compares what it
+    expected against what it saw.
+    """
     if len(values) < 2:
         return 0.0
     mean = _mean(values)
@@ -158,15 +164,15 @@ class PaceComparison:
 
 def compare(before: SessionAnalysis, after: SessionAnalysis) -> PaceComparison | None:
     """Compare the pace of two rounds, or None when there is nothing to compare."""
-    before_laps = _steady_laps(before)
-    after_laps = _steady_laps(after)
+    before_laps = steady_laps(before)
+    after_laps = steady_laps(after)
     if len(before_laps) < 2 or len(after_laps) < 2:
         return None
 
     before_mean = _mean(before_laps)
     after_mean = _mean(after_laps)
     error = math.hypot(
-        _standard_error(before_laps), _standard_error(after_laps)
+        standard_error(before_laps), standard_error(after_laps)
     )
     return PaceComparison(
         before_laps=before_laps,

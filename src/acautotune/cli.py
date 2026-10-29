@@ -2009,6 +2009,7 @@ def cmd_sweep(args: argparse.Namespace) -> int:
     """
     from .ac.setups import describe_change, last_setup_path, read_setup, write_setup
     from .ac.tracks import read_track
+    from .diagnosis.pace import steady_laps
     from .optimization.grip import GripError, pressures_of
     from .optimization.grip import measure as measure_grip
     from .optimization.sweep import Point, Sweep
@@ -2286,6 +2287,10 @@ def cmd_sweep(args: argparse.Namespace) -> int:
                     grip=grip,
                     grip_samples=grip_samples,
                     laps=len(timed),
+                    # The laps at this value that are the car lapping, so the
+                    # verdict is measured from the driving and not from the
+                    # values being compared.
+                    steady_laps=steady_laps(session),
                     pressures=pressures,
                     pressures_samples=pressures_samples,
                 )
@@ -2357,6 +2362,7 @@ def cmd_sweep(args: argparse.Namespace) -> int:
                     grip=point.grip,
                     grip_samples=point.grip_samples,
                     laps=point.laps,
+                    steady_laps=point.steady_laps,
                     pressures=point.pressures,
                     pressures_samples=point.pressures_samples,
                 )

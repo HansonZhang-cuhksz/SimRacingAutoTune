@@ -165,6 +165,12 @@ class Swept:
     grip: float | None = None
     grip_samples: int = 0
     laps: int = 0
+    #: The lap times at this value that are the car lapping.
+    #:
+    #: They are kept because they are the yardstick: whether the fastest value
+    #: was faster than the next one by more than the driving is worth is a
+    #: question about these laps, and a record without them cannot answer it.
+    steady_laps: tuple[float, ...] = ()
     pressures: tuple[tuple[float, float, float, float], ...] = ()
     pressures_samples: int = 0
 
@@ -196,15 +202,30 @@ class SweepRecord:
             return None
         return min(timed, key=lambda point: point.best_lap_s or float("inf"))
 
-    def is_a_result(self) -> bool:
-        """Whether the best value is faster by more than this sweep scatters.
+    def as_a_sweep(self):
+        """This record as the sweep the optimizer judges.
 
-        The judgement is the sweep's own, and it lives with the sweep so that
-        a recorded sweep and a fresh one cannot disagree about it.
+        The judgement lives with the sweep, so a recorded sweep and a fresh one
+        cannot disagree about it.
         """
-        from ..optimization.sweep import a_result
+        from ..optimization.sweep import Point, Sweep
 
-        return a_result([point.best_lap_s for point in self.points])
+        return Sweep(
+            parameter=self.parameter,
+            points=tuple(
+                Point(
+                    value=point.value,
+                    best_lap_s=point.best_lap_s,
+                    laps=point.laps,
+                    steady_laps=point.steady_laps,
+                )
+                for point in self.points
+            ),
+        )
+
+    def is_a_result(self) -> bool:
+        """Whether the best value is faster by more than the driving is worth."""
+        return self.as_a_sweep().is_a_result()
 
 
 @dataclass(frozen=True)
@@ -831,6 +852,7 @@ def _swept_from_json(entry: object, path: Path, where: str, index: int) -> Swept
         grip=_optional_number(entry, "grip", path, spot),
         grip_samples=0 if samples is None else int(samples),
         laps=0 if laps is None else int(laps),
+        steady_laps=_numbers(entry, "steady_laps", path, spot),
         pressures=tuple(pressure_rows),
         pressures_samples=0 if pressure_samples is None else int(pressure_samples),
     )
@@ -852,6 +874,7 @@ def _sweep_to_json(sweep: SweepRecord) -> dict[str, object]:
                 "grip": _round(point.grip),
                 "grip_samples": point.grip_samples,
                 "laps": point.laps,
+                "steady_laps": [_round(lap) for lap in point.steady_laps],
                 "pressures": [[_round(v) for v in row] for row in point.pressures],
                 "pressures_samples": point.pressures_samples,
             }
@@ -929,6 +952,21 @@ def _optional_number(entry: dict, key: str, path: Path, where: str) -> float | N
     if entry.get(key) is None:
         return None
     return _number(entry, key, path, where)
+
+
+def _numbers(entry: dict, key: str, path: Path, where: str) -> tuple[float, ...]:
+    """A list of numbers that may be missing, because an old record has none."""
+    raw = entry.get(key)
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise AtlasError(f"the atlas at {path}: {where} has no list '{key}'")
+    try:
+        return tuple(float(value) for value in raw)
+    except (TypeError, ValueError) as error:
+        raise AtlasError(
+            f"the atlas at {path}: {where} '{key}' is not a list of numbers"
+        ) from error
 
 
 def _round(value: float | None) -> float | None:

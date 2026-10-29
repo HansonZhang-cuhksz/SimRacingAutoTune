@@ -71,7 +71,7 @@ def test_the_lap_out_of_the_pits_is_left_out() -> None:
     """
     session = _session(FIRST_ROUND)
 
-    laps = pace._steady_laps(session)
+    laps = pace.steady_laps(session)
 
     assert laps[0] == pytest.approx(71.749)
     assert 80.074 not in laps
@@ -141,4 +141,4 @@ def test_a_lap_the_game_did_not_count_is_not_a_lap() -> None:
         laps=tuple(laps), corner_channel_notes=(), duration_s=0.0
     )
 
-    assert len(pace._steady_laps(uncounted)) == 6
+    assert len(pace.steady_laps(uncounted)) == 6

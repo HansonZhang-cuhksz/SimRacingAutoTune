@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from ..diagnosis.pace import SIGNIFICANCE, standard_error
+
 # A sweep: one adjustment, several values, the same car and track throughout.
 #
 # The loop the rule book drives changes one thing at a time and learns from
@@ -18,8 +20,9 @@ from dataclasses import dataclass, field
 # What a sweep can say, and what it cannot:
 #
 # * it can say which value was fastest, and by how much;
-# * it can say whether that difference clears the scatter of the laps at that
-#   value, which is the only way a difference is a result;
+# * it can say whether that difference is bigger than the driving alone is
+#   worth, measured from the laps at the two values being compared -- which is
+#   the only way a difference is a result;
 # * it cannot say what the shape between the points is, and it does not try:
 #   a law fitted through three noisy points is a drawing, not a measurement.
 
@@ -35,6 +38,12 @@ class Point:
     grip: float | None = None
     grip_samples: int = 0
     laps: int = 0
+    #: The lap times of this value's laps that are the car lapping.
+    #:
+    #: The lap out of the pits, a lap the car stopped on and the lap after one
+    #: are left out by the pace layer's own rule, and it is these laps that say
+    #: how much a lap at this value moves by chance.
+    steady_laps: tuple[float, ...] = ()
     pressures: tuple[tuple[float, float, float, float], ...] = ()
     pressures_samples: int = 0
 
@@ -65,22 +74,70 @@ class Sweep:
             return None
         return min(timed, key=lambda point: point.best_lap_s or float("inf"))
 
+    def two_best(self) -> tuple[Point, ...]:
+        """The two fastest values, fastest first.
+
+        A sweep's question is whether the fastest value is faster than the one
+        behind it, so those two are the pair that carries the answer.
+        """
+        return tuple(sorted(self.timed, key=lambda point: point.best_lap_s or float("inf"))[:2])
+
+    def limit_s(self) -> float | None:
+        """The smallest gap a value has to win by for the win to be a result.
+
+        It comes from the laps themselves: how much the mean of a value's own
+        laps moves by chance, twice over, once for each of the two values being
+        compared. Below two such laps at either value there is nothing to say
+        and None is the answer rather than a guess.
+        """
+        pair = self.two_best()
+        if len(pair) < 2:
+            return None
+        errors = []
+        for point in pair:
+            if len(point.steady_laps) < 2:
+                return None
+            errors.append(standard_error(point.steady_laps))
+        return SIGNIFICANCE * sum(errors)
+
     def scatter(self) -> float | None:
-        """How much the best lap of a point moves on its own, across the sweep."""
-        return scatter_of([point.best_lap_s for point in self.timed])
+        """How much a lap at one of the two best values moves on its own.
+
+        This is the yardstick on its own, without the doubling the gap has to
+        clear: it is what a driver means by "this track is worth about a tenth
+        to me today".
+        """
+        limit = self.limit_s()
+        if limit is None:
+            return None
+        return limit / SIGNIFICANCE
 
     def difference(self) -> float | None:
         """How much faster the best value was than the next best, in seconds.
 
         None when fewer than two values were timed. A number that is smaller
-        than the scatter the sweep itself shows is not a result, and
-        `is_a_result` is what says so.
+        than the yardstick `limit_s` is not a result, and `is_a_result` is what
+        says so.
         """
         return difference_of([point.best_lap_s for point in self.timed])
 
     def is_a_result(self) -> bool:
-        """Whether the best value is faster by more than the sweep scatters."""
-        return a_result([point.best_lap_s for point in self.timed])
+        """Whether the best value is faster by more than the driving could be.
+
+        Measured on this machine, twice, and this is why the yardstick is the
+        laps and not the spread of the values: a sweep of sixteen, seventeen
+        and eighteen pounds called a 0.056 s gap a result because two of its
+        three values happened to agree to four thousandths, and a sweep of
+        eighteen, nineteen and twenty -- a clean order, 71.578, 71.700, 71.809
+        -- called a 0.122 s gap no result because the three values were spread
+        out. Both estimates were of the values being compared, so a wide real
+        effect read as noise and a narrow one read as quiet.
+        """
+        difference = self.difference()
+        limit = self.limit_s()
+        if difference is None or limit is None:
+            return False
+        return difference > limit
 
     def is_at_the_edge(self) -> bool:
         """Whether the fastest value is the first or the last one tested.
@@ -106,44 +163,33 @@ class Sweep:
         if not self.is_a_result():
             # A driver's next question is how close it was, so both numbers
             # are given: the gap between the best two values, and the smallest
-            # gap this sweep could have called. The second is the sweep's own
-            # scatter, which is what a difference has to clear.
+            # gap the laps at those two values could have resolved.
             gap = self.difference()
-            scatter = self.scatter()
+            limit = self.limit_s()
             detail = ""
-            if gap is not None and scatter is not None:
+            if gap is not None and limit is not None:
                 detail = (
-                    f": the two best values were {gap:.3f} s apart, and this sweep can "
-                    f"only call a difference bigger than {scatter:.3f} s"
+                    f": the two best values were {gap:.3f} s apart, and the laps at "
+                    f"those two values can only resolve a difference bigger than "
+                    f"{limit:.3f} s"
+                )
+            elif gap is not None:
+                detail = (
+                    f": the two best values were {gap:.3f} s apart, and there were too "
+                    "few laps at one of them to say whether that is real"
                 )
             return (
                 f"{self.parameter} = {best.value:g} was the fastest at "
                 f"{float(best.best_lap_s or 0.0):.3f} s, but the difference from the "
-                f"next value is inside the scatter of this sweep, so it is not a "
+                f"next value is inside what the driving alone is worth, so it is not a "
                 f"result{detail}"
             )
         difference = self.difference()
         return (
             f"{self.parameter} = {best.value:g} was the fastest at "
             f"{float(best.best_lap_s or 0.0):.3f} s, {float(difference or 0.0):.3f} s "
-            "clear of the next value, which is more than this sweep scatters"
+            "clear of the next value, which is more than the driving alone is worth"
         )
-
-
-def scatter_of(best_laps: list[float | None]) -> float | None:
-    """How much the best lap of a point moves on its own, across a sweep.
-
-    The same measure the atlas uses for the lap time's own scatter: the
-    median absolute deviation of the best laps, scaled so that it reads as a
-    standard deviation. Below three points there is nothing to say, and None
-    is the answer rather than a guess.
-    """
-    times = [value for value in best_laps if value is not None]
-    if len(times) < 3:
-        return None
-    middle = _median(times)
-    deviations = [abs(value - middle) for value in times]
-    return 1.4826 * _median(deviations)
 
 
 def difference_of(best_laps: list[float | None]) -> float | None:
@@ -154,22 +200,5 @@ def difference_of(best_laps: list[float | None]) -> float | None:
     return float(times[1]) - float(times[0])
 
 
-def a_result(best_laps: list[float | None]) -> bool:
-    """Whether the best value is faster by more than the sweep scatters."""
-    difference = difference_of(best_laps)
-    scatter = scatter_of(best_laps)
-    if difference is None or scatter is None:
-        return False
-    return difference > scatter
-
-
 class SweepError(RuntimeError):
     """Raised when a sweep cannot be planned or read."""
-
-
-def _median(values: list[float]) -> float:
-    ordered = sorted(values)
-    middle = len(ordered) // 2
-    if len(ordered) % 2:
-        return ordered[middle]
-    return (ordered[middle - 1] + ordered[middle]) / 2.0

@@ -28,11 +28,11 @@ wrong is worth a lot to the mean and nothing to the median.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
 from ..telemetry.balance import BalanceReport
 from ..telemetry.features import SessionAnalysis
+from .pace import standard_error
 
 #: The laps below which the answer is "cannot tell".
 MIN_LAPS = 4
@@ -161,15 +161,6 @@ _PHASE_WORDS = {
 }
 
 
-def _standard_error(values: list[float]) -> float:
-    """How much the mean of these values moves by chance."""
-    if len(values) < 2:
-        return 0.0
-    mean = sum(values) / len(values)
-    variance = sum((value - mean) ** 2 for value in values) / (len(values) - 1)
-    return math.sqrt(variance) / math.sqrt(len(values))
-
-
 def _phase_and_regime(report: BalanceReport) -> tuple[str, str, str]:
     """Which part of the corner the car pushes in, and at what speed.
 
@@ -213,7 +204,7 @@ def _phase_and_regime(report: BalanceReport) -> tuple[str, str, str]:
     if len(differences) < MIN_LAPS:
         return "any", "any", ""
     difference = _median(differences)
-    error = _standard_error(differences)
+    error = standard_error(differences)
     if difference <= SIGNIFICANCE * error:
         return "any", "any", ""
     # And the difference has to be worth naming: a part of the corner that

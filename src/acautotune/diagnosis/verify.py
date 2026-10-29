@@ -21,6 +21,7 @@ import math
 from dataclasses import dataclass
 
 from ..telemetry.balance import BalanceReport
+from .pace import standard_error
 from .rules import Signature
 
 #: How many standard errors a change has to clear to count as a result.
@@ -83,15 +84,6 @@ def _median(values: list[float]) -> float | None:
     return (ordered[middle - 1] + ordered[middle]) / 2.0
 
 
-def _standard_error(values: list[float]) -> float:
-    """How much the mean of these values moves by chance."""
-    if len(values) < 2:
-        return 0.0
-    mean = sum(values) / len(values)
-    variance = sum((value - mean) ** 2 for value in values) / (len(values) - 1)
-    return math.sqrt(variance) / math.sqrt(len(values))
-
-
 def _measure(
     before: BalanceReport, after: BalanceReport, signature: Signature
 ) -> Measured | None:
@@ -104,7 +96,7 @@ def _measure(
         return None
 
     error = math.hypot(
-        _standard_error(before_values), _standard_error(after_values)
+        standard_error(before_values), standard_error(after_values)
     )
     difference = after_median - before_median
     significant = abs(difference) > SIGNIFICANCE * error if error > 0 else difference != 0
