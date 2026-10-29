@@ -120,6 +120,11 @@ class Swept:
     dozen samples is not the same statement as one taken from twenty
     thousand, and a number whose reliability was not recorded cannot be
     compared with anything later.
+
+    `pressures` holds the dynamic pressure of all four tyres at every sample
+    the point read. It is what the pressure sweep exists to measure, and it
+    is kept per corner because the law the sweep looks for is per corner --
+    the front tyres and the rear tyres are not asked to do the same work.
     """
 
     value: float
@@ -129,6 +134,8 @@ class Swept:
     grip: float | None = None
     grip_samples: int = 0
     laps: int = 0
+    pressures: tuple[tuple[float, float, float, float], ...] = ()
+    pressures_samples: int = 0
 
 
 @dataclass(frozen=True)
@@ -618,6 +625,22 @@ def _swept_from_json(entry: object, path: Path, where: str, index: int) -> Swept
         raise AtlasError(f"the atlas at {path}: {spot} is not an object")
     laps = _optional_number(entry, "laps", path, spot)
     samples = _optional_number(entry, "grip_samples", path, spot)
+    pressure_samples = _optional_number(entry, "pressures_samples", path, spot)
+    pressures = entry.get("pressures", [])
+    if not isinstance(pressures, list):
+        raise AtlasError(f"the atlas at {path}: {spot} needs 'pressures' to be a list")
+    pressure_rows: list[tuple[float, float, float, float]] = []
+    for row_index, row in enumerate(pressures):
+        if not isinstance(row, list) or len(row) != 4:
+            raise AtlasError(
+                f"the atlas at {path}: {spot} pressure {row_index} is not four numbers"
+            )
+        try:
+            pressure_rows.append(tuple(float(value) for value in row))  # type: ignore[arg-type]
+        except (TypeError, ValueError) as error:
+            raise AtlasError(
+                f"the atlas at {path}: {spot} pressure {row_index} is not four numbers"
+            ) from error
     return Swept(
         value=_number(entry, "value", path, spot),
         best_lap_s=_optional_number(entry, "best_lap_s", path, spot),
@@ -626,6 +649,8 @@ def _swept_from_json(entry: object, path: Path, where: str, index: int) -> Swept
         grip=_optional_number(entry, "grip", path, spot),
         grip_samples=0 if samples is None else int(samples),
         laps=0 if laps is None else int(laps),
+        pressures=tuple(pressure_rows),
+        pressures_samples=0 if pressure_samples is None else int(pressure_samples),
     )
 
 
@@ -645,6 +670,8 @@ def _sweep_to_json(sweep: SweepRecord) -> dict[str, object]:
                 "grip": _round(point.grip),
                 "grip_samples": point.grip_samples,
                 "laps": point.laps,
+                "pressures": [[_round(v) for v in row] for row in point.pressures],
+                "pressures_samples": point.pressures_samples,
             }
             for point in sweep.points
         ],

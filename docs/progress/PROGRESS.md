@@ -2794,6 +2794,39 @@ no change in it. The rule book can decline to make anything -- the car may be
 where it can go -- and on such a session the command fell over before the
 conversation started. A plan that made nothing is no longer read.
 
+## 2026-10-29 -- the sweep keeps the pressures it measured
+
+Work is on the branch `local-agent`.
+
+### Why
+
+`ADR-0024` committed the first live session to a pressure sweep, because the
+law of grip against pressure cannot be read off the logs on disk: the pressure
+rises with how hard the lap was pushed, so the comparison is confounded by the
+driving in the same direction as the effect. A controlled sweep is the
+instrument, and a sweep that measured the pressures but did not keep them would
+have to be driven again to answer the question a second time.
+
+### What landed
+
+A sweep point now carries the dynamic pressure of all four tyres at every
+sample it read, and the atlas keeps them.
+
+Per corner, because that is what the law asks about: the front tyres and the
+rear tyres carry different loads through the same corner, so one average over
+the axle would be a number that fits no corner. The sample count goes with
+them, because a figure taken from a few dozen samples is not the same
+statement as one taken from twenty thousand.
+
+`optimization/grip.py` grew `pressures_of`, which reads the four channels the
+bridge writes and leaves out any sample where a corner's pressure is missing,
+so a log that carries none of them gives nothing rather than an error.
+
+### What it does not do
+
+It does not fit a law through the points. A law fitted through three noisy
+points is a drawing, not a measurement, and the sweep says so.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.

@@ -35,6 +35,8 @@ class Point:
     grip: float | None = None
     grip_samples: int = 0
     laps: int = 0
+    pressures: tuple[tuple[float, float, float, float], ...] = ()
+    pressures_samples: int = 0
 
     @property
     def timed(self) -> bool:

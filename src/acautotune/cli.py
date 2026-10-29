@@ -1788,7 +1788,7 @@ def cmd_sweep(args: argparse.Namespace) -> int:
     """
     from .ac.setups import describe_change, last_setup_path, read_setup, write_setup
     from .ac.tracks import read_track
-    from .optimization.grip import GripError
+    from .optimization.grip import GripError, pressures_of
     from .optimization.grip import measure as measure_grip
     from .optimization.sweep import Point, Sweep
     from .reference.csp import SessionControl
@@ -1980,6 +1980,7 @@ def cmd_sweep(args: argparse.Namespace) -> int:
             middle = session.median_lap_s
             grip = None
             grip_samples = 0
+            log_data = read_log(log)
             if spec.mass_kg:
                 from .ac.cars import read_car_file
                 from .ac.tyres import read_tyres
@@ -1990,7 +1991,7 @@ def cmd_sweep(args: argparse.Namespace) -> int:
                 curve = tyres[0].performance_curve if tyres else None
                 try:
                     found = measure_grip(
-                        read_log(log), spec.mass_kg, curve if curve and curve.points else None
+                        log_data, spec.mass_kg, curve if curve and curve.points else None
                     )
                 except GripError:
                     found = None
@@ -1998,6 +1999,7 @@ def cmd_sweep(args: argparse.Namespace) -> int:
                     grip = found.mu_corrected if found.mu_corrected is not None else found.mu
                     grip_samples = found.samples
 
+            pressures, pressures_samples = pressures_of(log_data)
             console.print(
                 f"  best {best:.3f} s over {len(timed)} laps"
                 + (f", grip {grip:.3f}" if grip is not None else "")
@@ -2011,6 +2013,8 @@ def cmd_sweep(args: argparse.Namespace) -> int:
                     grip=grip,
                     grip_samples=grip_samples,
                     laps=len(timed),
+                    pressures=pressures,
+                    pressures_samples=pressures_samples,
                 )
             )
             best_log = log
@@ -2064,6 +2068,8 @@ def cmd_sweep(args: argparse.Namespace) -> int:
                     grip=point.grip,
                     grip_samples=point.grip_samples,
                     laps=point.laps,
+                    pressures=point.pressures,
+                    pressures_samples=point.pressures_samples,
                 )
                 for point in sweep.points
             ),

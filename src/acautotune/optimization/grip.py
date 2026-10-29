@@ -178,3 +178,33 @@ def measure(
         load_n=(min(seen_load), max(seen_load)) if seen_load else None,
         notes=tuple(notes),
     )
+
+
+def pressures_of(
+    log: TelemetryLog,
+) -> tuple[tuple[tuple[float, float, float, float], ...], int]:
+    """The dynamic pressure of all four tyres at every sample of the log.
+
+    What a sweep needs to know about each point is the pressure the tyres ran
+    at, per corner, not a single average over the axle. A sample with any
+    corner's pressure missing is not there, and the count that comes back is
+    the count of samples that were read.
+    """
+    columns: list[list[float | None]] = []
+    for suffix in ("FL", "FR", "RL", "RR"):
+        name = f"dynamic_pressure_{suffix}"
+        if not log.has(name):
+            return (), 0
+        columns.append(log.column(name))
+
+    rows: list[tuple[float, float, float, float]] = []
+    for index in range(len(log.rows)):
+        values: list[float] = []
+        for column in columns:
+            value = column[index]
+            if value is None:
+                break
+            values.append(value)
+        if len(values) == 4:
+            rows.append(tuple(values))  # type: ignore[arg-type]
+    return tuple(rows), len(rows)
