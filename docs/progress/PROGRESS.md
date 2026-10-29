@@ -3712,6 +3712,39 @@ those fields.
 - `tests/test_a_gain_the_behaviour_cannot_see.py` is new, written on the
   numbers this machine measured.
 
+### The search advances now, and it took a third fault to make it hold
+
+With the pace in the record, a two-round search was driven. Round one recorded
+a baseline of 71.655 s and the search **advanced**:
+
+    rule understeer-entry: TOE_OUT_LF 3 -> 2
+    the app says: ok
+
+Round two measured it: the car was 0.004 s a lap slower, and the driving alone
+moves it by 0.044 s, so the pace said nothing. That is the honest answer, and
+it is a different one from an hour ago.
+
+But the search then stopped again with the same sentence it gave before:
+
+    nothing more to change on this car:
+      TOE_OUT_LF: TOE_OUT_LF was moved from 4 to 3 on 2026-10-29 and unclear
+
+The refusal read only the **first** record in a direction. The same change is
+recorded more than once -- a manual `verify` and a round of the loop both write
+it -- and the records made before the pace was kept have nothing in that field,
+so the first one found had no pace and refused a direction the atlas also held
+a measured gain for.
+
+Every record in the direction is read now, and a direction is not refused when
+any record in it shows a pace gain the driving could not have made. The state
+on this machine after that: `TOE_OUT_LF` 3 -> 2 refused because the value 2 has
+already been measured, and **2 -> 1 open**.
+
+The manual `verify` also judges by the pace now, and keeps it in the record. It
+was recording the behaviour verdict alone, so a change checked by hand could
+never be the record that lets a direction continue.
+
+
 ### The first round measured somebody else's laps
 
 A three-round search started against the game that was already up failed at

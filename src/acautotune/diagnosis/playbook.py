@@ -286,40 +286,60 @@ def refuses_tried(
                 f"{parameter} has already been at {after:g} here: {found.verdict} "
                 f"on {found.measured_at[:10]}"
             )
+        # Every record in this direction is read, and not only the first. The
+        # same change is recorded more than once -- a manual check and a round
+        # of the loop both write it -- and the records made before the pace was
+        # kept have nothing in that field. Reading only the first found a
+        # record with no pace and refused a direction the same atlas also held
+        # a measured gain for.
+        trialled = []
         for response in atlas.history(car_id, track_id, parameter):
             same_direction = (after > before) == (response.after > response.before)
             if not same_direction:
-                break
-            # What the pace said comes first, because it is the measure that
-            # can see a change this small. The behaviour scatters by twice
-            # what a click moves, so "unclear" is the normal answer for a
-            # change that worked, and a refusal that reads only that stops the
-            # search on its first good change.
-            pace = _pace_of(response)
-            if pace is not None and limit is not None:
-                if pace <= -limit:
-                    # The car was quicker by more than the driving could have
-                    # made it. That is a reason to go further, not to stop.
-                    break
-                if pace >= limit:
+                continue
+            trialled.append(response)
+        if not trialled:
+            return None
+
+        paces = [_pace_of(response) for response in trialled]
+        if limit is not None:
+            for pace in paces:
+                if pace is not None and pace <= -limit:
+                    # Some round in this direction made the car quicker by more
+                    # than the driving could have made it. That is a reason to
+                    # go further, not to stop.
+                    return None
+            for pace in paces:
+                if pace is not None and pace >= limit:
                     return (
-                        f"{parameter} was moved from {response.before:g} to "
-                        f"{response.after:g} on {response.measured_at[:10]} and the car "
-                        f"was {pace:.3f} s a lap slower; it will not be moved again in "
+                        f"{parameter} was moved on {trialled[0].measured_at[:10]} and the "
+                        f"car was {pace:.3f} s a lap slower; it will not be moved again in "
                         f"that direction"
                     )
-            if response.verdict == "falsified":
-                return (
-                    f"{parameter} was moved from {response.before:g} to "
-                    f"{response.after:g} on {response.measured_at[:10]} and "
-                    f"{response.verdict}; it will not be moved again in that direction"
-                )
-            if response.verdict == "unclear" and pace is None:
-                return (
-                    f"{parameter} was moved from {response.before:g} to "
-                    f"{response.after:g} on {response.measured_at[:10]} and "
-                    f"{response.verdict}; it will not be moved again in that direction"
-                )
+
+        if any(response.verdict == "falsified" for response in trialled):
+            response = next(
+                item for item in trialled if item.verdict == "falsified"
+            )
+            return (
+                f"{parameter} was moved from {response.before:g} to "
+                f"{response.after:g} on {response.measured_at[:10]} and "
+                f"{response.verdict}; it will not be moved again in that direction"
+            )
+
+        if all(pace is None for pace in paces) and any(
+            response.verdict == "unclear" for response in trialled
+        ):
+            response = next(
+                item for item in trialled if item.verdict == "unclear"
+            )
+            return (
+                f"{parameter} was moved from {response.before:g} to "
+                f"{response.after:g} on {response.measured_at[:10]} and "
+                f"{response.verdict}; it will not be moved again in that direction"
+            )
+
+        for response in trialled:
             slower = _slower_by(response)
             if slower is not None and (limit is None or slower > limit):
                 return (

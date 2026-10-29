@@ -71,3 +71,29 @@ measured.
 - What it costs: a search can now walk further in one direction on the strength
   of the pace alone. The card that stops it is the pace saying it lost time, or
   the value having already been measured at the next step.
+
+## It took a third fault to make it hold
+
+The first version of this read the **first** record in a direction and decided
+on that. It was not enough, and the live run said so: after the search had
+advanced to `TOE_OUT_LF` 3 -> 2 and measured it, it stopped again with
+
+```
+nothing more to change on this car:
+  TOE_OUT_LF: TOE_OUT_LF was moved from 4 to 3 on 2026-10-29 and unclear
+```
+
+The same change is recorded more than once -- a manual `verify` and a round of
+the loop both write it -- and the records made before the pace was kept have
+nothing in that field. Reading only the first found one of those and refused a
+direction the atlas also held a measured gain for, 0.027 s a lap.
+
+So every record in the direction is read now, and the rule is: a direction is
+not refused when **any** record in it shows a pace gain the driving could not
+have made. The other way, a direction is refused when any record shows a pace
+loss of that size, and a falsification refuses whatever the pace said.
+
+With that, the state on this machine is: `TOE_OUT_LF` 3 -> 2 refused because
+the value 2 has already been measured, and 2 -> 1 open. Which is where a search
+that has taken one click at a time from 4 to 2 belongs.
+

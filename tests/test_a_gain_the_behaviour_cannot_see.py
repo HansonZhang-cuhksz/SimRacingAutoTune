@@ -92,6 +92,38 @@ def test_a_falsified_prediction_is_still_refused(tmp_path: Path) -> None:
     assert refuse("TOE_OUT_LF", 3.0, 2.0) is not None
 
 
+def test_a_record_without_a_pace_does_not_block_one_with_a_gain(
+    tmp_path: Path,
+) -> None:
+    """The same change is recorded more than once, and the early ones have no
+    pace in them.
+
+    A manual check and a round of the loop both write the same change, and the
+    records made before the pace was kept have nothing in that field. Reading
+    only the first record found one with no pace and refused a direction the
+    same atlas also held a measured gain for -- measured: the search stopped
+    after round two, citing `TOE_OUT_LF was moved from 4 to 3 and unclear`,
+    while the atlas held a record of that change worth 0.027 s a lap.
+    """
+    atlas = _atlas(
+        tmp_path,
+        _response(measured_at="2026-10-29T16:14:55", verdict="unclear"),
+        _response(measured_at="2026-10-29T19:20:00", verdict="unclear"),
+        _response(
+            measured_at="2026-10-29T19:34:00",
+            verdict="unclear",
+            pace_limit_s=0.02125,
+            pace_difference_s=-0.0272,
+        ),
+    )
+    refuse = refuses_tried(atlas, "bmw_z4_gt3", "magione")
+
+    assert refuse("TOE_OUT_LF", 3.0, 2.0) is None, (
+        "one of the records says the car was quicker; the direction is worth "
+        "going further in"
+    )
+
+
 def test_the_pace_is_kept_in_the_file(tmp_path: Path) -> None:
     """A number that is only in memory is a number the next run does not have.
 
