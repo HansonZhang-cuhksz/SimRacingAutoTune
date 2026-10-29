@@ -4017,6 +4017,18 @@ def cmd_verify(args: argparse.Namespace) -> int:
     colour = {"confirmed": "green", "falsified": "red"}.get(result.verdict, "yellow")
     console.print(f"[{colour}]{result.verdict}[/]: {result.reason}")
 
+    # What the pace of the two sessions said. The behaviour cannot see a
+    # change this small -- it scatters by twice what a click moves -- so the
+    # pace is the measure that decides whether the direction is worth
+    # repeating, and the manual check has to judge by the same evidence the
+    # loop does. Without it a change that worked is recorded as "unclear" and
+    # refused for the next round.
+    from .diagnosis.pace import compare as compare_pace
+
+    pace = compare_pace(before_session, after_session)
+    if pace is not None:
+        console.print(f"  {pace.reason()}")
+
     # What the car did is kept, because the next prescription has to be able
     # to see it: the same change on the same car has to be judged against
     # what the last time round it actually did. The grip is recorded beside
@@ -4090,6 +4102,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 ),
                 predicted_s=instruction.predicted_s if instruction is not None else None,
                 prediction_verdict=judged.verdict,
+                pace_limit_s=None if pace is None else pace.limit_s,
+                pace_difference_s=None if pace is None else pace.difference_s,
             )
         )
         console.print(f"[dim]recorded in {atlas_path}[/]")
