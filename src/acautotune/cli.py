@@ -3360,16 +3360,17 @@ def cmd_chat(args: argparse.Namespace) -> int:
 
 
 def _wait_for_the_session(wait, paths: AcPaths, timeout_s: float):
-    """Wait for the session, and press Drive if the game is waiting for one.
+    """Wait for the session, and start it if the game is waiting at its menu.
 
     The game waits at its menu for somebody to press Drive, and the program
-    presses it itself: the button is found on the screen and clicked. The wait
-    is given a short while first, so that a session that is already running is
-    not disturbed, and the button is only pressed when the session has not come
-    on its own.
+    starts it itself: it finds the game's window and hands its menu an Enter,
+    which is the key the game's own menu starts the session with. The wait is
+    given a short while first, so that a session that is already running is
+    not disturbed, and the key is only sent when the session has not come on
+    its own.
 
-    A game that is not showing its menu is not a fault here. The program says
-    what it saw and keeps waiting, because the session may still start.
+    A game that is not showing its window is not a fault here. The program
+    says what it saw and keeps waiting, because the session may still start.
     """
     from .reference.screen import ScreenError, press_drive, the_game_window
 
@@ -3381,24 +3382,21 @@ def _wait_for_the_session(wait, paths: AcPaths, timeout_s: float):
 
     if the_game_window() is None:
         console.print(
-            "[yellow]the game is not running, so there is no Drive button to press[/]"
+            "[yellow]the game is not running, so there is no menu to start a "
+            "session from[/]"
         )
         console.print(
             "  start the game and run this again, or pass --launch and the program "
-            "starts it and presses Drive itself"
+            "starts it and starts the session itself"
         )
         return wait(timeout_s, _session_hint(paths))
 
     console.print(
-        "no session yet, so the program is looking for the Drive button on the "
-        "screen"
+        "no session yet, so the program is starting one from the game's menu"
     )
     try:
-        clicked = press_drive()
-        console.print(
-            f"  pressed Drive at {clicked.x}, {clicked.y}; the button's picture agreed "
-            f"to {clicked.score:.2f}"
-        )
+        press_drive()
+        console.print("  pressed Enter at the game's menu, which starts the session")
     except ScreenError as error:
         console.print(f"  [yellow]{error}[/]")
 
@@ -3424,35 +3422,31 @@ def _session_hint(paths: AcPaths) -> str:
 
 
 def cmd_drive_button(args: argparse.Namespace) -> int:
-    """Take a picture of the Drive button, or press it.
+    """Start the session the game is waiting for.
 
-    The button's picture is taken once, by a person, with the mouse over the
-    button. Every run after that is automatic: the program finds the button on
-    the screen by that picture and clicks it.
+    The game's menu starts a session when it is handed an Enter, which is what
+    the owner found by pressing it. That is the whole of it: no picture of the
+    button is taken, and there is nothing to set up first.
     """
-    from .reference.screen import ScreenError, capture_template, press_drive
+    from .reference.screen import ScreenError, press_drive, the_game_window
 
-    if args.capture:
-        try:
-            path = capture_template()
-        except ScreenError as error:
-            console.print(f"[red]{error}[/]")
-            return 1
-        console.print(f"[green]taken[/] the picture is at {path}")
+    if the_game_window() is None:
         console.print(
-            "[dim]the program presses the button by itself from now on; this is done "
-            "once[/]"
+            "[red]the game's window is not up, so there is no menu to start a "
+            "session from[/]"
         )
-        return 0
+        console.print(
+            "  start the game and leave it at its menu, then run this again"
+        )
+        return 1
 
     try:
-        clicked = press_drive()
+        press_drive()
     except ScreenError as error:
         console.print(f"[red]{error}[/]")
         return 1
     console.print(
-        f"[green]pressed[/] Drive at {clicked.x}, {clicked.y}; the button's picture "
-        f"agreed to {clicked.score:.2f}, and it was found on look {clicked.found_in}"
+        "[green]pressed[/] Enter at the game's menu, which starts the session"
     )
     return 0
 
@@ -4004,13 +3998,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     button_cmd = sub.add_parser(
         "drive-button",
-        help="take or press the Drive button on the game's menu",
-    )
-    button_cmd.add_argument(
-        "--capture",
-        action="store_true",
-        help="take a picture of the button, with the mouse over it, instead of "
-        "pressing it",
+        help="start the session the game is waiting for, from its own menu",
     )
     button_cmd.set_defaults(func=cmd_drive_button)
 

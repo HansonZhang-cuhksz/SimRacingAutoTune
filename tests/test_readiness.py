@@ -47,7 +47,6 @@ def _readiness(
     bridge: BridgeCheck | None = None,
     installed: str | None = "0.5.0",
     expected: str | None = "0.5.0",
-    drive_button: Path | None = Path("var") / "drive-button.png",
 ) -> Readiness:
     return Readiness(
         app=app,
@@ -56,7 +55,6 @@ def _readiness(
         custom_ai=_switch("the patch's custom-AI interface"),
         bridge_version=installed,
         bridge_expected=expected,
-        drive_button=drive_button,
     )
 
 
@@ -130,7 +128,7 @@ def test_a_bridge_that_is_not_the_one_the_tool_was_written_against_is_refused() 
 def test_the_reason_names_the_zip_to_install() -> None:
     """The reason names the file, so the owner does not have to look for it."""
     state = _readiness(
-        _app(installed="2.0", expected="2.0"), installed="0.5.0", expected="0.6.0"
+        _app(installed="2.0", expected="2.0"), installed="0.5.0", expected="0.7.0"
     )
     state = Readiness(
         app=state.app,
@@ -139,12 +137,12 @@ def test_the_reason_names_the_zip_to_install() -> None:
         custom_ai=state.custom_ai,
         bridge_version=state.bridge_version,
         bridge_expected=state.bridge_expected,
-        bridge_zip_name="ac-telemetry-0.6.0.zip",
+        bridge_zip_name="ac-telemetry-0.7.0.zip",
     )
 
     reason = state.reasons[0]
 
-    assert "ac-telemetry-0.6.0.zip" in reason
+    assert "ac-telemetry-0.7.0.zip" in reason
     assert "dist folder" in reason
 
 
@@ -155,7 +153,7 @@ def test_the_notes_say_what_is_in_force() -> None:
 
     assert len(notes) == 3
     assert any("on" in note for note in notes)
-    assert any("presses" in note for note in notes)
+    assert any("Enter" in note for note in notes)
 
 
 def test_the_folder_the_patch_moves_the_app_to_is_named() -> None:
@@ -176,7 +174,6 @@ def test_a_car_with_no_setup_on_disk_is_refused_before_a_stint() -> None:
         bridge_expected="0.5.0",
         setup_file=None,
         car_id="bmw_z4_gt3",
-        drive_button=Path("var") / "drive-button.png",
     )
 
     assert state.ready is False
@@ -195,7 +192,6 @@ def test_a_setup_on_disk_stands_in_the_way_of_nothing() -> None:
         bridge_expected="0.5.0",
         setup_file=Path("setups") / "bmw_z4_gt3" / "generic" / "last.ini",
         car_id="bmw_z4_gt3",
-        drive_button=Path("var") / "drive-button.png",
     )
 
     assert state.ready is True
@@ -214,7 +210,6 @@ def test_a_telemetry_folder_that_cannot_be_written_is_refused() -> None:
         bridge_expected="0.5.0",
         telemetry_folder=folder,
         telemetry_writable=False,
-        drive_button=Path("var") / "drive-button.png",
     )
 
     assert state.ready is False
@@ -233,15 +228,19 @@ def test_a_writable_telemetry_folder_stands_in_the_way_of_nothing(tmp_path: Path
         bridge_expected="0.5.0",
         telemetry_folder=tmp_path,
         telemetry_writable=True,
-        drive_button=Path("var") / "drive-button.png",
     )
 
     assert state.ready is True
 
 
-def test_a_drive_button_with_no_picture_is_refused() -> None:
-    """The program presses the button to start a session, so without its
-    picture it cannot start one by itself."""
+def test_starting_a_session_itself_is_what_is_in_force() -> None:
+    """The program starts a session by handing the game's menu an Enter.
+
+    Nothing has to be captured first, so the note is there whether or not the
+    owner has done anything, and it is a note rather than a reason: a missing
+    picture cannot stand between the car and a stint because there is no
+    picture.
+    """
     state = Readiness(
         app=_app(installed="2.0", expected="2.0"),
         bridge=_bridge(),
@@ -253,28 +252,8 @@ def test_a_drive_button_with_no_picture_is_refused() -> None:
         car_id="bmw_z4_gt3",
     )
 
-    assert state.ready is False
-    reason = state.reasons[0]
-    assert "drive-button --capture" in reason
-    assert "Drive" in reason
-
-
-def test_a_drive_button_with_a_picture_is_not_a_reason() -> None:
-    """With the picture there, the program presses the button itself."""
-    state = Readiness(
-        app=_app(installed="2.0", expected="2.0"),
-        bridge=_bridge(),
-        physics=_switch(),
-        custom_ai=_switch("the patch's custom-AI interface"),
-        bridge_version="0.5.0",
-        bridge_expected="0.5.0",
-        setup_file=Path("setups") / "bmw_z4_gt3" / "generic" / "last.ini",
-        car_id="bmw_z4_gt3",
-        drive_button=Path("var") / "drive-button.png",
-    )
-
     assert state.ready is True
-    assert any("presses" in note for note in state.notes())
+    assert any("Enter" in note for note in state.notes())
 
 
 def test_the_write_probe_writes_and_cleans_up(tmp_path: Path) -> None:
