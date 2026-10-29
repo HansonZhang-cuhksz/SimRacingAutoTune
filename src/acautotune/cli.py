@@ -1475,6 +1475,32 @@ def _atlas_path_for(car_id: str, track_id: str) -> Path:
     return Path(__file__).resolve().parents[2] / "var" / "atlas" / f"{car_id}__{track_id}.json"
 
 
+def _start_the_game_if_asked(paths: AcPaths, args) -> bool:
+    """Start the game when the command was asked to, and say what happened.
+
+    A game that is already up is left alone: the program presses Drive in it
+    rather than starting a second instance, which the game closes at once.
+    """
+    if not getattr(args, "launch", False):
+        return True
+
+    from .reference.csp import published
+    from .reference.game import GameError, start_game
+    from .reference.screen import the_game_window
+
+    if published() or the_game_window() is not None:
+        console.print("[dim]the game is already up; the program presses Drive in it[/]")
+        return True
+
+    console.print("starting the game")
+    try:
+        start_game(paths.install_root)
+    except GameError as error:
+        console.print(f"[red]{error}[/]")
+        return False
+    return True
+
+
 def cmd_tune(args: argparse.Namespace) -> int:
     """Drive, measure, prescribe, and drive again.
 
@@ -1526,20 +1552,8 @@ def cmd_tune(args: argparse.Namespace) -> int:
 
     # The game is started by the program when it is asked for, so that the
     # search needs nobody at the keyboard from the first round to the last.
-    if getattr(args, "launch", False):
-        from .reference.csp import published
-        from .reference.game import GameError, start_game
-        from .reference.screen import the_game_window
-
-        if published() or the_game_window() is not None:
-            console.print("[dim]the game is already up[/]")
-        else:
-            console.print("starting the game")
-            try:
-                start_game(paths.install_root)
-            except GameError as error:
-                console.print(f"[red]{error}[/]")
-                return 1
+    if not _start_the_game_if_asked(paths, args):
+        return 1
 
     try:
         for round_number in range(1, args.rounds + 1):
@@ -1877,6 +1891,11 @@ def cmd_sweep(args: argparse.Namespace) -> int:
         "[dim]the car, the track and the reference driver are the same at every "
         "value; only the setting changes[/]"
     )
+
+    # The game is started by the program when it is asked for, so that a sweep
+    # needs nobody at the keyboard from the first value to the last.
+    if not _start_the_game_if_asked(paths, args):
+        return 1
 
     points: list[Point] = []
     session_control = SessionControl()
@@ -3932,6 +3951,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="how long to wait for a session to start, in seconds",
     )
     sweep_cmd.add_argument("--car-index", type=int, default=0, help="the car's index in the session")
+    sweep_cmd.add_argument(
+        "--launch",
+        action="store_true",
+        help="start the game first, so the program can press Drive and run the whole "
+        "sweep by itself",
+    )
     sweep_cmd.set_defaults(func=cmd_sweep)
 
     verify_cmd = sub.add_parser(

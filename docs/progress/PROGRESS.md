@@ -2827,6 +2827,33 @@ so a log that carries none of them gives nothing rather than an error.
 It does not fit a law through the points. A law fitted through three noisy
 points is a drawing, not a measurement, and the sweep says so.
 
+### The sweep can start the game as well
+
+The sweep is the first thing ADR-0024 wants driven, so it is as automatic as
+the search: `sweep --launch` starts the game, presses Drive, and drives every
+value in a session of its own. The two commands share one function for it, and
+that function is tested: a game that is already up is left alone, a game that
+will not start is refused with the reason, and a command that was not asked to
+start the game does not.
+
+### What the pressure sweep will be sweeping
+
+The path was checked on this machine without driving it. The car declares the
+pressures as physical values from 15 to 48 psi with a step of 1, the other
+corner of the axle comes with the change, and a swept setup moves exactly the
+two pressures and leaves the other fifty-eight values alone.
+
+The driver's saved setup has 16 psi cold on all four corners, and the tyres of
+the recording of 27 October ran at 23.9 to 25.3 psi once they were hot. The
+`dynamic_pressure` channel is the tyre's inflation pressure and not the
+pressure of the contact patch: it hardly moves while the load on the tyre swings
+from nothing to twenty kilonewtons. So the cold setting and the pressure the
+law is about are not the same number, and the sweep keeps both at every point.
+
+The game no longer holds the record of which setup the session of 27 October
+ran -- the file was written on the 28th, and the tool says so rather than
+guessing.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.
