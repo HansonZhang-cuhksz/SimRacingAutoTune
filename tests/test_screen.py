@@ -1,12 +1,20 @@
 """Finding the game's window, and handing its menu an Enter.
 
 The game waits at its menu for a press of Drive, and the program starts the
-session by pressing Enter at that menu, which the owner measured as the key
-the menu answers. What is stood in for: the window and the keyboard, because
-neither exists on this machine's screen while the tests run. What is real:
-the key sequence the module builds, which is the part that decides whether
-the game sees a press at all, and the rule that the window is found by the
-name the game gives itself rather than by a place on the screen.
+session by pressing Enter at that menu, which the owner measured as the key the
+menu answers.
+
+The window is told from every other window on the screen by the program that
+owns it, which is `acs.exe`. That rule was learned the hard way: the window used
+to be found by a word in its title, and Content Manager's title carries the
+game's name -- so the program took the launcher for the game, decided the game
+was already running, never started it, brought the launcher forward and tried to
+press Enter there.
+
+What is stood in for: the window list and the keyboard, because neither exists
+on this machine's screen while the tests run. What is real: the key sequence the
+module builds, which is the part that decides whether the game sees a press at
+all, and the rule that tells the game's window from another program's.
 """
 
 from __future__ import annotations
@@ -18,21 +26,16 @@ import pytest
 from acautotune.reference import screen
 
 
-def _one_window(monkeypatch, title: str = "Assetto Corsa", rect=(100, 50, 900, 650)):
-    """Stand one window in for the whole window list, and let the key be built.
+def _one_window(monkeypatch, program: str = "acs.exe", rect=(100, 50, 900, 650)):
+    """Stand one window in for the whole window list, owned by `program`.
 
     Every window call the module makes goes through the stand-in, because the
-    window list of the machine running the tests holds whatever program the
-    owner has open.
+    window list of the machine running the tests holds whatever the owner has
+    open.
     """
+    monkeypatch.setattr(screen, "the_program_behind", lambda _hwnd: program)
     monkeypatch.setattr(screen._user32, "IsWindowVisible", lambda _hwnd: True)
-    monkeypatch.setattr(
-        screen._user32, "GetWindowTextLengthW", lambda _hwnd: len(title)
-    )
-
-    def get_text(_hwnd, buffer, _length):
-        buffer.value = title
-        return 0
+    monkeypatch.setattr(screen._user32, "GetWindowTextLengthW", lambda _hwnd: 12)
 
     def get_rect(_hwnd, out):
         # The argument arrives as a by-reference pointer; the structure it
@@ -44,7 +47,6 @@ def _one_window(monkeypatch, title: str = "Assetto Corsa", rect=(100, 50, 900, 6
         callback(ctypes.c_void_p(1234), 0)
         return True
 
-    monkeypatch.setattr(screen._user32, "GetWindowTextW", get_text)
     monkeypatch.setattr(screen._user32, "GetWindowRect", get_rect)
     monkeypatch.setattr(screen._user32, "EnumWindows", enumerate_windows)
 
@@ -72,20 +74,53 @@ def _a_window_that_takes_the_key(monkeypatch, minimised: bool = False):
     return shown, forwarded
 
 
-def test_the_window_is_found_by_the_name_the_game_gives_itself(monkeypatch) -> None:
-    """The window is found by name, so the key is never sent to another
-    program."""
+def test_the_window_is_found_by_the_program_that_owns_it(monkeypatch) -> None:
+    """The game's own program owns the window the key belongs to."""
     _one_window(monkeypatch)
 
     assert screen.the_game_window() == (100, 50, 800, 600)
 
 
-def test_a_window_with_another_name_is_not_the_game(monkeypatch) -> None:
-    """A window that does not carry the game's name is not where the key
-    goes."""
-    _one_window(monkeypatch, title="Notepad")
+def test_the_launcher_is_not_the_game(monkeypatch) -> None:
+    """Content Manager is up and the game is not, and that is not the game.
+
+    This is the fault that stopped a whole run: the launcher's title carries
+    the game's name, so it matched, the program said the game was already up,
+    started nothing, and pressed Enter at the launcher.
+    """
+    _one_window(monkeypatch, program="content manager.exe")
 
     assert screen.the_game_window() is None
+    assert screen.the_game_window_handle() is None
+
+
+def test_the_program_behind_a_window_is_the_name_of_its_exe(monkeypatch) -> None:
+    """The question asked of a window is answered by its process' own file."""
+    asked: list[int] = []
+
+    def open_process(_access, _inherit, pid):
+        asked.append(pid)
+        return 4321
+
+    def full_name(_handle, _flags, buffer, size):
+        buffer.value = r"C:\SteamLibrary\steamapps\common\assettocorsa\acs.exe"
+        size._obj.value = len(buffer.value)
+        return 1
+
+    closed: list[int] = []
+    monkeypatch.setattr(screen._kernel32, "OpenProcess", open_process)
+    monkeypatch.setattr(screen._kernel32, "QueryFullProcessImageNameW", full_name)
+    monkeypatch.setattr(screen._kernel32, "CloseHandle", lambda handle: closed.append(handle))
+
+    def thread_process(_hwnd, out):
+        out._obj.value = 777
+        return 1
+
+    monkeypatch.setattr(screen._user32, "GetWindowThreadProcessId", thread_process)
+
+    assert screen.the_program_behind(1234) == "acs.exe"
+    assert asked == [777]
+    assert closed == [4321], "the handle is let go of"
 
 
 def test_the_key_the_game_answers_is_enter() -> None:
@@ -231,7 +266,9 @@ def test_a_window_that_does_not_come_to_the_front_is_not_sent_a_key(
     sent: list[int] = []
     # Something else has the focus: the foreground call did not take.
     monkeypatch.setattr(screen._user32, "GetForegroundWindow", lambda: 999)
-    monkeypatch.setattr(screen._user32, "SendInput", lambda _count, _e, _s: sent.append(1))
+    monkeypatch.setattr(
+        screen._user32, "SendInput", lambda _count, _e, _s: sent.append(1)
+    )
 
     with pytest.raises(screen.ScreenError) as error:
         screen.press_drive(looks=1)
@@ -244,7 +281,7 @@ def test_a_game_that_is_not_up_is_never_sent_a_key(monkeypatch) -> None:
     """No window, no key, and a plain reason."""
     sent: list[int] = []
 
-    monkeypatch.setattr(screen, "the_game_window_handle", lambda: None)
+    monkeypatch.setattr(screen, "window_handle", lambda _program: None)
     monkeypatch.setattr(screen, "_press_enter", lambda: sent.append(1))
 
     with pytest.raises(screen.ScreenError) as error:
@@ -252,115 +289,3 @@ def test_a_game_that_is_not_up_is_never_sent_a_key(monkeypatch) -> None:
 
     assert not sent
     assert "did not come up" in str(error.value)
-
-
-def test_the_wait_starts_the_session_when_it_does_not_come(monkeypatch, capsys) -> None:
-    """The program starts the session rather than waiting for a person to.
-
-    The wait is given a short while first, and the key is sent only when the
-    session has not started on its own.
-    """
-    from acautotune import cli
-    from acautotune.reference.session import DriveError
-
-    monkeypatch.setattr(cli, "_session_hint", lambda _paths: "press Drive")
-    monkeypatch.setattr(
-        "acautotune.reference.screen.the_game_window", lambda: (0, 0, 800, 600)
-    )
-    pressed: list[str] = []
-    waits: list[float] = []
-
-    def fake_wait(timeout_s, _hint):
-        waits.append(timeout_s)
-        if len(waits) == 1:
-            raise DriveError("no session yet")
-        return "the car's state"
-
-    def fake_press():
-        pressed.append("pressed")
-
-    monkeypatch.setattr("acautotune.reference.screen.press_drive", fake_press)
-
-    state = cli._wait_for_the_session(fake_wait, None, 120.0)
-
-    assert state == "the car's state"
-    assert pressed == ["pressed"]
-    assert waits == [cli.PRESS_DRIVE_AFTER_S, 120.0]
-    assert "pressed Enter" in capsys.readouterr().out
-
-
-def test_the_wait_does_not_press_when_the_session_is_already_running(
-    monkeypatch, capsys
-) -> None:
-    """A session that is running is left alone."""
-    from acautotune import cli
-
-    monkeypatch.setattr(cli, "_session_hint", lambda _paths: "press Drive")
-    pressed: list[str] = []
-
-    def fake_wait(_timeout_s, _hint):
-        return "the car's state"
-
-    def fake_press():
-        pressed.append("pressed")
-
-    monkeypatch.setattr("acautotune.reference.screen.press_drive", fake_press)
-
-    state = cli._wait_for_the_session(fake_wait, None, 120.0)
-
-    assert state == "the car's state"
-    assert not pressed
-    assert "pressed Enter" not in capsys.readouterr().out
-
-
-def test_a_game_that_is_not_running_is_said_so(monkeypatch, capsys) -> None:
-    """A game that is not up has no menu to start a session from."""
-    from acautotune import cli
-    from acautotune.reference.session import DriveError
-
-    monkeypatch.setattr(cli, "_session_hint", lambda _paths: "press Drive")
-    monkeypatch.setattr("acautotune.reference.screen.the_game_window", lambda: None)
-    waits: list[float] = []
-
-    def fake_wait(timeout_s, _hint):
-        waits.append(timeout_s)
-        if len(waits) == 1:
-            raise DriveError("no session yet")
-        return "the car's state"
-
-    monkeypatch.setattr("acautotune.reference.screen.press_drive", lambda: None)
-
-    state = cli._wait_for_the_session(fake_wait, None, 120.0)
-
-    assert state == "the car's state"
-    printed = capsys.readouterr().out
-    assert "the game is not running" in printed
-    assert "--launch" in printed
-
-
-def test_a_key_that_could_not_be_sent_is_not_a_fault(monkeypatch, capsys) -> None:
-    """The program says what happened and keeps waiting."""
-    from acautotune import cli
-    from acautotune.reference.session import DriveError
-
-    monkeypatch.setattr(cli, "_session_hint", lambda _paths: "press Drive")
-    monkeypatch.setattr(
-        "acautotune.reference.screen.the_game_window", lambda: (0, 0, 800, 600)
-    )
-    waits: list[float] = []
-
-    def fake_wait(timeout_s, _hint):
-        waits.append(timeout_s)
-        if len(waits) == 1:
-            raise DriveError("no session yet")
-        return "the car's state"
-
-    def fake_press():
-        raise screen.ScreenError("the game's window did not come up")
-
-    monkeypatch.setattr("acautotune.reference.screen.press_drive", fake_press)
-
-    state = cli._wait_for_the_session(fake_wait, None, 120.0)
-
-    assert state == "the car's state"
-    assert "did not come up" in capsys.readouterr().out

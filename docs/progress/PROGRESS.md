@@ -3220,3 +3220,58 @@ to install.
 - `tests/test_a_paused_game_does_not_fill_the_log.py` is new, and
   `tests/test_bridge_patch.py` gains the two tests over the bridge's own
   decision.
+
+### The launcher was taken for the game
+
+The owner ran the whole search with `--launch` and it did not start the game:
+
+```
+the game is already up; the program presses Drive in it
+no session yet, so the program is starting one from the game's menu
+  the game's window could not be brought to the front, ...
+```
+
+then the program sat there. Three faults, in a line.
+
+The window was found by a word in its title, and the words tried were
+`assettocorsa` and `content manager`. Content Manager's title matched, so the
+program believed the game was up, `--launch` started nothing, the key was aimed
+at the launcher, and the check that the window came to the front was a check
+about a window that was never meant to be there.
+
+The wait then said what it saw and carried on, which reads well and is wrong:
+after a press that did not happen there is nothing to wait for, so it waited
+five minutes and looked stuck. It was reported as stuck, which is what it was.
+
+And a game started with `--launch` takes tens of seconds to open its menu, so a
+single Enter sent six seconds in is a press the menu never sees.
+
+A window is now identified by the program that owns it -- `acs.exe` -- and the
+title is not consulted. Verified on this machine, with Content Manager open and
+the game closed: the game's window is `None`, and the window list reads
+`content_manager.exe  Content Manager`. The name of the program lives in
+`reference/screen.py` and `reference/game.py` takes it from there, so the
+program that is started and the window that is looked for cannot drift apart.
+
+The key is sent, the session is given forty-five seconds, and the key is sent
+again if nothing came, up to three times, never while the patch is publishing a
+car. A run that cannot start a session stops with a sentence: the game is not
+running and `--launch` will start it, or the game is up and is not showing the
+menu that key starts a session from. `ADR-0035`.
+
+### Changed by this work
+
+- `src/acautotune/reference/screen.py`: the window is found by the program
+  behind it, `GAME_EXECUTABLE` names that program, and the title lookup and
+  `WINDOW_NAMES` are gone.
+- `src/acautotune/reference/game.py`: the program's name is imported from
+  `screen` rather than written down twice.
+- `src/acautotune/cli.py`: the press is repeated up to three times with a
+  forty-five second wait each, a session that is already on its way is never
+  pressed at, and a run that cannot start a session raises the error its callers
+  already report instead of waiting out the timeout.
+- `tests/test_screen.py` is rewritten around the owning program, and
+  `tests/test_starting_a_session.py` is new: the retry, the stop, and the two
+  reasons. `tests/test_starting_the_game.py` gains the fault end to end -- the
+  launcher open and the game started anyway.
+

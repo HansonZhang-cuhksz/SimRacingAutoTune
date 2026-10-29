@@ -98,3 +98,43 @@ def test_both_commands_can_start_the_game(command: str) -> None:
     )
 
     assert arguments.launch is True
+
+
+def test_the_launcher_being_open_does_not_stop_the_game_being_started(
+    monkeypatch, capsys
+) -> None:
+    """The fault that stopped a whole run, from end to end.
+
+    Content Manager was open, so a window whose name carries the game's was
+    up. The window was found by that name, the program took the launcher for
+    the game, said the game was already up, started nothing, brought the
+    launcher forward and tried to press Enter there -- and then waited five
+    minutes for a session nobody had asked the game for.
+    """
+    import ctypes
+
+    from acautotune.reference import screen
+
+    monkeypatch.setattr("acautotune.reference.csp.published", lambda: False)
+    monkeypatch.setattr(screen, "the_program_behind", lambda _hwnd: "content manager.exe")
+    monkeypatch.setattr(screen._user32, "IsWindowVisible", lambda _hwnd: True)
+    monkeypatch.setattr(screen._user32, "GetWindowTextLengthW", lambda _hwnd: 16)
+
+    def get_rect(_hwnd, out):
+        out._obj.left, out._obj.top, out._obj.right, out._obj.bottom = 0, 0, 900, 650
+        return 0
+
+    def enumerate_windows(callback, _lparam):
+        callback(ctypes.c_void_p(4321), 0)
+        return True
+
+    monkeypatch.setattr(screen._user32, "GetWindowRect", get_rect)
+    monkeypatch.setattr(screen._user32, "EnumWindows", enumerate_windows)
+    started: list[object] = []
+    monkeypatch.setattr(
+        "acautotune.reference.game.start_game", lambda *a, **k: started.append(a)
+    )
+
+    assert cli._start_the_game_if_asked(_paths(), _args(True)) is True
+    assert len(started) == 1, "Content Manager is not the game"
+    assert "already up" not in capsys.readouterr().out

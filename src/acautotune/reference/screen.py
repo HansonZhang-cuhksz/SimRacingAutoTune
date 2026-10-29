@@ -24,6 +24,7 @@ import time
 from ctypes import wintypes
 
 _user32 = ctypes.windll.user32
+_kernel32 = ctypes.windll.kernel32
 
 # The types the calls below are made with. A window handle is pointer sized,
 # so a call that answers with one has to say so: the default answer is a
@@ -44,10 +45,30 @@ _user32.BringWindowToTop.restype = wintypes.BOOL
 _user32.IsIconic.argtypes = (wintypes.HWND,)
 _user32.ShowWindow.argtypes = (wintypes.HWND, ctypes.c_int)
 _user32.GetWindowRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
+_kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+_kernel32.OpenProcess.restype = wintypes.HANDLE
+_kernel32.QueryFullProcessImageNameW.argtypes = (
+    wintypes.HANDLE,
+    wintypes.DWORD,
+    wintypes.LPWSTR,
+    ctypes.POINTER(wintypes.DWORD),
+)
+_kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+_kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
 
-#: The window names the game's interface is found by. The launcher and
-#: the game itself both carry the game's name in their title.
-WINDOW_NAMES = ("assettocorsa", "content manager")
+#: The game's own program. The window that belongs to this program is the one
+#: the key belongs to, and that is how the window is told from every other
+#: window on the screen.
+#:
+#: A window was once found by the name in its title, and Content Manager's
+#: title carries the game's name -- so the program took the launcher for the
+#: game, decided the game was already running, never started it, and then
+#: brought the launcher forward and tried to press Enter there.
+GAME_EXECUTABLE = "acs.exe"
+
+#: The right to ask a process what its own program is. Asking is all that is
+#: done with it.
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 
 #: The key the game's menu answers with: Enter, which its Drive button is
 #: the default of.
@@ -120,35 +141,60 @@ class _INPUT(ctypes.Structure):
     )
 
 
-def window_handle(title_part: str) -> int | None:
-    """The window whose title carries the given text, as a handle.
+def the_program_behind(hwnd: int) -> str:
+    """The name of the program that owns a window, or an empty string.
 
-    The game and the launcher report themselves by name, so the window is
-    found by that name rather than by where the mouse happens to be. The
-    window that answers first is the one that is up.
+    A window is a window: it says nothing about what drew it. The program that
+    owns it does, and that is the question that matters, because Content
+    Manager's title carries the game's name and Assetto Corsa's does not have
+    to.
+    """
+    pid = wintypes.DWORD()
+    _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    if not pid.value:
+        return ""
+    handle = _kernel32.OpenProcess(
+        _PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value
+    )
+    if not handle:
+        return ""
+    try:
+        size = wintypes.DWORD(32768)
+        buffer = ctypes.create_unicode_buffer(size.value)
+        if not _kernel32.QueryFullProcessImageNameW(
+            handle, 0, buffer, ctypes.byref(size)
+        ):
+            return ""
+        return buffer.value.rsplit("\\", 1)[-1].lower()
+    finally:
+        _kernel32.CloseHandle(handle)
+
+
+def window_handle(program: str) -> int | None:
+    """The visible window owned by the program of that name, as a handle.
+
+    The window that answers first is the one that is up.
     """
     found: list[int] = []
 
     @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
     def each(hwnd, _lparam):
-        if _user32.IsWindowVisible(hwnd):
-            length = _user32.GetWindowTextLengthW(hwnd)
-            if length > 0:
-                buffer = ctypes.create_unicode_buffer(length + 1)
-                _user32.GetWindowTextW(hwnd, buffer, length + 1)
-                title = buffer.value.replace(" ", "").lower()
-                if title_part.replace(" ", "") in title:
-                    found.append(int(hwnd))
+        if (
+            _user32.IsWindowVisible(hwnd)
+            and _user32.GetWindowTextLengthW(hwnd) > 0
+            and the_program_behind(hwnd) == program
+        ):
+            found.append(int(hwnd))
         return True
 
     _user32.EnumWindows(each, 0)
     return found[0] if found else None
 
 
-def window_rect(title_part: str) -> tuple[int, int, int, int] | None:
-    """The window whose title carries the given text, as left, top, width,
+def window_rect(program: str) -> tuple[int, int, int, int] | None:
+    """The window owned by the program of that name, as left, top, width,
     height."""
-    hwnd = window_handle(title_part)
+    hwnd = window_handle(program)
     if hwnd is None:
         return None
     rect = wintypes.RECT()
@@ -163,20 +209,12 @@ def window_rect(title_part: str) -> tuple[int, int, int, int] | None:
 
 def the_game_window_handle() -> int | None:
     """The handle the key belongs to, or None when the game is not up."""
-    for name in WINDOW_NAMES:
-        hwnd = window_handle(name)
-        if hwnd is not None:
-            return hwnd
-    return None
+    return window_handle(GAME_EXECUTABLE)
 
 
 def the_game_window() -> tuple[int, int, int, int] | None:
     """The window the key belongs in, as left, top, width, height."""
-    for name in WINDOW_NAMES:
-        rect = window_rect(name)
-        if rect is not None:
-            return rect
-    return None
+    return window_rect(GAME_EXECUTABLE)
 
 
 def _bring_forward(hwnd: int) -> None:

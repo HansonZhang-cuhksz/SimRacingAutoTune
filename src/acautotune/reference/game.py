@@ -20,10 +20,12 @@ import time
 from pathlib import Path
 
 from .csp import published
+from .screen import GAME_EXECUTABLE
 
 #: The game's own program. The other executable in the folder is the
-#: launcher, which shows menus for a person to click.
-GAME_EXECUTABLE = "acs.exe"
+#: launcher, which shows menus for a person to click. The name lives beside
+#: the window lookup, because that lookup tells the game's window from every
+#: other window by this same name.
 
 #: How long the program waits for the game to come up, in seconds.
 START_TIMEOUT_S = 120.0

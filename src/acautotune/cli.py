@@ -46,6 +46,21 @@ RESTART_SETTLE_S = 3.0
 #: the game takes a few seconds to show its menu.
 PRESS_DRIVE_AFTER_S = 6.0
 
+#: How many times the game's menu is handed an Enter before the run says the
+#: session would not start.
+#:
+#: More than once because the game takes tens of seconds to open its menu
+#: after it is started: a single press sent while the game is still loading is
+#: a press the menu never sees, and the run would then wait out its whole
+#: timeout for a session nobody asked for. Bounded because a game that will
+#: not start is a fault to be reported, not waited on.
+PRESS_DRIVE_ATTEMPTS = 3
+
+#: How long each press is given to produce a session, in seconds. Long enough
+#: for a track to load, short enough that three of them still finish inside a
+#: minute and a half.
+PRESS_DRIVE_WAIT_S = 45.0
+
 #: The word that makes the conversation write the change it was given.
 APPLY_COMMAND = "apply"
 
@@ -3387,16 +3402,19 @@ def _wait_for_the_session(wait, paths: AcPaths, timeout_s: float):
     """Wait for the session, and start it if the game is waiting at its menu.
 
     The game waits at its menu for somebody to press Drive, and the program
-    starts it itself: it finds the game's window and hands its menu an Enter,
-    which is the key the game's own menu starts the session with. The wait is
-    given a short while first, so that a session that is already running is
-    not disturbed, and the key is only sent when the session has not come on
-    its own.
+    starts it itself: it finds the game's own window -- by the program behind
+    it, not by a word in a title -- brings it forward, and hands it an Enter,
+    which is the key the game's own menu starts the session with.
 
-    A game that is not showing its window is not a fault here. The program
-    says what it saw and keeps waiting, because the session may still start.
+    The key is only sent when there is no session and the game is up. When
+    neither is true nothing can be started from here, so the reason is given
+    and the command stops: a run that waits five minutes for a session nobody
+    asked the game for is a run that looks stuck, and that is exactly how it
+    was reported.
     """
+    from .reference.csp import published
     from .reference.screen import ScreenError, press_drive, the_game_window
+    from .reference.session import DriveError
 
     try:
         return wait(PRESS_DRIVE_AFTER_S, _session_hint(paths))
@@ -3405,26 +3423,56 @@ def _wait_for_the_session(wait, paths: AcPaths, timeout_s: float):
         pass
 
     if the_game_window() is None:
-        console.print(
-            "[yellow]the game is not running, so there is no menu to start a "
-            "session from[/]"
+        raise DriveError(
+            "the game is not running, so there is no menu to start a session from. "
+            "Pass --launch and the program starts the game itself, or start the game "
+            "and run this again"
         )
-        console.print(
-            "  start the game and run this again, or pass --launch and the program "
-            "starts it and starts the session itself"
-        )
+
+    if published():
+        # The patch is publishing a car, so a session is already running and
+        # there is no menu to press. An Enter sent now would go to whatever
+        # the game has on screen.
         return wait(timeout_s, _session_hint(paths))
 
     console.print(
         "no session yet, so the program is starting one from the game's menu"
     )
-    try:
-        press_drive()
-        console.print("  pressed Enter at the game's menu, which starts the session")
-    except ScreenError as error:
-        console.print(f"  [yellow]{error}[/]")
+    if published():
+        # The session appeared while the wait was being decided, so there is
+        # no menu to press and nothing to do but wait for it.
+        return wait(timeout_s, _session_hint(paths))
 
-    return wait(timeout_s, _session_hint(paths))
+    for attempt in range(1, PRESS_DRIVE_ATTEMPTS + 1):
+        try:
+            press_drive()
+        except ScreenError as error:
+            raise DriveError(
+                f"the session could not be started, so this run is stopped: {error}"
+            ) from None
+        console.print(
+            "  pressed Enter at the game's menu, which starts the session"
+            + ("" if attempt == 1 else f" (press {attempt} of {PRESS_DRIVE_ATTEMPTS})")
+        )
+        try:
+            return wait(min(PRESS_DRIVE_WAIT_S, timeout_s), _session_hint(paths))
+        except DriveError:
+            if attempt == PRESS_DRIVE_ATTEMPTS:
+                raise DriveError(
+                    f"the session did not start after {attempt} presses of Enter at the "
+                    f"game's menu, so this run is stopped. The game is up, and it is not "
+                    f"showing the menu that key starts a session from"
+                ) from None
+            console.print(
+                "[dim]  no session yet; the game may still be loading, so the key is "
+                "sent again[/]"
+            )
+            if published():
+                return wait(timeout_s, _session_hint(paths))
+
+    raise DriveError(
+        "the session did not start, so this run is stopped"
+    )
 
 
 def _session_hint(paths: AcPaths) -> str:
