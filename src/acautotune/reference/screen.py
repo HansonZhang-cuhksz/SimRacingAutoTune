@@ -81,6 +81,9 @@ _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 #: button from a known starting place.
 VK_RETURN = 0x0D
 VK_DOWN = 0x28
+#: Alt on its own. Pressed only to tell the operating system that a person is
+#: here, which is what lets the next request for the foreground through.
+VK_MENU = 0x12
 _KEYEVENTF_KEYUP = 0x0002
 _INPUT_KEYBOARD = 1
 
@@ -188,10 +191,12 @@ def the_program_behind(hwnd: int) -> str:
         _kernel32.CloseHandle(handle)
 
 
-def window_handle(program: str) -> int | None:
-    """The visible window owned by the program of that name, as a handle.
+def windows_of(program: str) -> list[int]:
+    """Every visible, titled window owned by the program of that name.
 
-    The window that answers first is the one that is up.
+    More than one, while the game is starting: a program can show a small
+    window of its own before it draws its interface, and a key sent to the
+    small one is a key the menu never sees.
     """
     found: list[int] = []
 
@@ -206,7 +211,28 @@ def window_handle(program: str) -> int | None:
         return True
 
     _user32.EnumWindows(each, 0)
-    return found[0] if found else None
+    return found
+
+
+def _area(hwnd: int) -> int:
+    """How many pixels a window covers, so the largest can be picked."""
+    rect = wintypes.RECT()
+    _user32.GetWindowRect(hwnd, ctypes.byref(rect))
+    return max(0, rect.right - rect.left) * max(0, rect.bottom - rect.top)
+
+
+def the_largest(handles: list[int]) -> int:
+    """The window among these that the interface is drawn in."""
+    return max(handles, key=_area)
+
+
+def window_handle(program: str) -> int | None:
+    """The window owned by the program of that name, as a handle.
+
+    The largest one, because that is the one the interface is in.
+    """
+    handles = windows_of(program)
+    return the_largest(handles) if handles else None
 
 
 def window_rect(program: str) -> tuple[int, int, int, int] | None:
@@ -235,11 +261,8 @@ def the_game_window() -> tuple[int, int, int, int] | None:
     return window_rect(GAME_EXECUTABLE)
 
 
-def _bring_forward(hwnd: int) -> None:
-    """Give the window the foreground, so the key reaches its menu.
-
-    A window that was minimised is restored first; a key aimed at a
-    minimised window is a key the game never sees.
+def _raise_one(hwnd: int) -> None:
+    """Give one window the foreground, and put it back if it was minimised.
 
     The operating system refuses to hand the foreground to a program that is
     not itself in front -- which is the usual case here, because the command
@@ -247,11 +270,6 @@ def _bring_forward(hwnd: int) -> None:
     join the input state of the window that does have the foreground for the
     length of the call, so the request comes from a program the system
     counts as being in front. The join is undone afterwards whatever happens.
-
-    The window is then checked to be the one in front. An Enter sent while
-    another window has the focus goes to that window instead, which is the
-    same failure as a click aimed at a place that was not recognised -- so it
-    is reported rather than sent blind.
     """
     if _user32.IsIconic(hwnd):
         _user32.ShowWindow(hwnd, 9)  # SW_RESTORE
@@ -274,13 +292,66 @@ def _bring_forward(hwnd: int) -> None:
                 False,
             )
 
-    time.sleep(SETTLE_S)
-    if _user32.GetForegroundWindow() != hwnd:
-        raise ScreenError(
-            "the game's window could not be brought to the front, so an Enter would "
-            "have gone to whatever window has the focus instead. Click once on the "
-            "game's window and run this again"
-        )
+
+def _try_to_raise(handles: list[int]) -> int | None:
+    """Raise each window in turn, and answer the one that ended up in front."""
+    for hwnd in handles:
+        _raise_one(hwnd)
+        time.sleep(SETTLE_S)
+        front = _user32.GetForegroundWindow()
+        if front and the_program_behind(front) == GAME_EXECUTABLE:
+            return int(front)
+    return None
+
+
+def _bring_the_game_to_the_front(handles: list[int]) -> int:
+    """Bring the game to the front, and answer the window that ended up there.
+
+    It is the *program* that has to be in front, not a particular window of
+    it. A game shows more than one window while it starts -- a small one of
+    its own, then the one its interface is drawn in -- and which of them the
+    system puts in front is not ours to choose. Asking whether one named
+    window happened to be in front failed on exactly that: the game was in
+    front, and the program said it could not bring it forward, so it gave up
+    before moving the pointer or pressing anything.
+
+    Every window of the game is tried, largest first, because the largest is
+    the one the interface is drawn in. Whatever the system ends up putting in
+    front is taken, as long as it belongs to the game.
+
+    If the system refuses every request, a lone Alt press is sent -- the
+    smallest input that lifts the refusal -- and the whole list is tried once
+    more. If something else is still in front then, the run stops here: the
+    only key that has been sent is that Alt, and a menu key aimed at another
+    program's window would click a button nobody asked for.
+    """
+    largest = the_largest(handles)
+    front = _user32.GetForegroundWindow()
+    if front and the_program_behind(front) == GAME_EXECUTABLE:
+        if int(front) == largest:
+            # The game is in front through the window the menu is in, so
+            # there is nothing to do and nothing to disturb.
+            return int(front)
+        if _user32.IsIconic(front):
+            _user32.ShowWindow(front, 9)
+
+    ordered = [largest] + [other for other in handles if other != largest]
+    in_front = _try_to_raise(ordered)
+    if in_front is not None:
+        return in_front
+
+    # The system can refuse the request outright, and it keeps refusing until
+    # it has seen some input.
+    _press_key(VK_MENU)
+    in_front = _try_to_raise(ordered)
+    if in_front is not None:
+        return in_front
+
+    raise ScreenError(
+        "the game's window could not be brought to the front, so a key would have "
+        "gone to whatever window has the focus instead. Click once on the game's "
+        "window and run this again"
+    )
 
 
 def _press_key(key: int) -> None:
@@ -342,18 +413,18 @@ def press_drive(looks: int = LOOKS, look_interval_s: float = LOOK_INTERVAL_S) ->
     The game's window is looked for a number of times first, because the game
     can take a moment to open its window after it starts.
     """
-    hwnd = None
+    handles: list[int] = []
     for _look in range(looks):
-        hwnd = the_game_window_handle()
-        if hwnd is not None:
+        handles = windows_of(GAME_EXECUTABLE)
+        if handles:
             break
         time.sleep(look_interval_s)
-    if hwnd is None:
+    if not handles:
         raise ScreenError(
             f"the game's window did not come up in {looks} looks, so there is "
             "no menu to start a session from"
         )
-    _bring_forward(hwnd)
-    _put_the_mouse_in_the_corner(hwnd)
+    front = _bring_the_game_to_the_front(handles)
+    _put_the_mouse_in_the_corner(front)
     _press_key(VK_DOWN)
     _press_key(VK_RETURN)

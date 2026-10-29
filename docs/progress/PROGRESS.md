@@ -3353,5 +3353,49 @@ stay; the restart is the only one of them that is a request. `ADR-0037`.
   frame bound, the bytes are where the patch reads them, and a run clears the
   controls before asking anything.
 
+### The program asked for one window to be in front, and gave up when it was not
+
+The restart fix worked: the endless reloading stopped. The next run started the
+game, the window showed a few frames and settled, and then the program did
+nothing at all -- no pointer to the corner, no arrow, no Enter. Nothing said the
+menu had failed; it stopped in the step before the first of those, which is
+bringing the game to the front.
+
+Three faults met in that step.
+
+It demanded one **handle** be the window in front: the handle the window list
+happened to yield first for `acs.exe`. The game shows more than one window while
+it starts, Windows chooses which to put in front, and when the choice was not
+the handle the program had picked the check failed with the game plainly in
+front. The message named nothing the owner could act on.
+
+It picked the first window rather than the interface: list order is not size
+order, and the interface is in the largest.
+
+And it gave up after a single refusal, although the system refuses the
+foreground until it has seen input, which is a known and small thing to fix.
+
+Now the **program** is what has to be in front: after the request, the game is
+front when the window in front belongs to `acs.exe`, whichever of its windows
+that is. Every window of the game is collected, the largest is the one raised
+and the one whose corner the pointer goes to, and the corner is taken from the
+window that ended up in front so the pointer and the keys belong to the same
+window. If raising is refused, a lone Alt press lifts the refusal and the list
+is tried once more. If the game is still not in front, the run stops before any
+menu key is sent -- the only key that may have gone is that Alt. `ADR-0038`.
+
+### Changed by this work
+
+- `src/acautotune/reference/screen.py`: `windows_of` collects every window of
+  the game, `the_largest` picks the interface, `_bring_the_game_to_the_front`
+  answers the window that ended up in front and re-tries behind a lone Alt, and
+  `_press_enter` is gone in favour of `_press_key`, which both keys and that Alt
+  use.
+- `tests/test_screen.py` distinguishes the game's window from another program's
+  by handle, so the foreground check is tested for what it is; two tests are new
+  -- a splash window is not mistaken for the interface, and a game in front
+  through the wrong one of its windows is raised rather than abandoned.
+
+
 
 

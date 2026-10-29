@@ -25,15 +25,24 @@ import pytest
 
 from acautotune.reference import screen
 
+GAME = 1234
+OTHER = 999
+
 
 def _one_window(monkeypatch, program: str = "acs.exe", rect=(100, 50, 900, 650)):
     """Stand one window in for the whole window list, owned by `program`.
 
     Every window call the module makes goes through the stand-in, because the
     window list of the machine running the tests holds whatever the owner has
-    open.
+    open. Only the window the list yields belongs to `program`; every other
+    handle belongs to something else, which is what lets a test tell the game
+    from the program somebody is looking at.
     """
-    monkeypatch.setattr(screen, "the_program_behind", lambda _hwnd: program)
+    monkeypatch.setattr(
+        screen,
+        "the_program_behind",
+        lambda hwnd: program if hwnd == GAME else "explorer.exe",
+    )
     monkeypatch.setattr(screen._user32, "IsWindowVisible", lambda _hwnd: True)
     monkeypatch.setattr(screen._user32, "GetWindowTextLengthW", lambda _hwnd: 12)
 
@@ -44,7 +53,7 @@ def _one_window(monkeypatch, program: str = "acs.exe", rect=(100, 50, 900, 650))
         return 0
 
     def enumerate_windows(callback, _lparam):
-        callback(ctypes.c_void_p(1234), 0)
+        callback(ctypes.c_void_p(GAME), 0)
         return True
 
     monkeypatch.setattr(screen._user32, "GetWindowRect", get_rect)
@@ -52,7 +61,12 @@ def _one_window(monkeypatch, program: str = "acs.exe", rect=(100, 50, 900, 650))
 
 
 def _a_window_that_takes_the_key(monkeypatch, minimised: bool = False):
-    """The rest of the window calls, for a path that sends the key."""
+    """The rest of the window calls, for a path that raises the game's window.
+
+    The window in front starts as somebody else's, and taking the front is
+    what moves it to the game -- which is the state the module then checks.
+    """
+    front = {"window": OTHER}
     monkeypatch.setattr(screen._user32, "IsIconic", lambda _hwnd: minimised)
     shown: list[tuple[int, int]] = []
     monkeypatch.setattr(
@@ -60,18 +74,18 @@ def _a_window_that_takes_the_key(monkeypatch, minimised: bool = False):
         "ShowWindow",
         lambda hwnd, how: shown.append((hwnd, how)) or 0,
     )
-    forwarded: list[int] = []
-    monkeypatch.setattr(
-        screen._user32,
-        "SetForegroundWindow",
-        lambda hwnd: forwarded.append(hwnd) or 1,
-    )
-    # The window the foreground call aimed at is the one that ends up in
-    # front, which is what the module checks before sending the key.
-    monkeypatch.setattr(screen._user32, "GetForegroundWindow", lambda: 1234)
+    raised: list[int] = []
+
+    def take_the_front(hwnd):
+        raised.append(hwnd)
+        front["window"] = hwnd
+        return 1
+
+    monkeypatch.setattr(screen._user32, "SetForegroundWindow", take_the_front)
+    monkeypatch.setattr(screen._user32, "GetForegroundWindow", lambda: front["window"])
     monkeypatch.setattr(screen._user32, "BringWindowToTop", lambda _hwnd: 1)
     monkeypatch.setattr(screen, "SETTLE_S", 0.0)
-    return shown, forwarded
+    return shown, raised, front
 
 
 def test_the_window_is_found_by_the_program_that_owns_it(monkeypatch) -> None:
@@ -152,7 +166,7 @@ def test_drive_is_reached_by_the_corner_the_arrow_and_enter(monkeypatch) -> None
     down arrow selects the first button, and Enter clicks it.
     """
     _one_window(monkeypatch)
-    _shown, forwarded = _a_window_that_takes_the_key(monkeypatch)
+    _shown, raised, _front = _a_window_that_takes_the_key(monkeypatch)
     monkeypatch.setattr(screen, "BETWEEN_KEYS_S", 0.0)
     order: list[object] = []
 
@@ -180,7 +194,7 @@ def test_drive_is_reached_by_the_corner_the_arrow_and_enter(monkeypatch) -> None
 
     screen.press_drive(looks=1)
 
-    assert forwarded == [1234], "the game's window is given the foreground first"
+    assert raised == [GAME], "the game's window is given the foreground first"
     assert order == [
         ("pointer", 100 + screen.CORNER_INSET_PX, 50 + screen.CORNER_INSET_PX),
         ("key", screen.VK_DOWN),
@@ -193,15 +207,113 @@ def test_drive_is_reached_by_the_corner_the_arrow_and_enter(monkeypatch) -> None
         assert presses[1] == (presses[0][0], screen._KEYEVENTF_KEYUP), "and comes up"
 
 
-def test_a_window_that_is_minimised_is_put_back_before_the_key(monkeypatch) -> None:
-    """A key aimed at a minimised window is a key the game never sees."""
-    _one_window(monkeypatch)
-    shown, _forwarded = _a_window_that_takes_the_key(monkeypatch, minimised=True)
+def test_a_splash_window_is_not_mistaken_for_the_interface(monkeypatch) -> None:
+    """The game shows a small window of its own while it starts.
+
+    Two windows belong to the same program, and the interface is drawn in the
+    larger one. The largest is therefore the one to raise, and the one the
+    handle answers with -- a key sent to the small one is a key the menu never
+    sees.
+    """
+    splash = 1234
+    menu = 4321
+    monkeypatch.setattr(
+        screen, "the_program_behind", lambda hwnd: "acs.exe" if hwnd in (splash, menu) else "explorer.exe"
+    )
+    monkeypatch.setattr(screen._user32, "IsWindowVisible", lambda _hwnd: True)
+    monkeypatch.setattr(screen._user32, "GetWindowTextLengthW", lambda _hwnd: 12)
+
+    def get_rect(hwnd, out):
+        if hwnd == menu:
+            out._obj.left, out._obj.top, out._obj.right, out._obj.bottom = 0, 0, 1920, 1080
+        else:
+            out._obj.left, out._obj.top, out._obj.right, out._obj.bottom = 560, 240, 1360, 840
+        return 0
+
+    def enumerate_windows(callback, _lparam):
+        callback(ctypes.c_void_p(splash), 0)
+        callback(ctypes.c_void_p(menu), 0)
+        return True
+
+    monkeypatch.setattr(screen._user32, "GetWindowRect", get_rect)
+    monkeypatch.setattr(screen._user32, "EnumWindows", enumerate_windows)
+
+    assert screen.windows_of("acs.exe") == [splash, menu]
+    assert screen.the_game_window_handle() == menu, "the interface is in the larger one"
+
+
+def test_the_game_in_front_through_another_of_its_windows_is_raised(
+    monkeypatch,
+) -> None:
+    """The game is in front, but through a window the menu is not in.
+
+    Asking whether one named window was in front failed on exactly this: the
+    game was in front, the program said it could not bring it forward, and it
+    gave up before moving the pointer or pressing a key.
+    """
+    splash = 1234
+    menu = 4321
+    monkeypatch.setattr(
+        screen, "the_program_behind", lambda hwnd: "acs.exe" if hwnd in (splash, menu) else "explorer.exe"
+    )
+    monkeypatch.setattr(screen._user32, "IsWindowVisible", lambda _hwnd: True)
+    monkeypatch.setattr(screen._user32, "GetWindowTextLengthW", lambda _hwnd: 12)
+
+    def get_rect(hwnd, out):
+        if hwnd == menu:
+            out._obj.left, out._obj.top, out._obj.right, out._obj.bottom = 0, 0, 1920, 1080
+        else:
+            out._obj.left, out._obj.top, out._obj.right, out._obj.bottom = 560, 240, 1360, 840
+        return 0
+
+    def enumerate_windows(callback, _lparam):
+        callback(ctypes.c_void_p(splash), 0)
+        callback(ctypes.c_void_p(menu), 0)
+        return True
+
+    monkeypatch.setattr(screen._user32, "GetWindowRect", get_rect)
+    monkeypatch.setattr(screen._user32, "EnumWindows", enumerate_windows)
+
+    front = {"window": splash}
+    monkeypatch.setattr(screen._user32, "GetForegroundWindow", lambda: front["window"])
+    raised: list[int] = []
+
+    def take_the_front(hwnd):
+        raised.append(hwnd)
+        front["window"] = hwnd
+        return 1
+
+    monkeypatch.setattr(screen._user32, "SetForegroundWindow", take_the_front)
+    monkeypatch.setattr(screen._user32, "BringWindowToTop", lambda _hwnd: 1)
+    monkeypatch.setattr(screen._user32, "IsIconic", lambda _hwnd: False)
+    monkeypatch.setattr(screen, "SETTLE_S", 0.0)
+    monkeypatch.setattr(screen, "BETWEEN_KEYS_S", 0.0)
+    moved: list[tuple[int, int]] = []
+
+    def move(x, y):
+        moved.append((x, y))
+        return 1
+
+    monkeypatch.setattr(screen._user32, "SetCursorPos", move)
     monkeypatch.setattr(screen._user32, "SendInput", lambda count, _e, _s: count)
 
     screen.press_drive(looks=1)
 
-    assert shown == [(1234, 9)], "SW_RESTORE, which is what puts it back"
+    assert raised == [menu], "the window the menu is in is the one raised"
+    assert moved == [(screen.CORNER_INSET_PX, screen.CORNER_INSET_PX)], (
+        "and the pointer goes to that window's corner, not the splash's"
+    )
+
+
+def test_a_window_that_is_minimised_is_put_back_before_the_key(monkeypatch) -> None:
+    """A key aimed at a minimised window is a key the game never sees."""
+    _one_window(monkeypatch)
+    shown, _raised, _front = _a_window_that_takes_the_key(monkeypatch, minimised=True)
+    monkeypatch.setattr(screen._user32, "SendInput", lambda count, _e, _s: count)
+
+    screen.press_drive(looks=1)
+
+    assert shown == [(GAME, 9)], "SW_RESTORE, which is what puts it back"
 
 
 def test_the_foreground_is_borrowed_when_another_window_has_it(monkeypatch) -> None:
@@ -213,13 +325,11 @@ def test_the_foreground_is_borrowed_when_another_window_has_it(monkeypatch) -> N
     afterwards, whatever happens.
     """
     _one_window(monkeypatch)
-    _a_window_that_takes_the_key(monkeypatch)
-    front = {"window": 999}
-    monkeypatch.setattr(screen._user32, "GetForegroundWindow", lambda: front["window"])
+    _shown, _raised, _front = _a_window_that_takes_the_key(monkeypatch)
     monkeypatch.setattr(
         screen._user32,
         "GetWindowThreadProcessId",
-        lambda hwnd, _process: 11 if hwnd == 999 else 22,
+        lambda hwnd, _process: 11 if hwnd == OTHER else 22,
     )
     attached: list[tuple[int, int, bool]] = []
     monkeypatch.setattr(
@@ -227,12 +337,6 @@ def test_the_foreground_is_borrowed_when_another_window_has_it(monkeypatch) -> N
         "AttachThreadInput",
         lambda one, other, on: attached.append((one, other, on)) or 1,
     )
-
-    def take_the_front(hwnd):
-        front["window"] = hwnd
-        return 1
-
-    monkeypatch.setattr(screen._user32, "SetForegroundWindow", take_the_front)
     monkeypatch.setattr(screen._user32, "SendInput", lambda count, _e, _s: count)
 
     screen.press_drive(looks=1)
@@ -247,7 +351,8 @@ def test_the_foreground_is_not_borrowed_from_a_window_that_is_already_it(
 ) -> None:
     """Nothing to join when the game is already the window in front."""
     _one_window(monkeypatch)
-    _a_window_that_takes_the_key(monkeypatch)
+    _shown, raised, front = _a_window_that_takes_the_key(monkeypatch)
+    front["window"] = GAME
     attached: list[tuple[int, int, bool]] = []
     monkeypatch.setattr(
         screen._user32,
@@ -259,6 +364,7 @@ def test_the_foreground_is_not_borrowed_from_a_window_that_is_already_it(
     screen.press_drive(looks=1)
 
     assert not attached
+    assert not raised, "the game is already in front, so nothing is raised"
 
 
 def test_a_key_the_system_did_not_take_is_not_reported_as_pressed(
@@ -278,24 +384,35 @@ def test_a_key_the_system_did_not_take_is_not_reported_as_pressed(
 def test_a_window_that_does_not_come_to_the_front_is_not_sent_a_key(
     monkeypatch,
 ) -> None:
-    """An Enter sent with another window in front goes to that window.
+    """A key sent with another program in front goes to that program.
 
-    That is the same failure as a click aimed at a place that was not
-    recognised, so it is reported instead of sent.
+    The only key that may be sent is the lone Alt, which is what asks the
+    system to let the next request through; it is not a menu key. The down
+    arrow and Enter, which would click a button in whatever has the focus,
+    are never sent.
     """
     _one_window(monkeypatch)
-    _a_window_that_takes_the_key(monkeypatch)
-    sent: list[int] = []
-    # Something else has the focus: the foreground call did not take.
-    monkeypatch.setattr(screen._user32, "GetForegroundWindow", lambda: 999)
-    monkeypatch.setattr(
-        screen._user32, "SendInput", lambda _count, _e, _s: sent.append(1)
-    )
+    _shown, _raised, front = _a_window_that_takes_the_key(monkeypatch)
+    keys: list[int] = []
+
+    def refuse(hwnd):
+        # The system did not take the request: somebody else stays in front.
+        front["window"] = OTHER
+        return 0
+
+    def record(count, events, _size):
+        keys.append(events[0].union.ki.wVk)
+        return count
+
+    monkeypatch.setattr(screen._user32, "SetForegroundWindow", refuse)
+    monkeypatch.setattr(screen._user32, "SendInput", record)
 
     with pytest.raises(screen.ScreenError) as error:
         screen.press_drive(looks=1)
 
-    assert not sent, "no key is sent blind"
+    assert screen.VK_DOWN not in keys, "the menu is never driven at another program"
+    assert screen.VK_RETURN not in keys
+    assert keys == [screen.VK_MENU], "the only key is the one that asks for the front"
     assert "could not be brought to the front" in str(error.value)
 
 
