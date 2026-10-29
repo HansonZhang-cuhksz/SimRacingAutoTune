@@ -27,10 +27,19 @@ def no_real_state(tmp_path: Path, monkeypatch):
     """
     from acautotune.diagnosis import instruction as instruction_module
     from acautotune.paths import AcPaths, discover
+    from acautotune.reference import channel as channel_module
 
     monkeypatch.setattr(
         instruction_module, "DEFAULT_PATH", tmp_path / "instruction.json"
     )
+
+    # The file that tells the app in the game whether the program is driving.
+    # It is a scratch file too, and this is not tidiness: the app reads the
+    # real one, so a test that wrote it would hand the driver's car to the
+    # autopilot and set it lapping while the test ran.
+    telemetry = tmp_path / "telemetry"
+    telemetry.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(channel_module, "DRIVE_FILE", telemetry / "drive.txt")
 
     # The same for the bridge in the game. The test is about the loop's own
     # control flow, and the build installed in the game is the owner's to

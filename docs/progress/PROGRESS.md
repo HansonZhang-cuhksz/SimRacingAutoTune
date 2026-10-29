@@ -3644,7 +3644,61 @@ the entry understeer ratio fell from 1.4884 to 1.4636 -- and the pace said
 says nothing`. Four laps is enough to see a mechanism move and not enough to
 time it, and the tool says which of the two it has.
 
-### The same fault was in two more commands
+### What a round of a given size can see
+
+The comparison calls a difference a result when it clears twice the standard
+error of the difference of the two means, so the smallest change a round can
+see follows from the laps it drove and from how much the car's own laps
+scatter. Measured over the 82 clean laps of the 106-lap session: a lap's
+standard deviation is **0.0447 s** and the spread is 0.197 s.
+
+    laps a round   smallest change it can see
+         4              0.063 s
+         8              0.045 s
+        12              0.037 s
+        16              0.032 s
+        24              0.026 s
+        40              0.020 s
+
+So eight laps a round resolves about 0.045 s, and the changes this car has
+been given are worth 0.027 to 0.077 s. The search is working at its own
+resolution limit, which is the honest reason it converges slowly: eight laps
+can see one click of toe and cannot separate two clicks of it.
+
+Before the pit laps were left out, the same eight-lap rounds reported a
+yardstick of 0.111 s -- a round that could see a tenth of a second. The
+distance between 0.111 and 0.045 is the car standing in its pit box, counted
+as a lap of the car on the track.
+
+### The first round measured somebody else's laps
+
+A three-round search started against the game that was already up failed at
+round one:
+
+    round 1 of 3
+    the game counted 4 lap(s) and then nothing for 180 seconds; the car is not driving
+
+The session already held four laps from the four-lap stint before it. Round
+one does not restart (ADR-0039), which is right for a session the program has
+just started and wrong for a session that was already running: it took the
+four laps as its own and waited for five more that were never going to be
+driven.
+
+The rule is now: the first round restarts unless the session has no laps in
+it. The question is answered from the newest log the bridge wrote, by the same
+reader the round uses to know when its own laps are done.
+`ADR-0042`.
+
+The hand-back was exercised on that failure and worked -- the program printed
+`the car is handed back to the game`, the flag went to `active=0`, and the car
+stopped. Before today that failure would have left the car lapping until the
+game was closed.
+
+The loop's own test had been answering that question from the machine's real
+telemetry folder, so it depended on whatever stints happened to be on disk. It
+now reads a scratch folder, and two tests cover the two paths.
+
+
 
 `tune` was the only command that handed the car back. `sweep` and `drive`
 drive the car as well, and neither said so -- so either of them would have

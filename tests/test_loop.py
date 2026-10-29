@@ -165,14 +165,29 @@ def line():
 
 @pytest.fixture
 def loop(tmp_path: Path, monkeypatch, line, LOG):
-    """A rig and an atlas in a scratch file, so nothing real is touched."""
+    """A rig and an atlas in a scratch file, so nothing real is touched.
+
+    The telemetry folder is a scratch one too, holding the recorded log. The
+    loop reads it to tell a session that already has laps in it from one the
+    program has just started, and a test that let that question reach the
+    driver's own folder would answer it from whatever stints happen to be on
+    this machine.
+    """
+    folder = tmp_path / "telemetry"
+    folder.mkdir(exist_ok=True)
+    # Named the way the bridge names its logs, because the reader that counts
+    # the laps of the session looks for files named like that and nothing else.
+    (folder / f"ac-{LOG.name}").write_bytes(LOG.read_bytes())
+
     fake = Fake(LOG).on(line)
     monkeypatch.setattr(cli, "_rig", fake.rig())
+    monkeypatch.setattr(cli, "_telemetry_folder", lambda: folder)
     monkeypatch.setattr(
         cli,
         "_atlas_path_for",
         lambda car_id, track_id: tmp_path / f"{car_id}__{track_id}.json",
     )
+    fake.telemetry = folder
     return fake
 
 
@@ -206,12 +221,46 @@ def test_a_run_records_the_baseline_and_then_one_change_per_round(
     assert atlas.baselines[0].lap_time_s is not None
     assert atlas.baselines[0].laps > 0
     assert loop.drives == 3
-    assert loop.restarts == 2, (
-        "the first round does not restart: the session it measures is the one the "
-        "program has just started, and the game refuses a restart while the car "
-        "is still in its pit box"
+    assert loop.restarts == 3, (
+        "every round restarts: the telemetry folder already holds a session with "
+        "laps in it, so the first round is measuring a session that was already "
+        "there and has to replace it"
     )
     assert loop.closed is True
+
+
+def test_a_session_that_was_already_running_is_restarted(
+    loop, tmp_path: Path
+) -> None:
+    """The first round restarts a session that already has laps in it.
+
+    Measured on this machine: a run that did not make this distinction
+    inherited a four-lap session from the stint before it, and stopped with
+    "the game counted 4 lap(s) and then nothing for 180 seconds" -- because
+    the laps it waited for were never going to be driven.
+    """
+    assert (loop.telemetry / f"ac-{loop.log.name}").is_file()
+
+    cli.cmd_tune(_args(rounds=1, laps=8))
+
+    assert loop.restarts == 1
+
+
+def test_a_session_the_program_has_just_started_is_not_restarted(
+    loop, tmp_path: Path
+) -> None:
+    """A session with no laps in it is the one the program just started.
+
+    The game refuses a restart while the car is still in its pit box waiting
+    to be let out, and a refused restart leaves the round with the session it
+    was supposed to replace. So a session with no laps is not restarted.
+    """
+    for log in loop.telemetry.glob("*.csv"):
+        log.unlink()
+
+    cli.cmd_tune(_args(rounds=1, laps=8))
+
+    assert loop.restarts == 0
 
 
 def test_the_baseline_is_recorded_from_the_first_round_only(loop, tmp_path: Path) -> None:

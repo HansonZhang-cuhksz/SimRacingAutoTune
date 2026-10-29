@@ -1722,7 +1722,10 @@ def cmd_tune(args: argparse.Namespace) -> int:
                 # -- the car is still in its pit box waiting to be let out --
                 # and a refused restart leaves the round with the session it
                 # was supposed to replace.
-                if round_number == 1:
+                if round_number == 1 and _laps_already_in_the_session(paths) == 0:
+                    # A session the program has just started has no laps in
+                    # it, and the game refuses a restart while the car is
+                    # still in its pit box waiting to be let out.
                     before = None
                 else:
                     before = _newest_log(paths)
@@ -2555,6 +2558,26 @@ def _grip_of(paths: AcPaths, car_id: str, before_log, after_log):
         _grip_of_log(paths, car_id, before_log),
         _grip_of_log(paths, car_id, after_log),
     )
+
+
+def _laps_already_in_the_session(paths: AcPaths) -> int:
+    """How many laps the session that is running has already counted.
+
+    This is what tells a session the program has just started from a session
+    that was already there. The first has no laps in it and cannot be
+    restarted, because the game refuses a restart while the car is still in
+    its pit box waiting to be let out. The second is a session the game was
+    already running -- a stint before it, or a session the owner started --
+    and a round has to restart it, or the round inherits laps it did not
+    drive and waits for laps that will never come.
+
+    Measured on this machine: a run that did not make this distinction
+    inherited a four-lap session, and stopped with "the game counted 4 lap(s)
+    and then nothing for 180 seconds".
+    """
+    from .telemetry.live import LiveLaps
+
+    return LiveLaps(_telemetry_folder()).read()
 
 
 def _verify_round(

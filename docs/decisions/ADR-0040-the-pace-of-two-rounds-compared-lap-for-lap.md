@@ -86,3 +86,38 @@ numbers, which is what they are supposed to be.
   than on a history of rounds, so it says nothing about how this car behaves
   on another day. The atlas's history is still what the refusal uses, and it
   is measured on the rounds the tool drove.
+
+## What a round of a given size can see
+
+The comparison calls a difference a result when it clears twice the standard
+error of the difference of the two means, so the smallest change a round can
+see follows from how many laps it drove and from how much the car's own laps
+scatter. Measured on this car at Magione, over the 82 laps of a clean session:
+the standard deviation of a lap is **0.0447 s**, and the spread is 0.197 s.
+
+| laps a round | smallest change it can see |
+|---|---|
+| 4 | 0.063 s |
+| 8 | 0.045 s |
+| 12 | 0.037 s |
+| 16 | 0.032 s |
+| 24 | 0.026 s |
+| 40 | 0.020 s |
+
+So the default of eight laps a round can resolve about **0.045 s**, and the
+changes this car has actually been given are worth 0.027 to 0.077 s. The
+search is therefore working at its own resolution limit rather than well
+inside it, which is the honest description of why it converges slowly: a round
+of eight laps can see a click of toe and cannot see two clicks of it
+separately.
+
+The same table says what a finer search would cost. Sixteen laps a round
+resolves 0.032 s and takes twice the driving; twenty-four resolves 0.026 s and
+takes three times as much. There is no free resolution: it is bought with
+laps, and the tool does not pretend otherwise.
+
+Before the pit laps were left out of the comparison, the same eight-lap rounds
+reported a yardstick of 0.111 s, which would have said a round could see only
+a tenth of a second. The difference between 0.111 and 0.045 is a car standing
+in its pit box being counted as a lap of the car on the track.
+
