@@ -1787,6 +1787,42 @@ def cmd_tune(args: argparse.Namespace) -> int:
     return 0
 
 
+def _print_the_pressure_the_car_asks_for(spec, key: str, base) -> None:
+    """Say what the car itself asks for, when pressure is what is being swept.
+
+    The compound declares the cold pressure the car is set up with and the
+    pressure it wants once the tyre is hot. The sweep changes the cold one, so
+    the values belong near the cold number and not near the hot one -- which is
+    not where somebody reading "pressure" would look.
+    """
+    if not key.startswith("PRESSURE"):
+        return
+    if not spec.compounds:
+        return
+
+    compound = spec.compounds[0]
+    axle = "front" if key.endswith("LF") or key.endswith("RF") else "rear"
+    cold = (
+        compound.static_pressure_front
+        if axle == "front"
+        else compound.static_pressure_rear
+    )
+    hot = (
+        compound.ideal_pressure_front
+        if axle == "front"
+        else compound.ideal_pressure_rear
+    )
+    current = base.get(key) if base is not None else None
+
+    console.print(
+        f"[dim]the car asks for {cold:g} psi cold and {hot:g} psi hot on the "
+        f"{axle} ({compound.name}); a cold setting of {current:g} psi is what it "
+        f"runs at now, and the sweep changes the cold one[/]"
+        if cold is not None and hot is not None
+        else f"[dim]the car's {compound.name} compound declares no pressure[/]"
+    )
+
+
 def cmd_sweep(args: argparse.Namespace) -> int:
     """Drive one adjustment at several values and say which was fastest.
 
@@ -1864,6 +1900,16 @@ def cmd_sweep(args: argparse.Namespace) -> int:
         )
         return 1
     base = read_setup(start)
+
+    # What the car itself says about pressure, when pressure is what is being
+    # swept. The compound declares the cold pressure the car is set up with and
+    # the pressure it wants once the tyre is hot, and the sweep changes the
+    # cold one. Without this, the values look like they should be near the hot
+    # number, and they are not.
+    #
+    # It is printed before the pre-flight check, so that somebody who is told
+    # the stint cannot happen yet still learns what the sweep would be.
+    _print_the_pressure_the_car_asks_for(spec, key, base)
 
     state = readiness(
         paths.install_root, paths.documents_root, args.car, _telemetry_folder()

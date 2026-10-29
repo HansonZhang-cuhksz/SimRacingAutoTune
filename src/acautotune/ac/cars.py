@@ -300,6 +300,25 @@ def list_cars(install_root: Path) -> list[str]:
     )
 
 
+def pressure_floor(spec: CarSpec, key: str) -> float | None:
+    """The cold pressure the car is set up with, for that axle.
+
+    The car declares it in its own tyres file, as the pressure the tyre is meant
+    to run at when it is cold. A setting below that is off the car's own
+    recommendation, and no route writes one: the prescription refuses to offer
+    it and the writer refuses to write it.
+    """
+    if not key.upper().startswith("PRESSURE") or not spec.compounds:
+        return None
+    compound = spec.compounds[0]
+    axle = key[-1].upper()
+    if axle == "F":
+        return compound.static_pressure_front
+    if axle == "R":
+        return compound.static_pressure_rear
+    return None
+
+
 def classify_cars(install_root: Path) -> dict[str, str]:
     """Where each car's physics comes from.
 

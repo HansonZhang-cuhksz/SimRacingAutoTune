@@ -33,7 +33,7 @@ import math
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from ..ac.cars import CarSpec, SetupParameter, corner_sibling
+from ..ac.cars import CarSpec, SetupParameter, corner_sibling, pressure_floor
 from ..ac.setups import SetupValues
 from .rules import Candidate, Rule
 
@@ -161,19 +161,10 @@ def _snap_clicks(parameter: SetupParameter, current: float, steps: float) -> flo
 def _pressure_floor(spec: CarSpec, key: str) -> float | None:
     """The cold pressure the car is set up with, for that axle.
 
-    The car declares it in its own tyres file, as the pressure the tyre is
-    meant to run at when it is cold. A setting below that is off the car's
-    own recommendation, and the tool does not write one.
+    The rule is the car's own, and it lives with the car: the writer refuses to
+    write a cold pressure below it as well, so that no route can get around it.
     """
-    if not key.startswith("PRESSURE") or not spec.compounds:
-        return None
-    compound = spec.compounds[0]
-    axle = key[-1].upper()
-    if axle == "F":
-        return compound.static_pressure_front
-    if axle == "R":
-        return compound.static_pressure_rear
-    return None
+    return pressure_floor(spec, key)
 
 
 def _target(

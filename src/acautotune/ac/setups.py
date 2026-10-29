@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from .cars import CarSpec, SetupParameter
+from .cars import CarSpec, SetupParameter, pressure_floor
 from .ini import read_ini
 
 
@@ -203,6 +203,12 @@ def set_physical(spec: CarSpec, setup: SetupValues, key: str, physical: float) -
         raise SetupError(
             f"{key} = {physical} is outside the range {spec.car_id} declares "
             f"({parameter.minimum}..{parameter.maximum} step {parameter.step})"
+        )
+    floor = pressure_floor(spec, parameter.key)
+    if floor is not None and physical < floor:
+        raise SetupError(
+            f"{key} = {physical:g} is below the {floor:g} psi {spec.car_id} is set "
+            "up with when cold, which is off the car's own recommendation"
         )
     stored = parameter.from_physical(physical)
     if not parameter.is_legal(stored):

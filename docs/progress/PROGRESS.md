@@ -2854,6 +2854,29 @@ The game no longer holds the record of which setup the session of 27 October
 ran -- the file was written on the 28th, and the tool says so rather than
 guessing.
 
+### The rule about cold pressure was in one place and now is in one place
+
+The compound in the car's own tyres file declares the cold pressure the car is
+set up with and the pressure it wants once the tyre is hot. For the Z4 GT3 that
+is 16 psi cold and 26 psi hot, and the driver's saved setup runs at 16 cold --
+which is the car's own recommendation, and the reason the tyres of the 27
+October recording ran at 23.9 to 25.3 psi once hot.
+
+So a pressure sweep belongs around the cold number and not around the hot one,
+which is not where the word "pressure" sends you. The sweep says so now, and it
+says it before the pre-flight check, so that somebody told the stint cannot
+happen yet still learns what the sweep would be:
+
+    the car asks for 16 psi cold and 26 psi hot on the front (Slick Soft); a
+    cold setting of 16 psi is what it runs at now, and the sweep changes the
+    cold one
+
+The rule that a cold setting below the car's own is off its recommendation was
+in the prescription only, so the sweep could write one: the sweep's own writer
+checked the declared range, which is 15 to 48, and 15 is inside it. The rule
+belongs to the car, so it lives with the car now, and both the prescription and
+the writer obey it. No route writes a cold pressure the car did not ask for.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.
