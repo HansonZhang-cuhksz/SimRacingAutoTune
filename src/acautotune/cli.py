@@ -954,6 +954,7 @@ def cmd_predict(args: argparse.Namespace) -> int:
         wing_angles,
         wing_heights,
     )
+    from .telemetry import car_of_log
     from .telemetry.ingest import read_log
 
     paths = _paths(args)
@@ -965,7 +966,21 @@ def cmd_predict(args: argparse.Namespace) -> int:
         console.print("[red]there is no telemetry log to work from[/]")
         return 2
 
-    reference = measure_reference(read_log(log_path), args.car, args.at or "")
+    log_data = read_log(log_path)
+
+    # The time layer prices the car's own aerodynamics against what the
+    # session measured, so a log of another car would be priced as this one.
+    wrong_car = car_of_log.the_car_is_wrong(log_data, spec)
+    if wrong_car is not None:
+        console.print(f"[red]{wrong_car}[/]")
+        return 1
+    if car_of_log.the_car_is_not_sayable(log_data) is not None:
+        console.print(
+            "[yellow]the log does not say whose car it was, so the price cannot be "
+            "checked against the car it is read against[/]"
+        )
+
+    reference = measure_reference(log_data, args.car, args.at or "")
 
     setup, setup_path = _setup_for(paths, args.car, args.at or "generic", args.setup or "")
     if setup is None:
@@ -3064,6 +3079,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
     from .diagnosis.classify import diagnose
     from .diagnosis.playbook import Playbook, plan, refuses_tried
     from .diagnosis.rules import default_rules
+    from .telemetry import car_of_log
     from .telemetry.balance import measure
     from .telemetry.features import analyse
     from .telemetry.ingest import read_log
@@ -3090,6 +3106,20 @@ def cmd_chat(args: argparse.Namespace) -> int:
         return 1
 
     log = read_log(Path(args.file))
+
+    # A conversation about a car is about this car. The measurement, the
+    # damper bands and the setup are all read from the car's own files, so a
+    # log of another car would be talked about as though it were this one.
+    wrong_car = car_of_log.the_car_is_wrong(log, spec)
+    if wrong_car is not None:
+        console.print(f"[red]{wrong_car}[/]")
+        return 1
+    if car_of_log.the_car_is_not_sayable(log) is not None:
+        console.print(
+            "[yellow]the log does not say whose car it was, so this conversation "
+            "cannot be checked against the car it is about[/]"
+        )
+
     session = analyse(log)
     report = measure(
         log, session, _corners_for(paths, args.at or args.track), spec.damper_zones

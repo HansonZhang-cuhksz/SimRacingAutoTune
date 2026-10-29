@@ -117,6 +117,26 @@ def test_the_bridge_writes_the_car_and_the_track() -> None:
     assert "track_name=" in text
 
 
+def test_every_command_that_reads_a_log_against_a_car_checks_it() -> None:
+    """A measurement of one car read against another is a measurement of neither.
+
+    Every command that takes a log and a car has to ask which car the log was
+    written in: `grip`, `diagnose`, `predict`, `chat`, and the loop's check of
+    one session against another.
+    """
+    import inspect
+
+    from acautotune import cli
+
+    for name in ("cmd_grip", "cmd_diagnose", "cmd_predict", "cmd_chat"):
+        source = inspect.getsource(getattr(cli, name))
+        assert "the_car_is_wrong" in source, f"{name} does not check the car"
+        assert "the_car_is_not_sayable" in source, f"{name} does not say when it cannot"
+
+    loop = inspect.getsource(cli._verify_round)
+    assert "car_of_log" in loop, "the loop compares two sessions without checking the car"
+
+
 def test_the_bridge_is_the_build_the_tool_was_written_against() -> None:
     """The tool reads the expected version out of the bundle, so the two move
     together and a stale build in the game is noticed."""

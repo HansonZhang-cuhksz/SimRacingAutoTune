@@ -2906,6 +2906,12 @@ the folder it lives in -- "bmw_z4_gt3". Both are this car. The names are
 compared whole, so the road car and the racing car, whose names begin the same
 way, are not confused: the install has both.
 
+Every command that reads a log against a car asks which car the log was written
+in: `grip`, `diagnose`, `predict`, `chat`, and the loop's check of one session
+against another. A test reads the source of each of them, so a command added
+later without the check is caught rather than forgotten. On a log from an older
+bridge, each says the log cannot be checked instead of saying nothing.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.
