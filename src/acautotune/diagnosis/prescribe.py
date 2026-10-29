@@ -189,9 +189,19 @@ def _target(
 
 
 def resolve(
-    spec: CarSpec, setup: SetupValues, candidate: Candidate
+    spec: CarSpec,
+    setup: SetupValues,
+    candidate: Candidate,
+    measured: dict[str, float] | None = None,
 ) -> Resolution:
-    """Turn one candidate into one change, or say why it cannot be made."""
+    """Turn one candidate into one change, or say why it cannot be made.
+
+    `measured` is what a sweep found fastest for an adjustment on this car at
+    this track, in the car's physical units. Where the candidate is about one
+    of those adjustments, the change goes to that value: a sweep held
+    everything else still, so it is a measurement of this car here, and a
+    measurement beats a rule of thumb.
+    """
     parameter = spec.parameters.get(candidate.parameter.upper())
     if parameter is None:
         return Resolution(
@@ -236,6 +246,22 @@ def resolve(
         )
 
     after = _target(parameter, current, direction, amount, candidate.amount_unit)
+
+    # A value a sweep found fastest is a measurement of this car here, and a
+    # measurement beats a rule of thumb. Where one exists for this adjustment
+    # and it cleared the sweep's own scatter, the change goes to that value
+    # rather than one step from where the car is.
+    from_sweep = False
+    if measured is not None and parameter.key in measured:
+        swept = measured[parameter.key]
+        if parameter.stores_click_index:
+            swept = parameter.minimum + round(
+                (swept - parameter.minimum) / parameter.step
+            ) * parameter.step
+        if parameter.physical_is_legal(swept):
+            after = swept
+            from_sweep = True
+
     if after is None:
         return Resolution(
             candidate=candidate,
@@ -247,7 +273,11 @@ def resolve(
     if after == current:
         return Resolution(
             candidate=candidate,
-            reason=f"{parameter.key} is already at the value this rule asks for",
+            reason=(
+                f"{parameter.key} is already at the value the sweep found fastest"
+                if from_sweep
+                else f"{parameter.key} is already at the value this rule asks for"
+            ),
         )
 
     floor = _pressure_floor(spec, parameter.key)
@@ -270,9 +300,26 @@ def resolve(
         sibling_parameter = spec.parameters.get(sibling_key)
         sibling_current = setup.get(sibling_key) if sibling_parameter else None
         if sibling_parameter is not None and sibling_current is not None:
-            sibling_after = _target(
-                sibling_parameter, sibling_current, direction, amount, candidate.amount_unit
-            )
+            # A sweep drove both corners of the axle at the same value, so a
+            # change taken from a sweep goes to that value on both of them.
+            # Taking one from the sweep and the other from the rule would
+            # leave the car asymmetric, which is what the pair exists to
+            # avoid.
+            swept_sibling = measured.get(sibling_key) if measured else None
+            if (
+                from_sweep
+                and swept_sibling is not None
+                and sibling_parameter.physical_is_legal(swept_sibling)
+            ):
+                sibling_after = swept_sibling
+            else:
+                sibling_after = _target(
+                    sibling_parameter,
+                    sibling_current,
+                    direction,
+                    amount,
+                    candidate.amount_unit,
+                )
             if sibling_after is not None and sibling_after != sibling_current:
                 sibling = (sibling_key, sibling_current, sibling_after)
 

@@ -315,6 +315,7 @@ def plan(
     diagnosis: object,
     tried: Callable[[str, float, float], str | None] | None = None,
     price: object | None = None,
+    measured: dict[str, float] | None = None,
 ) -> Plan:
     """The first change to make for the symptoms found, in the tuning order.
 
@@ -333,6 +334,12 @@ def plan(
     `price` is the time layer. It is asked what the change is worth in lap
     time, and a change it says costs more than the lap time moves on its
     own here is passed over as well, because the lap time is the objective.
+
+    `measured` is what a sweep found fastest for an adjustment here, in the
+    car's physical units. Where a candidate is about one of those
+    adjustments, the change goes to the measured value: the sweep held
+    everything else still, so it is a measurement of this car, and a
+    measurement beats a rule of thumb.
     """
     from .classify import Diagnosis
     from .prescribe import resolve
@@ -370,7 +377,7 @@ def plan(
 
     def passes(candidate: Candidate, prescription: Prescription):
         """The change this candidate would make, or the reason it cannot be made."""
-        resolution = resolve(spec, setup, candidate)
+        resolution = resolve(spec, setup, candidate, measured)
         if not resolution.made:
             return None, resolution.reason
         if tried is not None:

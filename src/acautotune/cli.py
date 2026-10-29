@@ -1338,6 +1338,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
         diagnosis,
         refuses_tried(atlas, args.car, track_id),
         _pricer_for(paths, spec, setup, args.car, track_id, log),
+        atlas.swept_values(args.car, track_id),
     )
     change = found.change
     chosen = found.prescription
@@ -1381,6 +1382,12 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     swept = _swept_note(atlas, args.car, track_id, change.parameter)
     if swept:
         console.print(f"  measured here: {swept}")
+        measured_values = atlas.swept_values(args.car, track_id)
+        if change.parameter.upper() in measured_values:
+            console.print(
+                "  [dim]the change is to the value the sweep measured, not one step "
+                "from where the car is: the sweep held everything else still[/]"
+            )
     note = _prior_note(spec, atlas, args.car, track_id, change.parameter)
     if note:
         console.print(f"  on this car here: {note}")
@@ -1743,6 +1750,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
                 diagnosis,
                 refuses_tried(atlas, args.car, args.track),
                 pricer,
+                atlas.swept_values(args.car, args.track),
             )
             if not found.made:
                 # The search has finished, which is an ending and not an exit:
@@ -3217,6 +3225,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
             args.at or "unknown",
             log,
         ),
+        atlas.swept_values(args.car, track_id),
     )
 
     # The facts the model is given are built in the conversation layer, so the

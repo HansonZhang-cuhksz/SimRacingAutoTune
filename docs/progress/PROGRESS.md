@@ -2964,6 +2964,28 @@ model's predictions have held on this car here, so a price from a model that
 has been wrong every time is not read as though it were a price from one that
 has held.
 
+### A sweep's finding is acted on and not only quoted
+
+A sweep held the car, the track and the reference driver still, so it is the
+strongest thing the tool knows about an adjustment. It was quoted in the
+prescription and then the tool made a one-step guess from the rule anyway,
+which meant the first live experiment -- the pressure sweep ADR-0024 commits to
+-- would have produced knowledge the tool did not use.
+
+Where a sweep found a value clear of its own scatter, that value is now what
+the tool proposes for that adjustment: `resolve` takes the measured value when
+one exists, and the prescription says the change is to the measured value and
+not one step from where the car is. Where the difference was inside the
+sweep's own scatter, the sweep found nothing and the rule stands.
+
+The other corner of the axle goes to the same value, because the sweep drove
+both corners at that value and taking one from the sweep and the other from the
+rule would leave the car asymmetric.
+
+The judgement "is this sweep's difference a result" is one function in
+`optimization/sweep.py`, used by a fresh sweep and by a recorded one, so the two
+cannot disagree about it.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.

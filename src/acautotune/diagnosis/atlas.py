@@ -174,6 +174,16 @@ class SweepRecord:
             return None
         return min(timed, key=lambda point: point.best_lap_s or float("inf"))
 
+    def is_a_result(self) -> bool:
+        """Whether the best value is faster by more than this sweep scatters.
+
+        The judgement is the sweep's own, and it lives with the sweep so that
+        a recorded sweep and a fresh one cannot disagree about it.
+        """
+        from ..optimization.sweep import a_result
+
+        return a_result([point.best_lap_s for point in self.points])
+
 
 @dataclass(frozen=True)
 class PredictionRecord:
@@ -405,6 +415,43 @@ class Atlas:
         if not timed:
             return None
         return min(timed, key=lambda response: response.lap_time_after_s)
+
+    def swept_values(self, car_id: str, track_id: str) -> dict[str, float]:
+        """The value each swept adjustment was fastest at, where that is a result.
+
+        A sweep is the strongest thing the tool knows about an adjustment,
+        because it held the car, the track and the reference driver still. So
+        where a sweep found a value clear of its own scatter, that value is
+        what the tool proposes for that adjustment: the measurement beats the
+        rule of thumb.
+
+        A sweep whose difference was inside its own scatter contributes
+        nothing here. It says those values are not worth separating, which is
+        not the same as saying one of them is best.
+
+        The value is recorded for the other corner of the axle as well, because
+        the sweep drove both corners at that value: taking one corner from the
+        sweep and the other from the rule would leave the car asymmetric, which
+        is what the pair exists to avoid.
+        """
+        from ..ac.cars import corner_sibling
+
+        found: dict[str, float] = {}
+        for sweep in self.sweeps:
+            if (
+                sweep.car_id.casefold() != car_id.casefold()
+                or sweep.track_id.casefold() != track_id.casefold()
+            ):
+                continue
+            best = sweep.best
+            if best is None or not sweep.is_a_result():
+                continue
+            key = sweep.parameter.upper()
+            found[key] = float(best.value)
+            sibling = corner_sibling(key)
+            if sibling:
+                found[sibling] = float(best.value)
+        return found
 
     def prediction_record(self, car_id: str, track_id: str) -> PredictionRecord:
         """How the time layer's own predictions have held on this car here.

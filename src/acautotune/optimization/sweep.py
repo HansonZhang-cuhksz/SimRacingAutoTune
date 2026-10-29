@@ -66,19 +66,8 @@ class Sweep:
         return min(timed, key=lambda point: point.best_lap_s or float("inf"))
 
     def scatter(self) -> float | None:
-        """How much the best lap of a point moves on its own, across the sweep.
-
-        The same measure the atlas uses for the lap time's own scatter: the
-        median absolute deviation of the best laps, scaled so that it reads
-        as a standard deviation. Below three points there is nothing to say,
-        and None is the answer rather than a guess.
-        """
-        times = [point.best_lap_s for point in self.timed if point.best_lap_s is not None]
-        if len(times) < 3:
-            return None
-        middle = _median(times)
-        deviations = [abs(value - middle) for value in times]
-        return 1.4826 * _median(deviations)
+        """How much the best lap of a point moves on its own, across the sweep."""
+        return scatter_of([point.best_lap_s for point in self.timed])
 
     def difference(self) -> float | None:
         """How much faster the best value was than the next best, in seconds.
@@ -87,21 +76,11 @@ class Sweep:
         than the scatter the sweep itself shows is not a result, and
         `is_a_result` is what says so.
         """
-        timed = sorted(
-            (point for point in self.timed if point.best_lap_s is not None),
-            key=lambda point: point.best_lap_s or float("inf"),
-        )
-        if len(timed) < 2:
-            return None
-        return float(timed[1].best_lap_s or 0.0) - float(timed[0].best_lap_s or 0.0)
+        return difference_of([point.best_lap_s for point in self.timed])
 
     def is_a_result(self) -> bool:
         """Whether the best value is faster by more than the sweep scatters."""
-        difference = self.difference()
-        scatter = self.scatter()
-        if difference is None or scatter is None:
-            return False
-        return difference > scatter
+        return a_result([point.best_lap_s for point in self.timed])
 
     def describe(self) -> str:
         """What the sweep found, in one sentence, without overclaiming."""
@@ -120,6 +99,39 @@ class Sweep:
             f"{float(best.best_lap_s or 0.0):.3f} s, {float(difference or 0.0):.3f} s "
             "clear of the next value, which is more than this sweep scatters"
         )
+
+
+def scatter_of(best_laps: list[float | None]) -> float | None:
+    """How much the best lap of a point moves on its own, across a sweep.
+
+    The same measure the atlas uses for the lap time's own scatter: the
+    median absolute deviation of the best laps, scaled so that it reads as a
+    standard deviation. Below three points there is nothing to say, and None
+    is the answer rather than a guess.
+    """
+    times = [value for value in best_laps if value is not None]
+    if len(times) < 3:
+        return None
+    middle = _median(times)
+    deviations = [abs(value - middle) for value in times]
+    return 1.4826 * _median(deviations)
+
+
+def difference_of(best_laps: list[float | None]) -> float | None:
+    """How much faster the best value was than the next best, in seconds."""
+    times = sorted(value for value in best_laps if value is not None)
+    if len(times) < 2:
+        return None
+    return float(times[1]) - float(times[0])
+
+
+def a_result(best_laps: list[float | None]) -> bool:
+    """Whether the best value is faster by more than the sweep scatters."""
+    difference = difference_of(best_laps)
+    scatter = scatter_of(best_laps)
+    if difference is None or scatter is None:
+        return False
+    return difference > scatter
 
 
 class SweepError(RuntimeError):
