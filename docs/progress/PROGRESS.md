@@ -3960,6 +3960,28 @@ said to be driving a lap the game does not count.
 The reason a stint gives up is now built from what the session showed, so a
 driver is not sent to the window for a car that had stopped.
 
+### The run that proved it, and the optimum it found
+
+One sweep of `PRESSURE_LF` at 18, 19 and 20 pounds, eight laps each, with
+`--launch`: the program started the game, drove the game's menu to its first
+button, changed the setup through the app, the app pressed the pits Start
+button, eight laps were driven at each value, and the car was handed back at
+the end. Exit code 0, forty minutes, nobody at the keyboard. The bridge in the
+game reported itself as `0.11.0` with no errors, and the word that the program
+is driving was rewritten every second throughout.
+
+    18 psi   71.578 s
+    19 psi   71.700 s
+    20 psi   71.809 s
+
+The first version of the sweep called that "not a result", because its yardstick
+was the spread of the three values being compared, and a clean order spread over
+0.23 s read as noise. The yardstick is the laps now (ADR-0046): the laps at each
+value repeat to three or four hundredths, so 0.122 s is a result against a
+yardstick of 0.061 s. Measured that way the tool names eighteen pounds -- and
+the value before it, seventeen, was 71.637 s in the sweep the day started with,
+so the minimum is bracketed on both sides for the first time.
+
 
 
 
