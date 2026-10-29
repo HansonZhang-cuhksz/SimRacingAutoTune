@@ -43,22 +43,35 @@ def the_names_the_car_answers_to(spec: CarSpec | None) -> tuple[str, ...]:
     return tuple(names)
 
 
+def _a_name(value: object) -> str | None:
+    """A name written in the log's sidecar, or None when it is not a name.
+
+    A bridge older than 0.7.0 wrote whatever the game answered. Measured on
+    this machine: the car answered with its own name and the track answered
+    with the number -1, so the sidecar said the session was driven on a track
+    called -1. A number is not a name, and reading one as a track says the
+    session was somewhere it was not.
+    """
+    if value is None:
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        float(text)
+    except ValueError:
+        return text
+    return None
+
+
 def whose_car(log, spec: CarSpec | None) -> str | None:
     """The name of the car a log was written in, when the log says."""
-    name = log.meta.get("car_name")
-    if name is None:
-        return None
-    name = name.strip()
-    return name or None
+    return _a_name(log.meta.get("car_name"))
 
 
 def which_track(log) -> str | None:
     """The track a log was written on, when the log says."""
-    name = log.meta.get("track_name")
-    if name is None:
-        return None
-    name = name.strip()
-    return name or None
+    return _a_name(log.meta.get("track_name"))
 
 
 def the_car_is_wrong(log, spec: CarSpec | None) -> str | None:

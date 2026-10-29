@@ -54,7 +54,13 @@ import acsys
 #: 0.6.0 writes whose car the session was and which track it was on. A log
 #: without them can be read against any car's own files, and every number
 #: taken from it would then be wrong without anything saying so.
-VERSION = "0.6.0"
+#:
+#: 0.7.0 writes a name only when the game answers with one. Measured on a
+#: log from 0.6.0: the car answered with its own name and the track answered
+#: with the number -1, so the sidecar said the session was driven on a track
+#: called -1. A number is not a name, and a file whose whole purpose is to
+#: say whose session it was must not contain one.
+VERSION = "0.7.0"
 
 CONFIG_FILE = "config.ini"
 DEFAULT_OUTPUT_DIR = os.path.join(
@@ -620,18 +626,39 @@ def _write_meta(path, columns, ok, errors):
 
 def _car_name():
     """The name the game gives the car this session was in."""
-    try:
-        return ac.getCarName(0)
-    except Exception:
-        return ""
+    return _a_name("car_name", lambda: ac.getCarName(0))
 
 
 def _track_name():
     """The name the game gives the track this session was on."""
+    return _a_name("track_name", lambda: ac.getTrackName())
+
+
+def _a_name(key, ask):
+    """A name the game gives, or nothing, and never a number.
+
+    The game answers these two questions while a session is loaded, and
+    answers something else outside one. Measured on this build: the track
+    answers with the number -1, which is not a name, while the car answers
+    with its own name at the same moment.
+
+    So the answer is only taken when it is a name, and the first name is kept
+    and written on every later write of the file. A log that says its track
+    was -1 is a log that says something untrue and reads as if it were
+    measured; a log that says nothing is silent, which the tool already knows
+    how to say.
+    """
+    known = _state.get(key)
+    if known:
+        return known
     try:
-        return ac.getTrackName()
+        answer = ask()
     except Exception:
         return ""
+    if not isinstance(answer, str) or not answer:
+        return ""
+    _state[key] = answer
+    return answer
 
 
 def _note_ok():

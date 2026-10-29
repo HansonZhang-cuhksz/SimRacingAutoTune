@@ -107,6 +107,28 @@ def test_the_track_is_read_when_the_log_says_it(spec) -> None:
     assert car_of_log.which_track(log) == "magione"
 
 
+def test_a_number_is_not_the_name_of_a_track() -> None:
+    """Measured: a bridge at 0.6.0 wrote the track as -1.
+
+    The game answered the track question with an error code while the car
+    question answered with a name at the same moment. A number read as a track
+    says the session was driven somewhere it was not, and the diagnosis would
+    then tell the driver the log was from another track.
+    """
+    log = _log_with_meta(track_name="-1")
+
+    assert car_of_log.which_track(log) is None
+
+
+def test_a_number_is_not_the_name_of_a_car(spec) -> None:
+    """The same answer on the car side is silence, not another car."""
+    log = _log_with_meta(car_name="-1")
+
+    assert car_of_log.whose_car(log, spec) is None
+    assert car_of_log.the_car_is_wrong(log, spec) is None
+    assert car_of_log.the_car_is_not_sayable(log) is not None
+
+
 def test_the_bridge_writes_the_car_and_the_track() -> None:
     """The bridge asks the game and writes both down."""
     text = BUNDLE.read_text(encoding="utf-8")
@@ -146,5 +168,5 @@ def test_the_bridge_is_the_build_the_tool_was_written_against() -> None:
     found = state(paths.install_root)
 
     assert found.expected is not None
-    assert found.expected == "0.6.0"
+    assert found.expected == "0.7.0"
     assert "car_name" in BUNDLE.read_text(encoding="utf-8")
