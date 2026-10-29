@@ -123,6 +123,18 @@ class Response:
     #: again and the decision to take a change back out of the car are
     #: answered by the same numbers.
     pace_limit_s: float | None = None
+    #: What the pace of the two rounds said, in seconds: negative when the car
+    #: was quicker after the change.
+    #:
+    #: This is the measure that can see a change the car's behaviour cannot.
+    #: Measured on this car: the behaviour scatters by about 0.03 lap to lap
+    #: while a click of toe moves it by about 0.014, so a change that worked
+    #: comes out "unclear" on the behaviour as a matter of course. A refusal
+    #: that reads only the behaviour therefore stops the search on its first
+    #: good change -- which is what happened on 29 October: the search said
+    #: "nothing more to change" while the pace said the change it had just
+    #: made was worth 0.049 s a lap.
+    pace_difference_s: float | None = None
 
 
 @dataclass(frozen=True)
@@ -686,6 +698,8 @@ def _from_json(entry: object, path: Path, index: int) -> Response:
         setup=_setup(entry.get("setup"), path, where),
         predicted_s=_optional_number(entry, "predicted_s", path, where),
         prediction_verdict=_optional_text(entry, "prediction_verdict", path, where, ""),
+        pace_limit_s=_optional_number(entry, "pace_limit_s", path, where),
+        pace_difference_s=_optional_number(entry, "pace_difference_s", path, where),
     )
 
 
@@ -754,6 +768,8 @@ def _to_json(response: Response) -> dict[str, object]:
         "setup": {key: _round(value) for key, value in response.setup.items()},
         "predicted_s": _round(response.predicted_s),
         "prediction_verdict": response.prediction_verdict,
+        "pace_limit_s": _round(response.pace_limit_s),
+        "pace_difference_s": _round(response.pace_difference_s),
     }
 
 

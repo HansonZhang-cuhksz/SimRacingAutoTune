@@ -2822,6 +2822,7 @@ def _verify_round(
             predicted_s=predicted,
             prediction_verdict=judged.verdict,
             pace_limit_s=None if pace is None else pace.limit_s,
+            pace_difference_s=None if pace is None else pace.difference_s,
         )
     )
     console.print(f"[dim]recorded in {atlas.path}[/]")

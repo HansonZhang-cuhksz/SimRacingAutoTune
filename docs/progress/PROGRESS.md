@@ -3670,6 +3670,48 @@ yardstick of 0.111 s -- a round that could see a tenth of a second. The
 distance between 0.111 and 0.045 is the car standing in its pit box, counted
 as a lap of the car on the track.
 
+### The search stopped on its first good change
+
+A three-round search was driven from a closed game. Round one drove eight laps,
+recorded a baseline of 71.666 s, and then said:
+
+    nothing more to change on this car:
+      TOE_OUT_LF: TOE_OUT_LF was moved from 4 to 3 on 2026-10-29 and unclear;
+      it will not be moved again in that direction
+      DAMP_BUMP_LF: DAMP_BUMP_LF has already been at 8 here: confirmed on 2026-10-29
+      ARB_FRONT: ARB_FRONT was moved from 4 to 1 on 2026-10-26 and the car was
+      0.641 s slower; it will not be moved again in that direction
+
+Two of those are right. The first is wrong: `TOE_OUT_LF` 4 -> 3 was refused
+because the behaviour came out unclear, and the pace of the same two rounds
+says the car was **0.049 s a lap quicker** against a yardstick of 0.047 s.
+
+That is the expected outcome, not bad luck. The behaviour scatters by about
+0.03 lap to lap and a click of toe moves it by about 0.014, so a change that
+works comes out unclear as a matter of course. A refusal that reads only the
+behaviour stops the search on its first good change.
+
+So the refusal now asks the pace first: quicker by more than the driving could
+have made it means the direction is not refused; slower by more than that means
+it is, and the reason quotes the pace; a falsified prediction is refused
+whatever the pace said; and an unclear behaviour is refused only when there is
+no pace to ask. `ADR-0043`.
+
+And the pace is now written into the atlas. `pace_limit_s` and
+`pace_difference_s` were being held on the record and never written into the
+file, so a search that stopped and started again read an atlas with nothing in
+those fields.
+
+### Changed by this work
+
+- `src/acautotune/diagnosis/playbook.py`: the refusal reads the pace before the
+  behaviour verdict.
+- `src/acautotune/diagnosis/atlas.py`: the pace difference is kept with the
+  response, and both pace fields are written into the file.
+- `src/acautotune/cli.py`: the round records what the pace said.
+- `tests/test_a_gain_the_behaviour_cannot_see.py` is new, written on the
+  numbers this machine measured.
+
 ### The first round measured somebody else's laps
 
 A three-round search started against the game that was already up failed at
@@ -3698,7 +3740,7 @@ The loop's own test had been answering that question from the machine's real
 telemetry folder, so it depended on whatever stints happened to be on disk. It
 now reads a scratch folder, and two tests cover the two paths.
 
-
+### The same fault was in two more commands
 
 `tune` was the only command that handed the car back. `sweep` and `drive`
 drive the car as well, and neither said so -- so either of them would have

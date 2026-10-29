@@ -290,7 +290,31 @@ def refuses_tried(
             same_direction = (after > before) == (response.after > response.before)
             if not same_direction:
                 break
-            if response.verdict in ("unclear", "falsified"):
+            # What the pace said comes first, because it is the measure that
+            # can see a change this small. The behaviour scatters by twice
+            # what a click moves, so "unclear" is the normal answer for a
+            # change that worked, and a refusal that reads only that stops the
+            # search on its first good change.
+            pace = _pace_of(response)
+            if pace is not None and limit is not None:
+                if pace <= -limit:
+                    # The car was quicker by more than the driving could have
+                    # made it. That is a reason to go further, not to stop.
+                    break
+                if pace >= limit:
+                    return (
+                        f"{parameter} was moved from {response.before:g} to "
+                        f"{response.after:g} on {response.measured_at[:10]} and the car "
+                        f"was {pace:.3f} s a lap slower; it will not be moved again in "
+                        f"that direction"
+                    )
+            if response.verdict == "falsified":
+                return (
+                    f"{parameter} was moved from {response.before:g} to "
+                    f"{response.after:g} on {response.measured_at[:10]} and "
+                    f"{response.verdict}; it will not be moved again in that direction"
+                )
+            if response.verdict == "unclear" and pace is None:
                 return (
                     f"{parameter} was moved from {response.before:g} to "
                     f"{response.after:g} on {response.measured_at[:10]} and "
@@ -316,6 +340,23 @@ def _slower_by(response: object) -> float | None:
         return None
     difference = float(after) - float(before)
     return difference if difference > 0 else None
+
+
+def _pace_of(response: object) -> float | None:
+    """What the pace of the two rounds said, in seconds, signed.
+
+    Negative is quicker after the change. This is the measure that can see a
+    change the behaviour cannot: the behaviour scatters by about 0.03 lap to
+    lap while a click of toe moves it by about 0.014, so a change that worked
+    comes out "unclear" on the behaviour as a matter of course.
+
+    Measured on this machine on 29 October: the search refused
+    `TOE_OUT_LF` 4 -> 3 because the behaviour was unclear, and the pace of the
+    same two rounds said the car was 0.049 s a lap quicker. The search then
+    said "nothing more to change" after one round.
+    """
+    difference = getattr(response, "pace_difference_s", None)
+    return None if difference is None else float(difference)
 
 
 def plan(
