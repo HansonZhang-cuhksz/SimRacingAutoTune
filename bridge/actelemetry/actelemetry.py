@@ -50,7 +50,11 @@ import acsys
 #: with the copy it was written against, so that a stale build in the game
 #: is noticed instead of being discovered from a mislabelled log. Keep it
 #: in step with the package the build script ships.
-VERSION = "0.5.0"
+#:
+#: 0.6.0 writes whose car the session was and which track it was on. A log
+#: without them can be read against any car's own files, and every number
+#: taken from it would then be wrong without anything saying so.
+VERSION = "0.6.0"
 
 CONFIG_FILE = "config.ini"
 DEFAULT_OUTPUT_DIR = os.path.join(
@@ -592,6 +596,12 @@ def _write_meta(path, columns, ok, errors):
     a header and no rows is indistinguishable from a session that never
     happened, so the bridge says which one it was, in the file the tool
     already reads.
+
+    It records whose car the session was and which track it was on. A log
+    with no car in it can be read against any car's own files -- its mass,
+    its tyres, its setup -- and every one of those numbers would then be
+    wrong without anything saying so. The game knows both, so the bridge
+    asks and writes them down.
     """
     try:
         handle = open(path[:-4] + ".meta", "w")
@@ -601,9 +611,27 @@ def _write_meta(path, columns, ok, errors):
         handle.write("bridge_version={0}\n".format(VERSION))
         handle.write("bridge_ok={0}\n".format(1 if ok else 0))
         handle.write("errors={0}\n".format(errors))
+        handle.write("car_name={0}\n".format(_car_name()))
+        handle.write("track_name={0}\n".format(_track_name()))
         handle.close()
     except (OSError, KeyError):
         pass
+
+
+def _car_name():
+    """The name the game gives the car this session was in."""
+    try:
+        return ac.getCarName(0)
+    except Exception:
+        return ""
+
+
+def _track_name():
+    """The name the game gives the track this session was on."""
+    try:
+        return ac.getTrackName()
+    except Exception:
+        return ""
 
 
 def _note_ok():

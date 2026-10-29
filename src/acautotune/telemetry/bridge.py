@@ -55,8 +55,9 @@ class BridgeState:
             return f"the telemetry bridge in the game is {self.installed}, the current one"
         return (
             f"the telemetry bridge in the game is {self.installed or 'older than 0.2.0'}, "
-            f"the tool was written against {self.expected}; a log from this build "
-            "needs the repair script"
+            f"the tool was written against {self.expected}. A log from that build "
+            "does not carry everything the tool reads: install the current one, by "
+            "dragging the zip in the project's own dist folder onto Content Manager"
         )
 
 

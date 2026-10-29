@@ -2877,6 +2877,28 @@ checked the declared range, which is 15 to 48, and 15 is inside it. The rule
 belongs to the car, so it lives with the car now, and both the prescription and
 the writer obey it. No route writes a cold pressure the car did not ask for.
 
+### A log now says whose car it was
+
+A telemetry log said nothing about whose car it was, so a log of one car could
+be read against another car's own files -- its mass, its tyres, its setup, its
+damper bands -- and every number taken from it would then be wrong without
+anything saying so.
+
+It is not a theoretical worry: the sessions of 28 October on this machine were
+a different car at a different track from the session of 27 October, and the
+grip command would have reported a figure for one car measured on the other.
+
+The bridge now asks the game -- which knows both -- and writes the car's name
+and the track's name into the log's own sidecar. The tool reads them: a log
+that names another car is refused rather than measured, a log that names the
+car is accepted, and a log from an older bridge, which says nothing, is called
+silent rather than wrong. The loop refuses to compare two sessions of two
+different cars.
+
+The bridge is at 0.6.0 for this, so the build in the game has to be installed
+again before the next stint. The pre-flight check says so, and the zip is in
+the project's own `dist` folder: `ac-telemetry-0.6.0.zip`.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.

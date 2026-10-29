@@ -27,9 +27,10 @@ def test_the_installed_build_is_compared_with_the_bundle() -> None:
     if installed.current:
         assert "current" in installed.description
     else:
-        assert "repair script" in installed.description or "no telemetry bridge" in (
-            installed.description
-        )
+        # The reason names the way out: a build that is not the one the tool was
+        # written for is installed by dragging a zip onto Content Manager.
+        assert "does not carry everything the tool reads" in installed.description
+        assert "Content Manager" in installed.description
 
 
 def test_a_missing_install_is_reported_rather_than_assumed() -> None:

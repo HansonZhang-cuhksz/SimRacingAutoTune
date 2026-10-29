@@ -41,6 +41,23 @@ def no_real_state(tmp_path: Path, monkeypatch):
     button.write_bytes(b"")
     monkeypatch.setattr(screen, "TEMPLATE_PATH", button)
 
+    # The same for the bridge in the game. The test is about the loop's own
+    # control flow, and the build installed in the game is the owner's to
+    # change; here the game is taken to have the build the tool was written
+    # against, which is what the check is asking about.
+    from acautotune.telemetry import bridge as bridge_module
+
+    def _current_state(install_root):
+        return bridge_module.BridgeState(
+            expected=bridge_module._version_of(bridge_module.BUNDLE),
+            installed=bridge_module._version_of(bridge_module.BUNDLE),
+            path=bridge_module.BUNDLE,
+        )
+
+    monkeypatch.setattr(
+        "acautotune.reference.readiness.bridge_state", _current_state
+    )
+
     real = discover()
     documents = tmp_path / "documents"
     setups = documents / "setups" / "bmw_z4_gt3" / "generic"

@@ -770,6 +770,7 @@ def cmd_grip(args: argparse.Namespace) -> int:
     from .ac.cars import read_car_file
     from .ac.tyres import read_tyres
     from .optimization.grip import GripError, measure
+    from .telemetry import car_of_log
     from .telemetry.ingest import read_log
 
     paths = _paths(args)
@@ -787,6 +788,16 @@ def cmd_grip(args: argparse.Namespace) -> int:
             curve = candidate
 
     log = read_log(Path(args.file))
+    wrong_car = car_of_log.the_car_is_wrong(log, spec)
+    if wrong_car is not None:
+        console.print(f"[red]{wrong_car}[/]")
+        return 1
+    if car_of_log.the_car_is_not_sayable(log) is not None:
+        console.print(
+            "[yellow]the log does not say whose car it was, so this figure cannot be "
+            "checked against the car it was read against[/]"
+        )
+
     try:
         grip = measure(log, spec.mass_kg, curve)
     except GripError as error:
@@ -1095,6 +1106,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     from .diagnosis.playbook import Complaint, Playbook, plan, refuses_tried
     from .diagnosis.prescribe import watched
     from .diagnosis.rules import default_rules
+    from .telemetry import car_of_log
     from .telemetry.balance import measure
     from .telemetry.bridge import state as bridge_state
     from .telemetry.bridge_check import check as check_bridge
@@ -1127,6 +1139,25 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     except Exception as error:
         console.print(f"[red]{error}[/]")
         return 1
+
+    # Whose car the log was written in. The diagnosis reads the log against
+    # this car's own files -- its setup, its damper bands, its brake bias -- so
+    # a log of another car would be diagnosed as this one.
+    wrong_car = car_of_log.the_car_is_wrong(log, spec)
+    if wrong_car is not None:
+        console.print(f"[red]{wrong_car}[/]")
+        return 1
+    if car_of_log.the_car_is_not_sayable(log) is not None:
+        console.print(
+            "[yellow]the log does not say whose car it was, so the diagnosis cannot "
+            "be checked against the car it is read against[/]"
+        )
+    said_track = car_of_log.which_track(log)
+    if said_track and args.at and said_track.lower() != args.at.lower():
+        console.print(
+            f"[yellow]the log was written on {said_track}, and the diagnosis is "
+            f"being made for {args.at}[/]"
+        )
 
     track = args.track or "generic"
     source = list_setups(paths.setups_root, args.car, track)
@@ -2400,6 +2431,7 @@ def _verify_round(
     from .diagnosis.instruction import load as load_instruction
     from .diagnosis.rules import default_rules
     from .diagnosis.verify import Verification, verify
+    from .telemetry import car_of_log
     from .telemetry.balance import measure
     from .telemetry.features import analyse
     from .telemetry.ingest import read_log
@@ -2422,6 +2454,20 @@ def _verify_round(
 
     before_log_data = read_log(before_log)
     after_log_data = read_log(after_log)
+
+    # The two sessions have to be the same car, or the comparison is between
+    # two different cars and says nothing about the change. A log that says
+    # whose car it was is checked; a log that does not is silent about it.
+    before_car = car_of_log.whose_car(before_log_data, None)
+    after_car = car_of_log.whose_car(after_log_data, None)
+    if before_car and after_car and before_car != after_car:
+        console.print(
+            f"[red]the two sessions are of two different cars: {before_car} and "
+            f"{after_car}. The comparison is between them and says nothing about "
+            f"the change[/]"
+        )
+        return None
+
     before_session = analyse(before_log_data)
     after_session = analyse(after_log_data)
     before = measure(before_log_data, before_session, zones=zones)

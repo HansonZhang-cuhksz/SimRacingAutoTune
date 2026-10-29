@@ -160,6 +160,9 @@ class CarSpec:
     version: str | None = None
     aero: Aero = field(default_factory=lambda: Aero(car_id=""))
     damper_zones: tuple[DamperZone, ...] = ()
+    #: The name the game gives this car, which is what a session's log says
+    #: when it says whose car it was.
+    screen_name: str = ""
 
     @property
     def road_wheel_lock_deg(self) -> float | None:
@@ -508,7 +511,23 @@ def read_car(install_root: Path, car_id: str) -> CarSpec:
         if suspension_text
         else (),
         aero=read_aero(read_data, car_id),
+        screen_name=_screen_name(read_data("car.ini")),
     )
+
+
+def _screen_name(car_ini: str | None) -> str:
+    """The name the game gives this car.
+
+    It is the same name the game reports for a car in a running session, so a
+    log that says which car it was can be checked against the car the tool was
+    asked about.
+    """
+    if not car_ini:
+        return ""
+    section = find_section(read_ini(car_ini), "INFO")
+    if section is None:
+        return ""
+    return (section.get("SCREEN_NAME", "") or "").strip()
 
 
 def _handling_from_car_files(install_root: Path, car_id: str) -> dict[str, float]:
