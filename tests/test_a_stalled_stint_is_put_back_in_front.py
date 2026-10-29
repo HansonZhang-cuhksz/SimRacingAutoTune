@@ -43,11 +43,15 @@ def test_a_pause_is_named_in_the_reason() -> None:
     """A driver reading "the car is not driving" needs the reason it is not.
 
     The measured case had nothing wrong in the app's log, so a reason that only
-    says the car is not driving sends the reader to the wrong place.
+    says the car is not driving sends the reader to the wrong place. The
+    reasons are built from what the session showed, and a log that has stopped
+    growing is one of them.
     """
-    source = inspect.getsource(session.drive_the_laps)
+    reason = session._why_no_laps_came(
+        counted=1, laps=8, speed=96.0, moved=True, restarts=0, growing=False
+    )
 
-    assert "pauses itself when another window takes the focus" in source
+    assert "pauses itself when another window takes the focus" in reason
 
 
 def test_the_screen_can_be_asked_to_bring_the_game_forward() -> None:

@@ -69,6 +69,10 @@ def the_game(index: int = 0) -> Rig:
             # The game pauses itself when another window takes the focus, so
             # the window is put back in front if the laps stop coming.
             on_stall=bring_the_game_to_the_front,
+            # A car that has stopped is put back on the track by the game's own
+            # way of starting the session again, which is the only thing that
+            # can do it from outside the game.
+            restart=control.restart,
         ),
         ask=ask_for_the_setup_change,
         close=control.close,

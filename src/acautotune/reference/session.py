@@ -70,6 +70,27 @@ FIRST_LAP_TIMEOUT_S = 180.0
 #: mistaken for a pause, and short enough that the stint is saved.
 STALL_BEFORE_ASKING_S = 60.0
 
+#: How long the car may stand still before the session is started again, in
+#: seconds.
+#:
+#: Measured on this machine: the game's own driver stopped applying any input
+#: seventy-five seconds into a lap, the car coasted to a stop off the track, and
+#: the words on the screen were a lap time running on and nothing else. Nothing
+#: outside the game can drive a car from where it has stopped, and a session
+#: that starts again is the game's own way of putting a car back on the track.
+#:
+#: It is longer than a pit stop, so a car being serviced is not taken for a car
+#: that has stopped, and shorter than the wait for a lap, so a stint is put
+#: together again rather than given up on.
+CAR_STOPPED_S = 45.0
+
+#: How many times a stint is started again for a car that stops.
+#:
+#: A car that stops again after the session was started again is a car this
+#: program cannot drive on this track, and two attempts say so without spending
+#: a whole stint on it.
+STOPPED_RESTARTS = 2
+
 #: How long the program waits for the session to start again, in seconds.
 #:
 #: The patch's restart begins a session, and a session takes about half a
@@ -100,6 +121,12 @@ class DriveReport:
     connected: bool = False
     stopped: bool = False
     log: Path | None = None
+    #: How many times the session was started again because the car stopped.
+    #:
+    #: A stint that had to be started again measured a different session from
+    #: the one it began in, so a reader is told rather than left to work it out
+    #: from the log's name.
+    restarts: int = 0
 
 
 def _take_the_car(controls: CarControls) -> bool:
@@ -256,6 +283,7 @@ def ask_for_the_setup_change(
     channel.write_setup_request(key, value, request)
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
+        channel.keep_driving()
         answer = channel.read_setup_result()
         if answer is not None:
             done = _number(answer.get("request"))
@@ -285,6 +313,7 @@ def wait_for_the_session(
 
     deadline = time.monotonic() + timeout_s
     while True:
+        channel.keep_driving()
         state = public_state(index)
         if state is not None:
             return state
@@ -297,6 +326,61 @@ def wait_for_the_session(
         time.sleep(0.1)
 
 
+def _why_no_laps_came(
+    counted: int,
+    laps: int,
+    speed: float | None,
+    moved: bool,
+    restarts: int,
+    growing: bool,
+) -> str:
+    """What the session said about a stint that stopped counting laps.
+
+    A driver reading "the car is not driving" needs the reason, because the
+    reasons this machine has produced need different work: a car that never
+    moved is a car the app in the game never let out, a log that stopped growing
+    is a game that is not simulating, a car that is moving and not counted is
+    driving a lap the game does not count, and a car that has stopped is a car
+    that nothing is driving.
+    """
+    doing = "no speed has been read" if speed is None else f"it was doing {speed:.0f} km/h"
+    if not growing:
+        return (
+            f"the game counted {counted} of {laps} laps and then the log the bridge "
+            "writes stopped growing, so the game was not simulating. A game pauses "
+            "itself when another window takes the focus, and a paused game counts "
+            "no laps"
+        )
+    if not moved:
+        return (
+            f"the game counted {counted} of {laps} laps and the car has not moved "
+            "since the session started. The app in the game presses the game's own "
+            "Start button once the car has stood still in its pit box, so a car that "
+            "never moves is a car the app was not heard about: check that the app is "
+            "installed, and that the word that the program is driving reached it"
+        )
+    if speed is not None and speed > MOVING_KMH:
+        return (
+            f"the game counted {counted} of {laps} laps while the car was moving "
+            f"({doing}). The game counts a lap when the car crosses the line, so a "
+            "car that moves and is not counted is driving a lap the game does not "
+            "count"
+        )
+    if restarts == 1:
+        again = " The session was started again once and the car stopped again."
+    elif restarts > 1:
+        again = (
+            f" The session was started again {restarts} times and the car stopped "
+            "again."
+        )
+    else:
+        again = ""
+    return (
+        f"the game counted {counted} of {laps} laps and the car came to a standstill "
+        f"({doing}). A car that is not moving cannot be counted." + again
+    )
+
+
 def drive_the_laps(
     laps: int,
     telemetry_folder: Path,
@@ -304,6 +388,7 @@ def drive_the_laps(
     timeout_s: float = LAP_TIMEOUT_S,
     poll_s: float = POLL_INTERVAL_S,
     on_stall: object | None = None,
+    restart: object | None = None,
 ) -> DriveReport:
     """Wait for the game to count the laps, and give their times back.
 
@@ -316,11 +401,14 @@ def drive_the_laps(
     round is the one that is not that: a round that counted the laps of the
     round before would measure the car as it was before the change.
 
-    `on_stall` is called once when the laps stop coming, before the wait is
-    given up on. It is how the game is brought back to the front: the game
-    pauses itself when another window takes the focus, and a paused game
-    counts no laps. Measured on this machine: a sweep counted one lap and
-    then nothing for three minutes, with nothing wrong in the app's own log.
+    The car is watched as well as the counter, because the two failures look
+    the same from the counter alone and need different work. A log that has
+    stopped growing is a game that is not simulating, which is what a pause
+    looks like, and the window is put back in front. A car that has stopped,
+    with the log still growing, is a car nothing is driving: `restart` is the
+    game's own way of putting it back on the track, and it is called for that.
+    The word that the program is driving is kept fresh while this waits, so
+    the app in the game does not take this program for one that has gone.
     """
     report = DriveReport()
     watcher = LiveLaps(telemetry_folder)
@@ -330,9 +418,15 @@ def drive_the_laps(
     counted = 0
     last_progress = started
     stalled_once = False
+    session = watcher.path
+    rows_seen = 0
+    rows_at = started
+    moved = False
+    moved_at = started
 
     while True:
         watcher.read()
+        channel.keep_driving()
         if previous_log is not None and watcher.path == previous_log:
             # The session has not started again yet, so the laps in the log
             # are the laps of the round before.
@@ -347,26 +441,75 @@ def drive_the_laps(
             continue
         if watcher.count >= laps:
             break
+
         now = time.monotonic()
+        if watcher.path != session:
+            # A session that starts again puts the car back in its pit box, so
+            # what the car did in the session before says nothing about this
+            # one: the laps and the movement both begin again.
+            session = watcher.path
+            counted = 0
+            moved = False
+            rows_seen = 0
+            rows_at = now
+            moved_at = now
+        if watcher.rows != rows_seen:
+            rows_seen = watcher.rows
+            rows_at = now
+        if watcher.moved or (
+            watcher.speed_kmh is not None and watcher.speed_kmh > MOVING_KMH
+        ):
+            moved = True
+        if watcher.speed_kmh is not None and watcher.speed_kmh > MOVING_KMH:
+            moved_at = now
         if watcher.count > counted:
             counted = watcher.count
             last_progress = now
-        elif now - last_progress > STALL_BEFORE_ASKING_S and not stalled_once:
-            # The laps have stopped coming. The likeliest reason is that the
-            # game paused itself when another window took the focus, and a
-            # paused game counts nothing. The window is put back in front once
-            # and the wait carries on; if that was not it, the wait still has
-            # its own timeout to reach.
-            stalled_once = True
+
+        if (
+            moved
+            and now - moved_at > CAR_STOPPED_S
+            and now - rows_at < STALL_BEFORE_ASKING_S
+        ):
+            # The car was being driven and has stopped, with the log still
+            # growing. Nothing outside the game can drive it from where it is,
+            # and a session that starts again is the game's own way of putting
+            # a car back on the track.
+            if restart is None or report.restarts >= STOPPED_RESTARTS:
+                raise DriveError(
+                    _why_no_laps_came(
+                        counted,
+                        laps,
+                        watcher.speed_kmh,
+                        moved,
+                        report.restarts,
+                        now - rows_at < STALL_BEFORE_ASKING_S,
+                    )
+                )
+            report.restarts += 1
+            moved = False
+            moved_at = now
+            rows_at = now
             last_progress = now
+            restart()
+        elif now - rows_at > STALL_BEFORE_ASKING_S and not stalled_once:
+            # The log is not growing, so the game is not simulating. The
+            # likeliest reason is that it paused itself when another window
+            # took the focus, and a paused game counts nothing. The window is
+            # put back in front once and the wait carries on.
+            stalled_once = True
             if on_stall is not None:
                 on_stall()
-        elif now - last_progress > FIRST_LAP_TIMEOUT_S:
+        if now - last_progress > FIRST_LAP_TIMEOUT_S:
             raise DriveError(
-                f"the game counted {counted} lap(s) and then nothing for "
-                f"{FIRST_LAP_TIMEOUT_S:.0f} seconds; the car is not driving. The game "
-                f"pauses itself when another window takes the focus, and a paused game "
-                f"counts no laps"
+                _why_no_laps_came(
+                    counted,
+                    laps,
+                    watcher.speed_kmh,
+                    moved,
+                    report.restarts,
+                    now - rows_at <= STALL_BEFORE_ASKING_S,
+                )
             )
         if now > deadline:
             raise DriveError(

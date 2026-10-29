@@ -31,6 +31,24 @@ class LiveLaps:
     path: Path | None = None
     count: int = 0
     times_ms: list[int] = field(default_factory=list)
+    #: The speed in the last row read, in km/h, or None before a row arrives.
+    #:
+    #: The laps say whether the car is lapping; the speed says whether the car
+    #: is moving at all. They are different questions, and a stint that only
+    #: asks the first one cannot tell the failure of the game's driver from a
+    #: car that has been let go of: measured on this machine, the autopilot
+    #: stopped applying any input at seventy-five seconds of a lap, the car
+    #: coasted to a stop off the track, and the session counted nothing more.
+    speed_kmh: float | None = None
+    #: Whether the car has moved at all in the session that is running.
+    #:
+    #: The speed is the speed of the last row read, and a reader that is given
+    #: a whole session at once only sees where it ended. This is the other
+    #: question -- has this car moved, ever -- and a session read in one go
+    #: answers it.
+    moved: bool = False
+    #: How many rows have been read from the session that is running.
+    rows: int = 0
     _names: list[str] = field(default_factory=list, repr=False)
     _offset: int = 0
     _partial: bytes = b""
@@ -56,6 +74,9 @@ class LiveLaps:
             self._last_count = None
             self.count = 0
             self.times_ms = []
+            self.speed_kmh = None
+            self.moved = False
+            self.rows = 0
 
         try:
             with path.open("rb") as handle:
@@ -85,6 +106,12 @@ class LiveLaps:
             return
 
         values = text.split(",")
+        speed = self._value(values, "speed_kmh")
+        if speed is not None:
+            self.speed_kmh = speed
+            if speed > 0.0:
+                self.moved = True
+        self.rows += 1
         count = self._value(values, "lap_count")
         if count is None:
             return

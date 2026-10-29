@@ -3920,6 +3920,46 @@ their `finally`. And the rule is checked against the commands themselves:
 clearing it, or that clears it outside a `finally`. A source check is the
 right shape for this fault, because the fault is a missing line.
 
+## 2026-10-29 — three stints lost, and the two faults behind them
+
+Three sweeps of `PRESSURE_LF` at eight laps each counted one lap and then
+nothing, and all three gave up three minutes later saying the game had paused
+itself. It had not. The log the bridge was writing was growing the whole time,
+and it held a car with no inputs and no speed:
+
+    t      speed_kmh   gas   brake  steer   lap_count
+    74.9      97.0    0.41   0.00  -67.2     0     <- the lap's last input
+    80.1      52.9    0.00   0.00   0.00     0
+    162.2      0.2    0.00   0.00   0.00     1
+    470.5      0.0    0.00   0.00   0.00     1
+
+A picture of the screen taken while it stood there showed the lap timer at
+7:38 and the car behind a barrier on the grass, so the car had been let go and
+had coasted off. Two faults, and they are separate.
+
+**The word that the program is driving could not be checked (ADR-0044).** The
+app parks the car when the word says the program has finished. The word had no
+time on it, so a `0` left by the run before and a `0` written a moment ago were
+the same thing. The game's own log shows the app being loaded again in the
+middle of that stint -- a log with a header and no rows appeared at 21:18:01 --
+and an app that is loaded again reads the patch's storage before the bridge has
+written into it. The word now carries `written_at`, the three places that wait
+write it again once a second, and a word older than sixty seconds is a program
+that has gone. That last part is also how a killed program hands the car back.
+
+**The stint could not see the car (ADR-0045).** It waited on the lap counter,
+so a game that is not simulating, a car that is not moving and a car that is
+moving where the line is not all looked the same, and its one answer was to
+raise the window and give up naming the wrong cause. `LiveLaps` now gives back
+the last speed read, whether the car has moved at all, and how many rows it has
+read. A log that stops growing is a pause and the window goes back in front; a
+car that has stopped after moving is a car nothing is driving, and the session
+is started again for it, at most twice; a car that is moving and not counted is
+said to be driving a lap the game does not count.
+
+The reason a stint gives up is now built from what the session showed, so a
+driver is not sent to the window for a car that had stopped.
+
 
 
 
