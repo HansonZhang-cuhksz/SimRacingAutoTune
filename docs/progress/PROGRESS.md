@@ -3616,6 +3616,20 @@ yardstick of 0.021 s. `ADR-0041`.
   lapping -- not the lap numbered one, not a lap the car stopped on, and not
   the lap after one.
 
+### The hand-back, verified
+
+A four-lap stint was driven with the new app and bridge in the game. The
+program printed `the car is handed back to the game, so it stops lapping`, the
+app wrote `ACAutoTune: the program is not driving, so the car is handed back`
+into the game's own log, and the car's published speed went to 0.0 km/h and
+stayed there -- measured twice, six seconds apart. Before the fix the same
+situation ran to a hundred and six laps.
+
+Still unverified: that the app hands the car over again when the program drives
+once more. It logs `the program is driving again` and resets its own state, but
+no stint has been run since the one that parked the car.
+
+
 
 
 
