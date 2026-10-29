@@ -3640,9 +3640,23 @@ presses the pits Start button again because its own state was reset.
 The two-round stint also showed the pace comparison doing its job honestly.
 The change `DAMP_BUMP_LF 9 -> 8` was `confirmed` on the car's behaviour --
 the entry understeer ratio fell from 1.4884 to 1.4636 -- and the pace said
-`0.009 s a lap quicker, and the driving alone moves it by 0.088 s, so the pace
+`0.009 s a lap quicker, and the driving alone moved it by 0.088 s, so the pace
 says nothing`. Four laps is enough to see a mechanism move and not enough to
 time it, and the tool says which of the two it has.
+
+### The same fault was in two more commands
+
+`tune` was the only command that handed the car back. `sweep` and `drive`
+drive the car as well, and neither said so -- so either of them would have
+left the car lapping in exactly the way that was reported.
+
+Both now write the flag before they ask the game for anything and clear it in
+their `finally`. And the rule is checked against the commands themselves:
+`tests/test_every_driving_command_parks.py` reads the source of `cmd_tune`,
+`cmd_sweep` and `cmd_drive` and refuses one that sets the flag without
+clearing it, or that clears it outside a `finally`. A source check is the
+right shape for this fault, because the fault is a missing line.
+
 
 
 

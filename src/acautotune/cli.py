@@ -2110,6 +2110,14 @@ def cmd_sweep(args: argparse.Namespace) -> int:
     if not _start_the_game_if_asked(paths, args):
         return 1
 
+    # The app hands the car to the game's autopilot and only the game can take
+    # it back, so the program says it is driving before it asks for anything.
+    # Without this a sweep that ends leaves the car lapping until the game is
+    # closed, which is exactly what a tune stint did on this machine.
+    from .reference import channel
+
+    channel.write_drive(True)
+
     points: list[Point] = []
     session_control = SessionControl()
     notes: list[str] = []
@@ -2252,6 +2260,13 @@ def cmd_sweep(args: argparse.Namespace) -> int:
             )
             best_log = log
     finally:
+        # The car is handed back before the program lets go of the game, so a
+        # sweep that ends -- or that fails part way through -- leaves a car
+        # that stops rather than one that laps until the game is closed.
+        channel.write_drive(False)
+        console.print(
+            "[dim]the car is handed back to the game, so it stops lapping[/]"
+        )
         session_control.close()
 
     sweep = Sweep(parameter=key, points=tuple(points), notes=tuple(notes))
@@ -3703,6 +3718,14 @@ def cmd_drive(args: argparse.Namespace) -> int:
                 "[dim]the game is already up; the program presses Drive in it[/]"
             )
 
+    # The app hands the car to the game's autopilot and only the game can take
+    # it back, so the program says it is driving before it asks for anything,
+    # and hands the car back when the stint is over. Without it the car laps
+    # until the game is closed.
+    from .reference import channel
+
+    channel.write_drive(True)
+
     session_control = SessionControl()
     try:
         car_state = _wait_for_the_session(
@@ -3733,6 +3756,10 @@ def cmd_drive(args: argparse.Namespace) -> int:
         console.print(f"[red]{error}[/]")
         return 1
     finally:
+        channel.write_drive(False)
+        console.print(
+            "[dim]the car is handed back to the game, so it stops lapping[/]"
+        )
         session_control.close()
 
     if not report.laps:

@@ -87,3 +87,12 @@ kilometres an hour, or if the lap before it did.
   presses the pits Start button again because its state was reset. Nothing
   about the round changed; 4 laps then 4 laps, and the change was compared
   the same way.
+- **Every command that drives does it, and a test says so.** `tune` was the
+  only command that had the hand-back; `sweep` and `drive` drive the car too
+  and would have left it lapping in exactly the way that was reported. Both
+  now write the flag before they ask for anything and clear it in their
+  `finally`, and `tests/test_every_driving_command_parks.py` reads the three
+  commands' own source and refuses a command that sets the flag without
+  clearing it inside a `finally`. The guard is a source check because the
+  fault it prevents is a missing line, and a missing line is what a test of
+  behaviour reads as "the car was parked" when the game was simply closed.
