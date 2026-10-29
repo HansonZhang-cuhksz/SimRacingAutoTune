@@ -1367,6 +1367,13 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
             f"  the time layer: this change is {abs(found.worth_s):.3f} s a lap "
             f"{sign} on this track"
         )
+        # How the model has done here, where its price is quoted. A price from
+        # a model that has been wrong every time it was asked is not the same
+        # statement as one from a model that has held, and the driver is told
+        # which of the two this is.
+        record = atlas.prediction_record(args.car, track_id)
+        if record.scored:
+            console.print(f"  [dim]{record.description}[/]")
 
     # What this car has already shown for the adjustment the change is
     # about. The rule says what should happen; this says what happened here.
@@ -2623,6 +2630,11 @@ def _verify_round(
         colour = "green" if judged.held else "red"
         console.print(f"  [{colour}]the time layer {judged.verdict}[/]: {judged.reason}")
 
+    # A round the loop drove itself is this car: it restarted the session and
+    # drove the laps in it, so the two sessions are the same car by how they
+    # were made, and the record is written even from a log whose sidecar says
+    # nothing. The manual commands are where a person hands over a log of any
+    # car, and there the atlas refuses what cannot be attributed.
     atlas.record(
         Response(
             car_id=args.car,
@@ -2949,6 +2961,7 @@ def _check_the_prescribed_change(paths: AcPaths, args, spec, atlas):
     from .diagnosis.instruction import load as load_instruction
     from .diagnosis.rules import default_rules
     from .diagnosis.verify import verify
+    from .telemetry import car_of_log
     from .telemetry.balance import measure
     from .telemetry.features import analyse
     from .telemetry.ingest import read_log
@@ -3055,6 +3068,15 @@ def _check_the_prescribed_change(paths: AcPaths, args, spec, atlas):
         )
 
     fitted_after = session_setup(paths.setups_root, instruction.car_id, Path(args.file))
+
+    # A log a person hands over may be of any car. What cannot be attributed
+    # is not written into the atlas, because everything the tool says
+    # afterwards is read out of it.
+    blocked = car_of_log.may_be_recorded(after_log)
+    if blocked is not None:
+        lines.append(blocked)
+        return tuple(lines), tuple(numbers), False
+
     atlas.record(
         Response(
             car_id=instruction.car_id,
@@ -3542,6 +3564,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     from .diagnosis.prescribe import hypotheses
     from .diagnosis.rules import default_rules
     from .diagnosis.verify import verify
+    from .telemetry import car_of_log
     from .telemetry.balance import measure
     from .telemetry.features import analyse
     from .telemetry.ingest import read_log
@@ -3788,32 +3811,39 @@ def cmd_verify(args: argparse.Namespace) -> int:
         atlas.lap_time_scatter(car, track or "unknown"),
     )
 
-    atlas.record(
-        Response(
-            car_id=car,
-            track_id=track or "unknown",
-            rule_id=rule.id,
-            parameter=parameter.key,
-            before=before_value,
-            after=after_value,
-            measured_at=datetime.now().isoformat(timespec="seconds"),
-            measures=tuple(recorded),
-            lap_time_before_s=before_session.best_lap_s,
-            lap_time_after_s=after_session.best_lap_s,
-            pace_before=before.pace_variation,
-            pace_after=after.pace_variation,
-            verdict=result.verdict,
-            log=Path(args.file).name,
-            setup=dict(
-                fitted_after.values
-                if fitted_after is not None
-                else (instruction.setup if instruction is not None else {})
-            ),
-            predicted_s=instruction.predicted_s if instruction is not None else None,
-            prediction_verdict=judged.verdict,
+    # A log a person hands over may be of any car. What cannot be attributed
+    # is not written into the atlas, because everything the tool says
+    # afterwards is read out of it.
+    blocked = car_of_log.may_be_recorded(after_log)
+    if blocked is not None:
+        console.print(f"[yellow]{blocked}[/]")
+    else:
+        atlas.record(
+            Response(
+                car_id=car,
+                track_id=track or "unknown",
+                rule_id=rule.id,
+                parameter=parameter.key,
+                before=before_value,
+                after=after_value,
+                measured_at=datetime.now().isoformat(timespec="seconds"),
+                measures=tuple(recorded),
+                lap_time_before_s=before_session.best_lap_s,
+                lap_time_after_s=after_session.best_lap_s,
+                pace_before=before.pace_variation,
+                pace_after=after.pace_variation,
+                verdict=result.verdict,
+                log=Path(args.file).name,
+                setup=dict(
+                    fitted_after.values
+                    if fitted_after is not None
+                    else (instruction.setup if instruction is not None else {})
+                ),
+                predicted_s=instruction.predicted_s if instruction is not None else None,
+                prediction_verdict=judged.verdict,
+            )
         )
-    )
-    console.print(f"[dim]recorded in {atlas_path}[/]")
+        console.print(f"[dim]recorded in {atlas_path}[/]")
 
     # What the change was worth. The lap time belongs to the driver and the
     # pace belongs to the driver too, so the two are read together: a peak

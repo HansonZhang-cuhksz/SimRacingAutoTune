@@ -89,3 +89,26 @@ def the_car_is_not_sayable(log) -> str | None:
         "the log does not say whose car it was, so it cannot be checked against "
         "the car it is read against"
     )
+
+
+def may_be_recorded(log) -> str | None:
+    """Why a measurement of this log must not be written to the car's atlas.
+
+    The atlas is the record of one car at one track, and everything the tool
+    says afterwards is read out of it: the scatter the refusals use, the fastest
+    run, the priors a prescription quotes. A record whose car could not be
+    established is a guess at the bottom of all of that, and three of them got
+    in on this machine -- a Z4's change "measured" against a Cadillac's session,
+    with the distance between two tracks recorded as a change of 56 seconds.
+
+    So a measurement of a log that does not say whose car it was is reported to
+    the person who asked and not written down. A log that names this car is
+    written down as before.
+    """
+    if whose_car(log, None) is not None:
+        return None
+    return (
+        "the log does not say whose car it was, so this measurement is not written "
+        "into the car's atlas: a record whose car cannot be established is a guess "
+        "underneath every number the tool reads out of it"
+    )

@@ -60,6 +60,16 @@ def two_sessions(tmp_path_factory) -> tuple[Path, Path]:
             lines.append(",".join("" if value is None else repr(value) for value in values))
         path = folder / f"ac-20261027-2145{number:02d}.csv"
         path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+        # The sidecar a bridge at 0.6.0 writes, so the session says whose car
+        # it was. A log that says nothing is measured and not recorded, and
+        # what these tests are about is the record.
+        path.with_suffix(".meta").write_text(
+            "min_height_m=0.055\n"
+            "car_name=BMW Z4 GT3\n"
+            "track_name=magione\n",
+            encoding="utf-8",
+            newline="\n",
+        )
         written.append(path)
     return written[0], written[1]
 

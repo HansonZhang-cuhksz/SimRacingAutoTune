@@ -176,6 +176,47 @@ class SweepRecord:
 
 
 @dataclass(frozen=True)
+class PredictionRecord:
+    """How the time layer's predictions have held on one car at one track.
+
+    `errors` are how far each scored prediction was from what the car did, in
+    seconds, signed the way the prediction was: a model that said a change was
+    worth a gain of a tenth and measured a gain of two tenths has an error of
+    a tenth.
+
+    The record exists because a price is quoted from the model. A price from a
+    model that has been wrong every time it was asked is not the same
+    statement as one from a model that has held, and the difference has to be
+    visible where the price is quoted.
+    """
+
+    held: int = 0
+    failed: int = 0
+    unscored: int = 0
+    errors: tuple[float, ...] = ()
+
+    @property
+    def scored(self) -> int:
+        """How many predictions were judged at all."""
+        return self.held + self.failed
+
+    @property
+    def description(self) -> str:
+        """One line saying how the model has done here, or that it has not."""
+        if self.scored == 0:
+            if self.unscored:
+                return (
+                    "the time layer's predictions have not been scored yet on this "
+                    "car here"
+                )
+            return "the time layer has made no prediction on this car here"
+        return (
+            f"the time layer's predictions on this car here: {self.held} held and "
+            f"{self.failed} failed of {self.scored} scored"
+        )
+
+
+@dataclass(frozen=True)
 class Baseline:
     """The car as it was before the search changed anything.
 
@@ -364,6 +405,38 @@ class Atlas:
         if not timed:
             return None
         return min(timed, key=lambda response: response.lap_time_after_s)
+
+    def prediction_record(self, car_id: str, track_id: str) -> PredictionRecord:
+        """How the time layer's own predictions have held on this car here.
+
+        The model says what a change is worth before the round is spent on it,
+        and every one of those predictions that was scored is a point about
+        the model. A price quoted from a model that has been wrong every time
+        is not worth the same as one from a model that has held, and the
+        difference has to be visible where the price is quoted.
+        """
+        scored = [
+            response
+            for response in self.responses
+            if response.car_id.casefold() == car_id.casefold()
+            and response.track_id.casefold() == track_id.casefold()
+            and response.prediction_verdict
+        ]
+        return PredictionRecord(
+            held=sum(1 for item in scored if item.prediction_verdict == "held"),
+            failed=sum(1 for item in scored if item.prediction_verdict == "failed"),
+            unscored=sum(1 for item in scored if item.prediction_verdict == "unscored"),
+            errors=tuple(
+                float(item.predicted_s) - (
+                    float(item.lap_time_after_s) - float(item.lap_time_before_s)
+                )
+                for item in scored
+                if item.prediction_verdict in ("held", "failed")
+                and item.predicted_s is not None
+                and item.lap_time_before_s is not None
+                and item.lap_time_after_s is not None
+            ),
+        )
 
     def lap_time_scatter(self, car_id: str, track_id: str) -> float | None:
         """How much the best lap of a round moves on its own, here.

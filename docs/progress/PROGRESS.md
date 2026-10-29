@@ -2927,6 +2927,43 @@ moment somebody thought to ask.
 An atlas written before the field existed still loads: a response with no
 prediction reads as no prediction, which is an absence and not a fault.
 
+### Three records of another car were in the driver's atlas
+
+Before the car check existed, three of my own runs read the 28 October log --
+a Cadillac at Miami -- against the Z4's own files and wrote what they measured
+into `var/atlas/bmw_z4_gt3__magione.json`. What they recorded was the distance
+between two tracks: a change of `TOE_OUT_LF` from 5 to 4 shown as taking the
+best lap from 71.532 s to 127.895 s, three times over.
+
+That is the corrupting thing this whole section is about, and it was in the
+record the tool reads its scatter, its fastest run, its priors and its refusals
+out of. The three are removed; the file before the repair is kept beside it as
+`bmw_z4_gt3__magione.json.before-repair`, and the four records of 26 and 27
+October -- made from sessions of this car -- are untouched.
+
+### What stops it being written again
+
+The check refuses to *measure* a log of another car, and it says when a log
+cannot be checked. Neither of those stops a record being written from a log
+that says nothing, which is how the three got in.
+
+A measurement of a log that does not say whose car it was is now reported to the
+person who asked and not written into the atlas: the atlas is the record of one
+car at one track, and a record whose car cannot be established is a guess
+underneath every number read out of it.
+
+The loop still records its own rounds. A round the loop drove is this car by
+how it was made -- it restarted the session and drove the laps in it -- and the
+line is drawn there deliberately: the manual commands are where a person hands
+over a log of any car.
+
+### The prescription says how the model has done
+
+Every prescription that quotes a price from the time layer now says how that
+model's predictions have held on this car here, so a price from a model that
+has been wrong every time is not read as though it were a price from one that
+has held.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.
