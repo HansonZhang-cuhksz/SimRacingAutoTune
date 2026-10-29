@@ -2912,6 +2912,21 @@ against another. A test reads the source of each of them, so a command added
 later without the check is caught rather than forgotten. On a log from an older
 bridge, each says the log cannot be checked instead of saying nothing.
 
+### The time layer's prediction is scored in the loop, and kept
+
+The model's prediction was scored only by `verify`, the command a person runs
+by hand. During a real search -- the rounds the loop drives itself -- nobody
+ran it, so the model's advice was never held to anything.
+
+The loop scores it now, every round, as part of verifying the change, and the
+score is kept with the response beside the rule's own verdict. `verify` keeps
+it too. The record carries what was predicted and what became of it, so a
+model that drifts can be seen drifting across the rounds instead of only at the
+moment somebody thought to ask.
+
+An atlas written before the field existed still loads: a response with no
+prediction reads as no prediction, which is an absence and not a fault.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.

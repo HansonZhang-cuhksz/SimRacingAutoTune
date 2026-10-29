@@ -83,6 +83,13 @@ class Response:
     did the predicted signature appear? "confirmed" means it did,
     "falsified" means it did not, and "unclear" means the measurement was
     not there to say.
+
+    `predicted_s` is what the time layer said the change was worth, and
+    `prediction_verdict` is what came of that prediction against the lap
+    time's own scatter: "held", "failed" or "unscored". They are kept
+    because a prediction that is never scored is advice that cannot be
+    wrong, and the model has to be held to what it said across the rounds
+    that tested it.
     """
 
     car_id: str
@@ -104,6 +111,8 @@ class Response:
     verdict: str = "unclear"
     log: str = ""
     setup: dict[str, float] = field(default_factory=dict)
+    predicted_s: float | None = None
+    prediction_verdict: str = ""
 
 
 @dataclass(frozen=True)
@@ -522,6 +531,8 @@ def _from_json(entry: object, path: Path, index: int) -> Response:
         verdict=_optional_text(entry, "verdict", path, where, "unclear"),
         log=_optional_text(entry, "log", path, where, ""),
         setup=_setup(entry.get("setup"), path, where),
+        predicted_s=_optional_number(entry, "predicted_s", path, where),
+        prediction_verdict=_optional_text(entry, "prediction_verdict", path, where, ""),
     )
 
 
@@ -588,6 +599,8 @@ def _to_json(response: Response) -> dict[str, object]:
         "verdict": response.verdict,
         "log": response.log,
         "setup": {key: _round(value) for key, value in response.setup.items()},
+        "predicted_s": _round(response.predicted_s),
+        "prediction_verdict": response.prediction_verdict,
     }
 
 

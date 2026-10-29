@@ -2603,6 +2603,26 @@ def _verify_round(
             f"their own, so this difference is {difference / scatter:.0f} times that"
         )
 
+    # Did the time layer call it? The model says what a change is worth before
+    # the round is spent on it, and a prediction that is never scored is advice
+    # that cannot be wrong. The score is kept with the response, so the next
+    # round's plan and the atlas's priors are judged against a model that has
+    # been held to what it said.
+    from .optimization.score import score
+
+    predicted = written.predicted_s if written is not None else None
+    measured = (
+        None
+        if lap_before is None or lap_after is None
+        else lap_after - lap_before
+    )
+    judged = score(predicted, measured, scatter)
+    if judged.verdict == "unscored":
+        console.print(f"  [dim]the time layer: {judged.reason}[/]")
+    else:
+        colour = "green" if judged.held else "red"
+        console.print(f"  [{colour}]the time layer {judged.verdict}[/]: {judged.reason}")
+
     atlas.record(
         Response(
             car_id=args.car,
@@ -2624,6 +2644,8 @@ def _verify_round(
             verdict=result.verdict,
             log=after_log.name,
             setup=dict(fitted.values) if fitted is not None else {},
+            predicted_s=predicted,
+            prediction_verdict=judged.verdict,
         )
     )
     console.print(f"[dim]recorded in {atlas.path}[/]")
@@ -3749,6 +3771,23 @@ def cmd_verify(args: argparse.Namespace) -> int:
         / f"{car}__{track or 'unknown'}.json"
     )
     atlas = Atlas.load(atlas_path)
+
+    # The time layer's prediction is scored before the record is written, so
+    # the record carries what became of it. A model that kept no record of its
+    # own predictions could not be judged across the rounds that tested them.
+    from .optimization.score import score
+
+    measured_s = (
+        None
+        if before_session.best_lap_s is None or after_session.best_lap_s is None
+        else after_session.best_lap_s - before_session.best_lap_s
+    )
+    judged = score(
+        instruction.predicted_s if instruction is not None else None,
+        measured_s,
+        atlas.lap_time_scatter(car, track or "unknown"),
+    )
+
     atlas.record(
         Response(
             car_id=car,
@@ -3770,6 +3809,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 if fitted_after is not None
                 else (instruction.setup if instruction is not None else {})
             ),
+            predicted_s=instruction.predicted_s if instruction is not None else None,
+            prediction_verdict=judged.verdict,
         )
     )
     console.print(f"[dim]recorded in {atlas_path}[/]")
