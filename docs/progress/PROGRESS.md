@@ -3028,6 +3028,49 @@ car that is not so:
 
     TOE_OUT_LF: mark 5 -> 4 (-1 mark, down; physical 0 -> -10)
 
+## 2026-10-29 -- the conversation was measured again, and the checks were wrong
+
+Work is on the branch `local-agent`.
+
+### What was measured
+
+Both conversation checks were run against the models on this machine, because
+`assistant/facts.py` had changed since they were last measured.
+
+- `scripts/check_intake.py`: 12 of 13 complaints read as they should on one run
+  and 11 of 13 on the next. The model on this machine answers differently twice
+  for the same input, which is what a language model does and why the checks
+  report a count rather than a pass.
+- `scripts/check_answers.py`: with `kimi-for-coding` answering, **3 of 6
+  answers carried numbers the tool never took**. With `deepseek-flash` earlier
+  the same check found none. The guard catches them, and the tool prints the
+  numbers the model should have used beside its answer.
+
+### The two defects in the checks
+
+`check_answers.py` decided whether an answer narrated the change by looking for
+the parameter's own name, so it reported "none" for answers that described the
+change perfectly well in a driver's words -- "stiffen the left-rear spring from
+75 to 80" against `SPRING_RATE_LR`. An answer can also narrate the change by
+its two values, which is what the tool printed, so either counts now and
+neither is a fault. Without that fix the check reported three of six as
+unnarrated when they had narrated it.
+
+`check_intake.py` expected `oversteer` for "it snaps on me when i lift off in
+fast corners", and the rule book holds `over_rotation` as a class of its own
+with a rule under that name. The model was right and the expectation was too
+narrow.
+
+### What the tool's own numbers mean
+
+`invented_numbers` was checked directly, with no model involved: the tool's own
+prescribed value is never reported as invented, and a number the facts do not
+carry is. The three reports were real inventions and not a fault in the guard.
+
+Which model answers is a real choice and not one to make on six complaints: the
+machine prefers `provider-d96660` (`kimi-for-coding`), and `deepseek` is asked
+after it.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.
