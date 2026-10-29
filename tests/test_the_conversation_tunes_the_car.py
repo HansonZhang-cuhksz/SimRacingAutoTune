@@ -156,9 +156,6 @@ def test_the_change_is_never_written_into_the_file_the_game_keeps(
 
     after = read_setup(no_real_state / "setups" / "bmw_z4_gt3" / "generic" / "last.ini")
     assert after.values == before.values, "the file the game keeps is not overwritten"
-
-
-def test_the_instruction_is_written_with_the_change(no_real_state, no_game) -> None:
     """One standing instruction, and it names the change that was written."""
     from acautotune.diagnosis.instruction import load
 

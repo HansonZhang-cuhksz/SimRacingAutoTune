@@ -69,6 +69,39 @@ local DRIVE_FRESH_S = 60.0
 --: Whether the car has been handed back because the program is not driving.
 local parked = false
 
+--: The last setup the app published, so it is only published when it changed.
+local publishedSetup = nil
+
+local function publishTheSetup()
+  -- What the car is actually set up as, right now.
+  --
+  -- The program reads the car's setup from the file the game keeps, and that
+  -- file is not always what the car is running: the program changes the setup
+  -- in the running session, and the game writes the file only when the
+  -- session ends. Measured on this machine: the file said the front toe was
+  -- at five and the front-left pressure at nineteen, while the car was
+  -- running with the toe at two -- so a change prescribed against the file
+  -- started from a number the car did not have.
+  --
+  -- So the app publishes the values the game itself holds, and the program
+  -- prefers them over the file. The game is the only one that knows.
+  local spinners = ac.getSetupSpinners()
+  if spinners == nil then
+    return
+  end
+  local parts = {}
+  for _, spinner in ipairs(spinners) do
+    parts[#parts + 1] = string.format(
+      "%s=%s", tostring(spinner.name), tostring(spinner.value))
+  end
+  local text = table.concat(parts, "\n")
+  if text == publishedSetup then
+    return
+  end
+  publishedSetup = text
+  ac.store(PREFIX .. ".setup.current", text)
+end
+
 local function toldToStop()
   -- The program says whether it is still driving. It hands the car to the
   -- game's autopilot and only the game can take the car back, so a stint
@@ -219,6 +252,10 @@ local function apply()
   -- The game waits for the Start button of the pits menu before it lets the
   -- car out of the pits.
   releaseTheCar(index, car, now)
+
+  -- What the car is set up as, so the program does not prescribe against a
+  -- file the game has not written yet.
+  publishTheSetup()
 
   -- What the game made of it, once a second, so that a session that does
   -- not drive says why.

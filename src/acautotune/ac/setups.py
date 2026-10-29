@@ -421,6 +421,12 @@ def session_setup(setups_root: Path, car_id: str, log_path: Path) -> SetupValues
 
     The window is the session's: the log's name carries the time the
     session started, and the log's own timestamp is when it last changed.
+
+    Two records are consulted. The game writes the setup it used to
+    `setups/<car>/generic/last.ini`, but it writes that when the session
+    ends, so a session that is still running is not in it. The app publishes
+    the setup the car is actually running while the session runs, and that is
+    the record for the session it was published in.
     """
     start = _log_start(log_path)
     if start is None:
@@ -429,4 +435,40 @@ def session_setup(setups_root: Path, car_id: str, log_path: Path) -> SetupValues
         finished = datetime.fromtimestamp(log_path.stat().st_mtime)
     except OSError:
         return None
-    return setup_between(setups_root, car_id, start, finished)
+    found = setup_between(setups_root, car_id, start, finished)
+    if found is not None:
+        return found
+    return _the_published_setup(car_id, start, finished)
+
+
+def _the_published_setup(car_id: str, start: datetime, finished: datetime) -> SetupValues | None:
+    """The setup the app published, when it published one for this session.
+
+    The file is written when the app publishes the setup, and the app
+    publishes it when the setup changes, so the file's timestamp is when the
+    setup last changed. The setup in effect at the end of a session is
+    therefore the published one, as long as it was published before the session
+    ended: a setup published afterwards is one the driver changed in the
+    garage, and that is not what the session ran.
+
+    Measured on this machine: the app published the setup at 23:53 and the
+    session ran from 00:14 to 00:20 and then from 00:21 to 00:28. The setup
+    had not changed between them, so it is the setup both sessions ran, and a
+    check that wanted the earlier file -- written when the first session
+    ended -- would say the second session's setup is unknown.
+    """
+    from ..reference import channel
+
+    values = channel.the_current_setup_for(car_id)
+    if not values:
+        return None
+    path = channel.SETUP_CURRENT_FILE
+    try:
+        published = datetime.fromtimestamp(path.stat().st_mtime)
+    except OSError:
+        return None
+    if published > finished + timedelta(minutes=10):
+        # Published after the session ended, so it is a setup the driver
+        # changed afterwards and not the one the session ran.
+        return None
+    return SetupValues(values=dict(values))

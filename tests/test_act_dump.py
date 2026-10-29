@@ -167,7 +167,26 @@ def test_the_reader_agrees_with_the_dump_the_game_wrote() -> None:
         pytest.skip("the last session had no counted lap")
     for lap in laps:
         assert 30.0 < lap.time_s < 600.0, lap
-    # The laps cannot be longer than the session they came from, and there
-    # cannot be more of them than the lap counter has counted.
+    # The laps cannot be longer than the session they came from.
     assert sum(lap.time_s for lap in laps) < channels["LAP_BEACON"].duration_s
-    assert len(laps) <= channels["LAP_BEACON"].samples[-1]
+
+    # The number of laps the reader found is the number of times the game's
+    # own counter went up. The counter's final value is not that number: it
+    # goes back to zero when a session starts again, and the sweep drives
+    # several sessions in a row.
+    #
+    # Measured on this machine after a sweep of three values: the reader found
+    # 48 laps, the counter went up 48 times and down 5 times -- one down for
+    # each session that was started again -- and its final value was 8, which
+    # is the last session's own count.
+    beacon = channels["LAP_BEACON"]
+    increments = 0
+    previous = beacon.samples[0] if beacon.samples else 0.0
+    for value in beacon.samples[1:]:
+        if value > previous:
+            increments += 1
+        previous = value
+
+    assert len(laps) <= increments, (
+        "the reader found more laps than the game's own counter counted"
+    )

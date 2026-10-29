@@ -3982,6 +3982,69 @@ yardstick of 0.061 s. Measured that way the tool names eighteen pounds -- and
 the value before it, seventeen, was 71.637 s in the sweep the day started with,
 so the minimum is bracketed on both sides for the first time.
 
+### The conversation was run against a model that answers, and it found a fault
+
+A live conversation about the Z4 GT3 at Magione prescribed `TOE_OUT_LF 5 -> 4`.
+The car was not running with a front toe of five: the atlas said it had run
+`3 -> 2` two hours earlier, and the game itself held two.
+
+The tool read `setups/<car>/generic/last.ini`, and the game writes that file
+when the session ends -- so a change made in the running session is not in it
+until then. Every prescription made while a session was running was made
+against a setup the car had stopped running, and the change was computed from
+it. The same fault was in the loop, which reads the same file.
+
+So the game now publishes the setup it is running (ADR-0048): the app asks the
+game for its spinners, the bridge relays them, and a prescription is made from
+what the car holds. The published setup carries the car's name, so a setup
+published for the M3 E30 is never read as the Z4 GT3's, and the tests read a
+scratch file rather than the game's own live state.
+
+### The conversation can have the car drive
+
+The conversation could talk and it could write a change, and it could not find
+out whether the change was worth anything -- so it was half a conversation
+about tuning. It has a third word now (ADR-0049): `drive` starts the session
+again, has the car drive, measures the session it wrote, and carries on with
+the new diagnosis, the new plan and the check of the last change against the
+session that followed it.
+
+Verified on this machine: the conversation started the game by itself, the car
+drove six laps under the autopilot, and the change prescribed earlier was
+checked against the session that followed it -- `the entry_understeer_ratio
+went 1.6573 -> 1.6609 (falls, not far enough to say)`, with the best lap from
+71.566 s to 71.715 s.
+
+### The change was in the running session and nowhere else
+
+That run found the last fault. The check said it plainly: *"this session ran
+TOE_OUT_LF = 5, so the change was not in the car and the session says nothing
+about it."*
+
+The change had been made in the running session and the app had said `ok`. It
+was gone because a session that starts again takes its setup from the garage --
+the file the game keeps -- and nothing wrote the change there.
+
+So the drive asks the app to make the standing change again in the session
+that is about to be driven (ADR-0050), and the file the game keeps is left
+alone: it is the driver's own saved setup. The app's own log shows it
+happening, and the published setup agrees:
+
+    ACAutoTune: setup TOE_OUT_LF 4 -> 4 (ok) (the game has TOE_OUT_LF at 4)
+    ACAutoTune: setup TOE_OUT_RF 4 -> 4 (ok) (the game has TOE_OUT_RF at 4)
+
+And a session whose setup is not known now says so and is not recorded at all
+(ADR-0051), because an atlas record is read as evidence and a record of a
+change the car never ran is not evidence about the change. Two such records
+were in the atlas and were taken out by name.
+
+The conversation also says why it cannot offer a change, the way the loop does:
+
+    TOE_OUT_LF: TOE_OUT_LF has already been at 3 here: unclear on 2026-10-29
+    DAMP_BUMP_LF: DAMP_BUMP_LF has already been at 8 here: confirmed on 2026-10-29
+    ARB_FRONT: ARB_FRONT was moved from 4 to 1 on 2026-10-26 and the car was
+    0.641 s slower; it will not be moved again in that direction
+
 
 
 

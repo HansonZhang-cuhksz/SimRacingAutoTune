@@ -77,7 +77,7 @@ import acsys
 #: hands the car to the game's autopilot and only the game can take it back,
 #: so a stint that ended left the car lapping: measured on this machine, past
 #: a hundred and six laps after the program had finished with it.
-VERSION = "0.11.0"
+VERSION = "0.12.0"
 
 CONFIG_FILE = "config.ini"
 DEFAULT_OUTPUT_DIR = os.path.join(
@@ -195,6 +195,17 @@ SETUP_RESULT_KEYS = (
     ("result", "acautotune.setup.result"),
     ("value", "acautotune.setup.applied"),
 )
+
+#: The key the app publishes the car's current setup under.
+#:
+#: The file the game keeps is not always what the car is running: the program
+#: changes the setup in the running session, and the game writes the file only
+#: when the session ends. Measured on this machine: the file said the front toe
+#: was at five while the car was running with it at two.
+SETUP_CURRENT_KEY = "acautotune.setup.current"
+
+#: The file the app's current setup is written into.
+SETUP_CURRENT_FILE = "setup-current.txt"
 
 #: The file that says whether the program is driving the car at all.
 #:
@@ -458,6 +469,42 @@ def _relay_drive():
         return
 
 
+def _relay_the_current_setup(folder, load):
+    """Write the setup the car is running into a file the program reads.
+
+    The app publishes it as one block of `name=value` lines, and it is
+    written out only when it has changed, because the app publishes it only
+    when it has changed.
+
+    The car's name is written with it, because the published setup is the one
+    car that is running: the program is asked about a car by name, and a
+    setup published for another car says nothing about this one.
+    """
+    try:
+        current = load(SETUP_CURRENT_KEY)
+    except Exception:
+        return
+    if current is None:
+        return
+    text = str(current)
+    if not text.strip():
+        return
+    if text == _state.get("setup_current"):
+        return
+    _state["setup_current"] = text
+    try:
+        handle = open(os.path.join(folder, SETUP_CURRENT_FILE), "w")
+    except OSError:
+        return
+    try:
+        handle.write("car={0}\n".format(_car_name()))
+        handle.write(text)
+        if not text.endswith("\n"):
+            handle.write("\n")
+    finally:
+        handle.close()
+
+
 def _relay_setup():
     """Pass a change of the car's setup on, and bring the answer back.
 
@@ -465,6 +512,11 @@ def _relay_setup():
     into the patch's shared storage, where the patch's own Lua app picks it
     up and applies it through the game's setup API. The answer comes back
     the same way and is written into a file the program reads.
+
+    The car's current setup comes back the same way. The app publishes it, and
+    it is written into a file of its own, so the program can prescribe against
+    what the car is actually running rather than against a file the game has
+    not written yet.
     """
     store = getattr(ac, "ext_storeLua", None)
     load = getattr(ac, "ext_loadLua", None)
@@ -483,6 +535,7 @@ def _relay_setup():
 
     if load is None:
         return
+    _relay_the_current_setup(folder, load)
     answer = {}
     for name, key in SETUP_RESULT_KEYS:
         try:

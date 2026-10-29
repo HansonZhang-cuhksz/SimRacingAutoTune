@@ -64,6 +64,9 @@ PRESS_DRIVE_WAIT_S = 45.0
 #: The word that makes the conversation write the change it was given.
 APPLY_COMMAND = "apply"
 
+#: The word that makes the conversation drive the car and measure it.
+DRIVE_COMMAND = "drive"
+
 
 def _paths(args: argparse.Namespace) -> AcPaths:
     return discover(
@@ -2501,11 +2504,43 @@ def _newest_log(paths: AcPaths) -> Path | None:
 
 
 def _fitted_setup(paths: AcPaths, car_id: str):
-    """The setup the car is running now."""
+    """The setup the car is running now.
+
+    The file the game keeps is the fallback, and the app's own answer is
+    preferred: the file is written when the session ends, so a change made in
+    the running session is not in it yet. Measured on this machine: the file
+    said the front toe was at five while the car was running with it at two,
+    and a prescription made against the file started from a number the car did
+    not have.
+
+    The values the app publishes are in the same representation the file
+    stores them in, so they replace the file's values one for one and the
+    file's own text is kept for writing out.
+    """
     from .ac.setups import last_setup_path, read_setup
+    from .reference import channel
 
     path = last_setup_path(paths.setups_root, car_id)
-    return read_setup(path) if path is not None else None
+    setup = read_setup(path) if path is not None else None
+    current = channel.the_current_setup_for(car_id)
+    if not current:
+        return setup
+    if setup is None:
+        from .ac.setups import SetupValues
+
+        return SetupValues(values=dict(current))
+    # Only the adjustments the file knows about are replaced: an adjustment
+    # the game offers but the file does not have is not one the car's own
+    # setup declares, and writing it into the file would add a section the
+    # car never had.
+    changes = {
+        key: value
+        for key, value in current.items()
+        if key in setup.values
+    }
+    if not changes:
+        return setup
+    return setup.with_values(changes)
 
 
 def _write_setup(paths, args, spec, setup, change, round_number: int) -> Path:
@@ -3221,7 +3256,9 @@ def _the_session_it_was_made_from(log_name: str, beside: Path) -> Path | None:
     return None
 
 
-def _check_the_prescribed_change(paths: AcPaths, args, spec, atlas):
+def _check_the_prescribed_change(
+    paths: AcPaths, args, spec, atlas, after: Path | None = None
+):
     """Check the change that was prescribed against the session now being talked about.
 
     The standing instruction names the session the change was made from, and
@@ -3233,6 +3270,9 @@ def _check_the_prescribed_change(paths: AcPaths, args, spec, atlas):
     The check is made on the car's behaviour rather than on the lap time, and
     the result is kept in the atlas, because the next prescription has to be
     able to see what this one was worth.
+
+    `after` is the session the change is checked against. It is the one the
+    conversation was given, unless the conversation has driven one since.
     """
     from .diagnosis.atlas import Measure, Response
     from .diagnosis.instruction import DEFAULT_PATH as INSTRUCTION_PATH
@@ -3247,18 +3287,19 @@ def _check_the_prescribed_change(paths: AcPaths, args, spec, atlas):
     instruction = load_instruction(INSTRUCTION_PATH)
     if instruction is None:
         return None
-    if instruction.log == Path(args.file).name:
+    after_log_path = Path(after) if after is not None else Path(args.file)
+    if instruction.log == after_log_path.name:
         # The same session the change was made from. There is nothing after it
         # to check the change against.
         return None
 
-    before_path = _the_session_it_was_made_from(instruction.log, Path(args.file))
+    before_path = _the_session_it_was_made_from(instruction.log, after_log_path)
     if before_path is None:
         return None
 
     try:
         before_log = read_log(before_path)
-        after_log = read_log(Path(args.file))
+        after_log = read_log(after_log_path)
     except Exception:
         return None
 
@@ -3283,7 +3324,7 @@ def _check_the_prescribed_change(paths: AcPaths, args, spec, atlas):
     # the setup it ran; the log did not. A session that never had the change in
     # it says nothing about the change, and a verdict read off it would be a
     # statement about a car that was never there.
-    fitted_after = session_setup(paths.setups_root, instruction.car_id, Path(args.file))
+    fitted_after = session_setup(paths.setups_root, instruction.car_id, after_log_path)
     if fitted_after is not None:
         actual = fitted_after.get(instruction.parameter)
         if actual is not None and abs(actual - instruction.after) > 1e-9:
@@ -3297,6 +3338,21 @@ def _check_the_prescribed_change(paths: AcPaths, args, spec, atlas):
                 (),
                 False,
             )
+    else:
+        # The setup the session ran is not known, so whether the change reached
+        # the car is not known either. A record of that is not a measurement of
+        # the change, and the atlas reads its records as measurements -- so
+        # nothing is recorded, and the session is said not to say anything.
+        return (
+            (
+                f"the change that was prescribed: {instruction.parameter} "
+                f"{instruction.before:g} -> {instruction.after:g}. The setup this "
+                "session ran is not known, so whether the change reached the car "
+                "cannot be checked, and the session says nothing about it.",
+            ),
+            (),
+            False,
+        )
 
     result = verify(before, after, signature)
 
@@ -3345,7 +3401,7 @@ def _check_the_prescribed_change(paths: AcPaths, args, spec, atlas):
             f"({grip_after - grip_before:+.3f})."
         )
 
-    fitted_after = session_setup(paths.setups_root, instruction.car_id, Path(args.file))
+    fitted_after = session_setup(paths.setups_root, instruction.car_id, after_log_path)
 
     # A log a person hands over may be of any car. What cannot be attributed
     # is not written into the atlas, because everything the tool says
@@ -3370,12 +3426,294 @@ def _check_the_prescribed_change(paths: AcPaths, args, spec, atlas):
             pace_before=before.pace_variation,
             pace_after=after.pace_variation,
             verdict=result.verdict,
-            log=Path(args.file).name,
+            log=after_log_path.name,
             setup=dict(fitted_after.values) if fitted_after is not None else {},
         )
     )
 
     return tuple(lines), tuple(numbers), True
+
+
+@dataclass
+class _Conversation:
+    """What the conversation is talking about, and what it has decided.
+
+    The conversation's subject is a session, and everything it says is read
+    out of that session: the diagnosis, the plan, the facts the model is
+    given, and what came of the last change.
+
+    A conversation that drives the car gets a new session, and everything has
+    to be read out of the new one rather than the old. So the state is held
+    here and rebuilt, rather than computed once and left.
+    """
+
+    log: Path
+    session: object
+    report: object
+    diagnosis: object
+    plan_result: object
+    facts: object
+    check_lines: tuple[str, ...] = ()
+    check_numbers: tuple[tuple[str, float], ...] = ()
+
+
+def _conversation_state(
+    paths: AcPaths,
+    args: argparse.Namespace,
+    spec,
+    atlas,
+    log_path: Path,
+    track_id: str,
+) -> _Conversation:
+    """Read everything the conversation says out of one session.
+
+    The diagnosis, the plan and the facts are all made from the same session,
+    so they cannot disagree about what the car did. The check of the last
+    change is made against the session that followed it, and against the one
+    the conversation was given when it has not driven one since.
+    """
+    from .assistant.facts import Material, for_the_driver
+    from .diagnosis.classify import diagnose
+    from .diagnosis.playbook import plan, refuses_tried
+    from .telemetry.balance import measure
+    from .telemetry.features import analyse
+    from .telemetry.ingest import read_log
+
+    log = read_log(log_path)
+    session = analyse(log)
+    report = measure(
+        log, session, _corners_for(paths, track_id or None), spec.damper_zones
+    )
+
+    bias = None
+    bias_parameter = spec.find_by_name("brake", "bias")
+    if bias_parameter is not None:
+        value = read_setup(
+            last_setup_path(paths.setups_root, args.car)
+            or list_setups(paths.setups_root, args.car, track_id or "generic")[0]
+        ).get(bias_parameter.key)
+        bias = float(value) if value is not None else None
+
+    diagnosis = diagnose(report, session, declared_brake_bias=bias)
+
+    # What came of the change that was prescribed, when the conversation is
+    # given a session that followed it. The answer is part of the conversation
+    # and part of what the model is told, so that a driver asking "did it
+    # work?" gets the tool's measurement and not an opinion.
+    check_lines: tuple[str, ...] = ()
+    check_numbers: tuple[tuple[str, float], ...] = ()
+    checked = _check_the_prescribed_change(paths, args, spec, atlas, log_path)
+    if checked is not None:
+        check_lines, check_numbers, _recorded = checked
+
+    plan_result = plan(
+        spec,
+        _fitted_setup(paths, args.car),
+        diagnosis,
+        refuses_tried(atlas, args.car, track_id),
+        _pricer_for(
+            paths,
+            spec,
+            _fitted_setup(paths, args.car),
+            args.car,
+            track_id or "unknown",
+            log,
+        ),
+        atlas.swept_values(args.car, track_id),
+    )
+
+    change_line = ""
+    if plan_result is not None and plan_result.made:
+        change = plan_result.change
+        change_line = (
+            f"{change.parameter} {change.before_stored:g} -> "
+            f"{change.after_stored:g}, by the rule {plan_result.prescription.rule_id}"
+        )
+
+    grip = _grip_of_log(paths, args.car, log)
+    swept = tuple(
+        (
+            sweep.parameter,
+            sweep.measured_at[:10],
+            len(sweep.timed),
+            float(sweep.best.value),
+            float(sweep.best.best_lap_s or 0.0),
+        )
+        for sweep in atlas.sweeps
+        if sweep.best is not None
+    )
+    history = tuple(
+        f"{response.measured_at[:10]}  {response.parameter} "
+        f"{response.before:g} -> {response.after:g}  ({response.verdict})"
+        + (
+            ""
+            if response.lap_time_before_s is None or response.lap_time_after_s is None
+            else f", the best lap {response.lap_time_before_s:.3f} s -> "
+            f"{response.lap_time_after_s:.3f} s"
+        )
+        for response in atlas.responses
+    )
+    facts = for_the_driver(
+        Material(
+            car_id=spec.car_id,
+            measurements=diagnosis.measurements,
+            evidence=tuple(
+                line for symptom in diagnosis.symptoms for line in symptom.evidence
+            ),
+            laps=len(report.laps),
+            change=change_line,
+            worth_s=(
+                plan_result.worth_s
+                if plan_result is not None and plan_result.made
+                else None
+            ),
+            grip=grip,
+            sweeps=swept,
+            history=history,
+            check=check_lines,
+            check_numbers=check_numbers,
+        )
+    )
+    return _Conversation(
+        log=log_path,
+        session=session,
+        report=report,
+        diagnosis=diagnosis,
+        plan_result=plan_result,
+        facts=facts,
+        check_lines=check_lines,
+        check_numbers=check_numbers,
+    )
+
+
+def _say_why_nothing_can_be_applied(plan_result) -> None:
+    """Say which adjustments were declined, and why.
+
+    "There is nothing to apply" is an ending, and a driver reading it needs
+    to know what was considered. The loop says the same thing the same way.
+    """
+    if plan_result is None:
+        return
+    for candidate, reason in getattr(plan_result, "skipped", ()):
+        console.print(f"  {candidate.parameter}: {reason}")
+
+
+def _carry_the_standing_change_into_the_car(paths, args) -> None:
+    """Put the standing change back into the car before the car drives.
+
+    A change is made in the running session, and a session that starts again
+    takes its setup from the garage -- the file the game keeps -- so a change
+    that was made in the session and never written there is gone the moment
+    the session is replaced.
+
+    Measured on this machine: a conversation changed the front toe, the car
+    drove six laps, and the session after that ran the toe the game had saved
+    all along. The check said so plainly -- "this session ran TOE_OUT_LF = 5,
+    so the change was not in the car" -- and the change could not be judged at
+    all.
+
+    So the change the standing instruction names is asked for again in the
+    session that is about to be driven, through the app's own route, which is
+    the route the loop uses and the one that works. The file the game keeps is
+    left alone: it is the driver's own saved setup, and the app makes the
+    change in the running session without touching it.
+    """
+    from .diagnosis.instruction import DEFAULT_PATH as INSTRUCTION_PATH
+    from .diagnosis.instruction import load as load_instruction
+    from .diagnosis.prescribe import Change
+
+    instruction = load_instruction(INSTRUCTION_PATH)
+    if instruction is None:
+        return
+    from .reference.csp import published
+
+    if not published():
+        return
+    for parameter, _before, after in instruction.changes:
+        _ask_the_game_to_make_the_change(
+            Change(
+                parameter=parameter,
+                direction="",
+                before_stored=_before,
+                after_stored=after,
+                amount=abs(after - _before),
+                expected="",
+                counter_effect="",
+            )
+        )
+
+
+def _drive_and_measure_again(
+    paths: AcPaths,
+    args: argparse.Namespace,
+    spec,
+    atlas,
+    talk: _Conversation,
+    track_id: str,
+) -> _Conversation:
+    """Have the car drive, measure it, and carry the conversation on with that.
+
+    The car is handed to the game's own autopilot and drives the laps asked
+    for. The session it wrote is then read: the diagnosis is made again from
+    what the car did, the plan is made again from that diagnosis, and the
+    standing instruction is checked against the session that followed the
+    change.
+
+    So the conversation is a closed loop: say what the car is doing, change it,
+    have the car drive, and find out whether the change was worth anything.
+
+    The car is handed back when the stint is over, because the conversation is
+    a conversation and the car should not go on lapping while nobody is
+    watching.
+    """
+    from .assistant.driving import drive_the_car
+
+    laps = int(getattr(args, "laps", 8) or 8)
+    console.print(f"[bold]driving {laps} laps[/]")
+
+    # The game is started by the program when it is asked for, so that a
+    # conversation that has the car drive needs nobody at the keyboard.
+    if not _start_the_game_if_asked(paths, args):
+        return talk
+
+    rig = _rig_for(args)
+    try:
+        _wait_for_the_session(rig.wait, paths, getattr(args, "wait", 300), 0)
+        _carry_the_standing_change_into_the_car(paths, args)
+
+        def restart() -> None:
+            rig.restart()
+            time.sleep(RESTART_SETTLE_S)
+
+        driven = drive_the_car(
+            rig,
+            _telemetry_folder(),
+            laps,
+            previous_log=talk.log,
+            on_session_restarted=restart,
+        )
+    except Exception as error:
+        console.print(f"[red]the car could not be driven: {error}[/]")
+        return talk
+
+    if driven.log is None:
+        console.print(
+            f"[red]the car drove no lap: {driven.reason or 'the game counted nothing'}[/]"
+        )
+        return talk
+
+    console.print(
+        f"  {driven.laps} laps, best {driven.best_s:.3f} s" if driven.best_s else "  no lap"
+    )
+    console.print(f"  measured {driven.log.name}")
+
+    fresh = _conversation_state(paths, args, spec, atlas, driven.log, track_id)
+    if fresh.check_lines:
+        console.print("[bold]what came of the last change:[/]")
+        for line in fresh.check_lines:
+            console.print(f"  {line}")
+        console.print()
+    return fresh
 
 
 def cmd_chat(args: argparse.Namespace) -> int:
@@ -3398,12 +3736,9 @@ def cmd_chat(args: argparse.Namespace) -> int:
     )
     from .assistant.intake import IntakeError, intake
     from .diagnosis.atlas import Atlas
-    from .diagnosis.classify import diagnose
-    from .diagnosis.playbook import Playbook, plan, refuses_tried
+    from .diagnosis.playbook import Playbook
     from .diagnosis.rules import default_rules
     from .telemetry import car_of_log
-    from .telemetry.balance import measure
-    from .telemetry.features import analyse
     from .telemetry.ingest import read_log
 
     paths = _paths(args)
@@ -3442,22 +3777,6 @@ def cmd_chat(args: argparse.Namespace) -> int:
             "cannot be checked against the car it is about[/]"
         )
 
-    session = analyse(log)
-    report = measure(
-        log, session, _corners_for(paths, args.at or args.track), spec.damper_zones
-    )
-
-    bias = None
-    bias_parameter = spec.find_by_name("brake", "bias")
-    if bias_parameter is not None:
-        value = read_setup(
-            last_setup_path(paths.setups_root, args.car)
-            or list_setups(paths.setups_root, args.car, args.track or "generic")[0]
-        ).get(bias_parameter.key)
-        bias = float(value) if value is not None else None
-
-    diagnosis = diagnose(report, session, declared_brake_bias=bias)
-
     # The memory is read before the plan is made, because the plan consults it
     # and the facts the conversation is given include what a sweep measured
     # here. Reading it once is also what makes the plan, the facts and the
@@ -3468,93 +3787,18 @@ def cmd_chat(args: argparse.Namespace) -> int:
     )
     atlas = Atlas.load(atlas_path)
 
-    # What came of the change that was prescribed, when the conversation is
-    # given a session that followed it. The answer is part of the conversation
-    # and part of what the model is told, so that a driver asking "did it work?"
-    # gets the tool's measurement and not an opinion.
-    check_lines: tuple[str, ...] = ()
-    check_numbers: tuple[tuple[str, float], ...] = ()
-    checked = _check_the_prescribed_change(paths, args, spec, atlas)
-    if checked is not None:
-        check_lines, check_numbers, _recorded = checked
+    talk = _conversation_state(paths, args, spec, atlas, Path(args.file), track_id)
+    if talk.check_lines:
         console.print("[bold]what came of the last change:[/]")
-        for line in check_lines:
+        for line in talk.check_lines:
             console.print(f"  {line}")
         console.print()
 
-    plan_result = plan(
-        spec,
-        _fitted_setup(paths, args.car),
-        diagnosis,
-        refuses_tried(atlas, args.car, track_id),
-        _pricer_for(
-            paths,
-            spec,
-            _fitted_setup(paths, args.car),
-            args.car,
-            args.at or "unknown",
-            log,
-        ),
-        atlas.swept_values(args.car, track_id),
-    )
-
-    # The facts the model is given are built in the conversation layer, so the
-    # conversation and the check that runs it over a set of complaints are
-    # looking at the same set of numbers.
-    from .assistant.facts import Material, for_the_driver
-
-    change_line = ""
-    if plan_result is not None and plan_result.made:
-        change = plan_result.change
-        change_line = (
-            f"{change.parameter} {change.before_stored:g} -> "
-            f"{change.after_stored:g}, by the rule {plan_result.prescription.rule_id}"
-        )
-
-    grip = _grip_of_log(paths, args.car, log)
-    swept = tuple(
-        (sweep.parameter, sweep.measured_at[:10], len(sweep.timed), float(sweep.best.value),
-         float(sweep.best.best_lap_s or 0.0))
-        for sweep in atlas.sweeps
-        if sweep.best is not None
-    )
-    history = tuple(
-        f"{response.measured_at[:10]}  {response.parameter} "
-        f"{response.before:g} -> {response.after:g}  ({response.verdict})"
-        + (
-            ""
-            if response.lap_time_before_s is None or response.lap_time_after_s is None
-            else f", the best lap {response.lap_time_before_s:.3f} s -> "
-            f"{response.lap_time_after_s:.3f} s"
-        )
-        for response in atlas.responses
-    )
-    facts = for_the_driver(
-        Material(
-            car_id=spec.car_id,
-            measurements=diagnosis.measurements,
-            evidence=tuple(
-                line for symptom in diagnosis.symptoms for line in symptom.evidence
-            ),
-            laps=len(report.laps),
-            change=change_line,
-            worth_s=(
-                plan_result.worth_s
-                if plan_result is not None and plan_result.made
-                else None
-            ),
-            grip=grip,
-            sweeps=swept,
-            history=history,
-            check=check_lines,
-            check_numbers=check_numbers,
-        )
-    )
-
     console.print(
         "[dim]the assistant reads what you say and says the tool's own measurements "
-        "back. Type a line to talk, \"apply\" to write the change, or an empty line "
-        "to stop.[/]"
+        f"back. Type a line to talk, \"{APPLY_COMMAND}\" to write the change, "
+        f"\"{DRIVE_COMMAND}\" to have the car drive and be measured again, or an "
+        "empty line to stop.[/]"
     )
 
     # What has been said in this conversation, so that an answer to a question
@@ -3572,8 +3816,16 @@ def cmd_chat(args: argparse.Namespace) -> int:
             return 0
 
         if message.strip().lower() == APPLY_COMMAND:
-            written = _apply_the_change(paths, args, plan_result)
-            console.print(f"[green]written[/] {written}" if written else "[red]there is nothing to apply[/]")
+            written = _apply_the_change(paths, args, talk.plan_result)
+            if written:
+                console.print(f"[green]written[/] {written}")
+            else:
+                console.print("[red]there is nothing to apply[/]")
+                _say_why_nothing_can_be_applied(talk.plan_result)
+            continue
+
+        if message.strip().lower() == DRIVE_COMMAND:
+            talk = _drive_and_measure_again(paths, args, spec, atlas, talk, track_id)
             continue
 
         try:
@@ -3606,12 +3858,12 @@ def cmd_chat(args: argparse.Namespace) -> int:
         console.print(f"  {prescription.mechanism}")
 
         try:
-            reply, used = answer(candidates, message, facts)
+            reply, used = answer(candidates, message, talk.facts)
         except LlmError as error:
             console.print(f"[red]{error}[/]")
             continue
         console.print(reply)
-        for name, value in facts.numbers.items():
+        for name, value in talk.facts.numbers.items():
             console.print(f"[dim]  {name} = {value:.4f}[/]")
         console.print(f"[dim]said by {used.model}[/]")
 
@@ -3620,7 +3872,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
         # driver is not left to find them.
         from .assistant.answer import invented_numbers
 
-        made_up = invented_numbers(reply, facts)
+        made_up = invented_numbers(reply, talk.facts)
         if made_up:
             listed = ", ".join(f"{number:g}" for number in made_up)
             console.print(
@@ -4356,6 +4608,23 @@ def build_parser() -> argparse.ArgumentParser:
     chat_cmd.add_argument("--file", required=True, help="the session to talk about")
     chat_cmd.add_argument("--car", required=True, help="the car that was driven")
     chat_cmd.add_argument("--at", default="", help="the track it was driven on")
+    chat_cmd.add_argument(
+        "--laps",
+        type=int,
+        default=8,
+        help="how many laps the car drives when the conversation says \"drive\"",
+    )
+    chat_cmd.add_argument(
+        "--wait",
+        type=int,
+        default=300,
+        help="how long to wait for the game, in seconds",
+    )
+    chat_cmd.add_argument(
+        "--launch",
+        action="store_true",
+        help="start the game if it is not running, so the car can drive",
+    )
     chat_cmd.set_defaults(func=cmd_chat)
 
     tune_cmd = sub.add_parser(

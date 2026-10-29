@@ -30,6 +30,20 @@ SETUP_RESULT_FILE = (
     Path(__file__).resolve().parents[3] / "var" / "telemetry" / "setup-result.txt"
 )
 
+#: The file the in-game app writes the car's current setup into.
+#:
+#: The file the game keeps is not always what the car is running: a change is
+#: made in the running session, and the game writes the file only when the
+#: session ends. Measured on this machine: the file said the front toe was at
+#: five while the car was running with it at two, so a change prescribed
+#: against the file started from a number the car did not have.
+#:
+#: So the app publishes what the game itself holds, and this is where the
+#: bridge puts it.
+SETUP_CURRENT_FILE = (
+    Path(__file__).resolve().parents[3] / "var" / "telemetry" / "setup-current.txt"
+)
+
 #: The file that says whether the program is driving the car at all.
 #:
 #: The app hands the car to the game's autopilot, and nothing else hands it
@@ -194,3 +208,58 @@ def read_setup_result() -> dict[str, str] | None:
         name, _, value = line.partition("=")
         values[name.strip()] = value.strip()
     return values or None
+
+
+def read_current_setup() -> dict[str, float] | None:
+    """What the car is set up as right now, as the game itself holds it.
+
+    The values are in the game's own representation for each adjustment, which
+    is the same representation the setup file stores it in: a click index for
+    an adjustment the game counts in clicks, a physical value for one it does
+    not. The file the game keeps is the fallback, and the app's answer is
+    preferred because the game has written that file only when the session
+    ended.
+
+    The file carries the name of the car it was published for, and a setup
+    published for another car says nothing about this one.
+    """
+    try:
+        text = SETUP_CURRENT_FILE.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    values: dict[str, float] = {}
+    for line in text.splitlines():
+        if "=" not in line:
+            continue
+        name, _, value = line.partition("=")
+        try:
+            values[name.strip().upper()] = float(value.strip())
+        except ValueError:
+            continue
+    return values or None
+
+
+def read_current_setup_car() -> str:
+    """The car the published setup belongs to, or nothing."""
+    try:
+        text = SETUP_CURRENT_FILE.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    for line in text.splitlines():
+        name, _, value = line.partition("=")
+        if name.strip().lower() == "car":
+            return value.strip()
+    return ""
+
+
+def the_current_setup_for(car_id: str) -> dict[str, float] | None:
+    """The published setup, when it was published for this car.
+
+    The published setup is the one car that is running in the game, so it is
+    about that car and not about any other: a setup published for the M3 E30
+    says nothing about the Z4 GT3.
+    """
+    published = read_current_setup_car()
+    if published and published.casefold() != car_id.casefold():
+        return None
+    return read_current_setup()

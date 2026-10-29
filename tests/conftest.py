@@ -72,6 +72,12 @@ def the_channel_files_are_scratch(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(
         channel_module, "SETUP_RESULT_FILE", scratch / "setup-result.txt"
     )
+    # The setup the game published is the game's own live state, and a test
+    # that read it would prescribe a change against the car the owner happens
+    # to have running.
+    monkeypatch.setattr(
+        channel_module, "SETUP_CURRENT_FILE", scratch / "setup-current.txt"
+    )
     yield scratch
 
 
