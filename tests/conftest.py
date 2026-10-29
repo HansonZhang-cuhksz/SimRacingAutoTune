@@ -18,6 +18,63 @@ from pathlib import Path
 import pytest
 
 
+@pytest.fixture(scope="session")
+def bridge():
+    """The bridge, loaded the way the game loads it.
+
+    The game's own module is stood in for by the one the project already uses
+    to check an installation, and the bridge under test is the real file.
+    """
+    import importlib.util
+    import sys
+
+    from acautotune.telemetry.bridge_check import _modules
+
+    source = (
+        Path(__file__).resolve().parent.parent
+        / "bridge"
+        / "actelemetry"
+        / "actelemetry.py"
+    )
+    ac_module, acsys_module = _modules()
+    previous = {name: sys.modules.get(name) for name in ("ac", "acsys")}
+    sys.modules["ac"] = ac_module
+    sys.modules["acsys"] = acsys_module
+    try:
+        spec = importlib.util.spec_from_file_location("actelemetry_under_test", source)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    finally:
+        for name, old in previous.items():
+            if old is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = old
+    return module
+
+
+@pytest.fixture(autouse=True)
+def the_channel_files_are_scratch(tmp_path: Path, monkeypatch):
+    """No test writes the files the app in the game reads.
+
+    The file that says whether the program is driving is read by the app while
+    the game runs. A test that wrote the real one would hand the driver's car to
+    the autopilot and set it lapping, so every test gets scratch files instead,
+    whether or not it asks for them.
+    """
+    from acautotune.reference import channel as channel_module
+
+    scratch = tmp_path / "channel"
+    scratch.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(channel_module, "DRIVE_FILE", scratch / "drive.txt")
+    monkeypatch.setattr(channel_module, "SETUP_FILE", scratch / "setup.txt")
+    monkeypatch.setattr(
+        channel_module, "SETUP_RESULT_FILE", scratch / "setup-result.txt"
+    )
+    yield scratch
+
+
 @pytest.fixture
 def no_real_state(tmp_path: Path, monkeypatch):
     """Point the loop's writes at scratch files, and hand back the folder.

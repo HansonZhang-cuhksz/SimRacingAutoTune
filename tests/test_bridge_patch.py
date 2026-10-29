@@ -8,41 +8,10 @@ different arguments and check which call it settles on.
 
 from __future__ import annotations
 
-import importlib.util
-import sys
-from pathlib import Path
 from types import ModuleType
 
-import pytest
-
-BRIDGE = Path(__file__).resolve().parent.parent / "bridge" / "actelemetry" / "actelemetry.py"
-
-
-def _load_bridge() -> ModuleType:
-    """The bridge, loaded the way the game loads it."""
-    from acautotune.telemetry.bridge_check import _modules
-
-    ac_module, acsys_module = _modules()
-    previous = {name: sys.modules.get(name) for name in ("ac", "acsys")}
-    sys.modules["ac"] = ac_module
-    sys.modules["acsys"] = acsys_module
-    try:
-        spec = importlib.util.spec_from_file_location("actelemetry_under_test", BRIDGE)
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        return module
-    finally:
-        for name, old in previous.items():
-            if old is None:
-                sys.modules.pop(name, None)
-            else:
-                sys.modules[name] = old
-
-
-@pytest.fixture(scope="module")
-def bridge() -> ModuleType:
-    return _load_bridge()
+# The `bridge` fixture this file's tests ask for is in `conftest`, so the bridge
+# is loaded the same way by every test that needs it.
 
 
 def test_a_function_that_wants_the_corner_is_called_with_the_corner(

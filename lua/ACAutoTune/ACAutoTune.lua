@@ -52,6 +52,20 @@ local stillSince = 0.0
 --: Whether the Start button has been pressed for this session.
 local startPressed = false
 
+--: How long the program's word that it is driving holds, in seconds.
+--:
+--: The patch keeps whatever was last written into its storage, so an answer on
+--: its own cannot say whether the program is still there. Measured on this
+--: machine: the app was loaded again in the middle of a stint, read the "not
+--: driving" the run before had left behind, and parked a car that was being
+--: driven at a hundred kilometres an hour. The car coasted to a stop in the
+--: middle of a lap, the session counted no more laps, and the stint was lost.
+--:
+--: So the answer carries the time it was written and a word older than this is
+--: a program that has stopped, which is also how a program that is killed hands
+--: the car back.
+local DRIVE_FRESH_S = 60.0
+
 --: Whether the car has been handed back because the program is not driving.
 local parked = false
 
@@ -61,15 +75,30 @@ local function toldToStop()
   -- that ends without saying so leaves the car lapping for as long as the
   -- game is open. Measured on this machine: a stint the program had
   -- finished went on past a hundred laps.
+  --
+  -- It also gives back the reason, because a driver reading that the car was
+  -- handed back needs to know which of the two it was.
   local value = ac.load(PREFIX .. ".drive.active")
   if value == nil then
-    return false
+    return false, ""
   end
   local number = tonumber(value)
   if number == nil then
-    return false
+    return false, ""
   end
-  return number < 0.5
+  local written = tonumber(tostring(ac.load(PREFIX .. ".drive.written_at") or ""))
+  if written ~= nil then
+    local age = os.time() - written
+    if age > DRIVE_FRESH_S then
+      return true, string.format(
+        "the program has not written for %d seconds, so it has stopped",
+        age)
+    end
+  end
+  if number < 0.5 then
+    return true, "the program said it had finished"
+  end
+  return false, ""
 end
 
 local function releaseTheCar(index, car, now)
@@ -150,7 +179,8 @@ local function apply()
   -- The program has finished with the car, so the car is handed back. The
   -- car stops lapping instead of going on until the session ends, which on
   -- a practice session is when the game is closed.
-  if toldToStop() then
+  local stopping, reason = toldToStop()
+  if stopping then
     if parked ~= true then
       parked = true
       if car.isAIControlled == true then
@@ -159,7 +189,11 @@ local function apply()
       switched = false
       startPressed = false
       stillSince = 0.0
-      ac.log("ACAutoTune: the program is not driving, so the car is handed back")
+      local why = "the program gave no reason"
+      if reason ~= nil and reason ~= "" then
+        why = reason
+      end
+      ac.log("ACAutoTune: the car is handed back because " .. why)
     end
     return
   end

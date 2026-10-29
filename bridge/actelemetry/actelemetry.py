@@ -77,7 +77,7 @@ import acsys
 #: hands the car to the game's autopilot and only the game can take it back,
 #: so a stint that ended left the car lapping: measured on this machine, past
 #: a hundred and six laps after the program had finished with it.
-VERSION = "0.10.0"
+VERSION = "0.11.0"
 
 CONFIG_FILE = "config.ini"
 DEFAULT_OUTPUT_DIR = os.path.join(
@@ -207,6 +207,13 @@ DRIVE_FILE = "drive.txt"
 
 #: The key the answer to that question is passed on under.
 DRIVE_KEY = "acautotune.drive.active"
+
+#: The key the time of that answer is passed on under.
+#:
+#: A value on its own cannot say whether the program is still there: the patch
+#: keeps whatever was written last, so an app that reloads mid-stint reads the
+#: "not driving" of the run before and parks a car that is being driven.
+DRIVE_WRITTEN_KEY = "acautotune.drive.written_at"
 
 #: The patch's own functions, which the game does not publish.
 #:
@@ -445,6 +452,8 @@ def _relay_drive():
         return
     try:
         store(DRIVE_KEY, values["active"])
+        if "written_at" in values:
+            store(DRIVE_WRITTEN_KEY, values["written_at"])
     except Exception:
         return
 

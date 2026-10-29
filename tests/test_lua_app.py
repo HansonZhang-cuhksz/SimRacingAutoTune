@@ -405,3 +405,65 @@ def test_a_change_says_the_range_the_game_has() -> None:
     script.simUpdate(0.02)
 
     assert any("the game has ARB_FRONT at 4" in line for line in game.log)
+
+
+def test_a_word_from_a_program_that_is_still_there_keeps_the_car_driving() -> None:
+    """An app loaded again in the middle of a stint reads a fresh word.
+
+    Measured on this machine: the app was loaded again during a stint, read
+    the "not driving" the run before had left in the patch's storage, and
+    parked a car that was being driven at a hundred kilometres an hour. The car
+    coasted to a stop and the session counted nothing more.
+    """
+    game = Game()
+    game.clock = 1000.0
+    game.storage["acautotune.drive.active"] = 1.0
+    game.storage["acautotune.drive.written_at"] = 998.0
+    script = _app(game)
+
+    script.simUpdate(0.02)
+
+    assert game.autopilot == [True]
+    assert not any("handed back" in line for line in game.log)
+
+
+def test_a_word_from_a_program_that_has_gone_parks_the_car() -> None:
+    """A program that is killed stops writing, and the car stops with it."""
+    game = Game()
+    game.clock = 1000.0
+    game.storage["acautotune.drive.active"] = 1.0
+    game.storage["acautotune.drive.written_at"] = 900.0
+    script = _app(game)
+
+    script.simUpdate(0.02)
+
+    assert game.autopilot == [], "a car nobody is watching is not handed over"
+    assert any("handed back" in line and "has stopped" in line for line in game.log)
+
+
+def test_the_reason_the_car_was_handed_back_is_written_down() -> None:
+    """A driver reading that the car stopped needs to know which of the two."""
+    game = Game()
+    game.storage["acautotune.drive.active"] = 0.0
+    script = _app(game)
+
+    script.simUpdate(0.02)
+
+    assert any(
+        "handed back" in line and "said it had finished" in line for line in game.log
+    )
+
+
+def test_a_word_with_no_time_on_it_is_taken_as_it_is() -> None:
+    """A program that does not say when it wrote is judged by what it wrote.
+
+    The two sides ship together, but a word with no time is what every run
+    before this one wrote, and it is not a reason to stop a car.
+    """
+    game = Game()
+    game.storage["acautotune.drive.active"] = 1.0
+    script = _app(game)
+
+    script.simUpdate(0.02)
+
+    assert game.autopilot == [True]

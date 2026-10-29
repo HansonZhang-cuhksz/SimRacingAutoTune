@@ -16,14 +16,8 @@ from __future__ import annotations
 
 from types import ModuleType
 
-import pytest
-
-from test_bridge_patch import _load_bridge
-
-
-@pytest.fixture(scope="module")
-def bridge() -> ModuleType:
-    return _load_bridge()
+# The `bridge` fixture these tests ask for is in `conftest`, so the bridge is
+# loaded the same way by every test that needs it.
 
 
 def test_the_lap_counter_is_found_in_the_row(bridge: ModuleType) -> None:
