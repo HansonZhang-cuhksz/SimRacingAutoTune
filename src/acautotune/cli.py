@@ -2348,13 +2348,33 @@ def cmd_sweep(args: argparse.Namespace) -> int:
     )
     console.print(f"[dim]recorded in {atlas_path}[/]")
 
-    if sweep.best is not None:
+    # A value is only written out when the sweep could actually tell it apart
+    # from the others. A file carrying the value that merely looked fastest is
+    # a file chosen by the scatter of its own laps, and it would be loaded into
+    # a car by somebody who read "fastest" and not "not a result".
+    if sweep.best is not None and sweep.is_a_result():
         chosen = set_physical(spec, base, key, sweep.best.value)
         if partner is not None:
             chosen = set_physical(spec, chosen, partner.key, sweep.best.value)
         target = paths.setups_root / args.car / args.track / f"autotune-{args.car}-sweep.ini"
         write_setup(target, chosen)
         console.print(f"[green]written[/] {target}")
+        # The sweep changes the setting in the running session, value by
+        # value, and never touches the setup the game keeps. Saying so is the
+        # difference between a driver who knows what to load and one who
+        # reloads the game and finds the old value in the car.
+        held = base.get(key)
+        console.print(
+            f"  the game's own setup still holds {key} = {held:g}; load this file to "
+            f"put {sweep.best.value:g} in the car"
+            if held is not None
+            else f"  load this file to put {sweep.best.value:g} in the car"
+        )
+    elif sweep.best is not None:
+        console.print(
+            "[dim]nothing is written: the value that looked fastest is inside this "
+            "sweep's own scatter, so a file carrying it would be a guess[/]"
+        )
     if best_log is not None:
         console.print(f"[dim]the last log measured: {best_log.name}[/]")
     return 0

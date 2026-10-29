@@ -3800,6 +3800,45 @@ driver asking by how much, so the sentence now carries both numbers:
 A miss of 0.008 s is a different thing from a miss of 0.5 s, and a reader can
 now tell which one it was.
 
+### Eight laps a value answers, and the answer changed
+
+The same three pressures were swept again with eight laps a value:
+
+     value  best lap  median   pace   grip  laps
+      16    71.633 s  71.736 s 4.26 % 1.216   8
+      17    71.637 s  71.662 s 4.62 % 1.217   8
+      18    71.577 s  71.621 s 4.48 % 1.217   8
+
+    PRESSURE_LF = 18 was the fastest at 71.577 s, 0.056 s clear of the next
+    value, which is more than this sweep scatters
+
+That is the first measured optimum this project has produced: a value the tool
+can tell apart from the others, on the stage of the tuning order that comes
+first, with the margin stated.
+
+And it is a lesson about the four-lap sweep before it. That one said 17 psi was
+0.086 s faster. With twice the laps, 17 and 16 are the same to four
+thousandths of a second and 18 is the fastest. The four-lap answer was the
+scatter of its own laps, which is exactly why the tool refused to call it.
+
+### A sweep wrote a value it had just said was not a result
+
+After the four-lap sweep the tool wrote `autotune-bmw_z4_gt3-sweep.ini` at
+17 psi -- the value it had just described as "inside the scatter of this sweep,
+so it is not a result". A file carrying a value chosen by the noise in its own
+laps is a file somebody loads because it says "fastest". Nothing is written now
+unless the sweep could tell that value apart, and when it is written the tool
+says what the game's own setup still holds:
+
+    the game's own setup still holds PRESSURE_LF = 16; load this file to put 18
+    in the car
+
+That sentence was missing and it matters: the sweep changes the setting in the
+*running session*, value by value, and never touches the setup the game keeps.
+Measured after the eight-lap sweep: the file held 18 psi and `last.ini` still
+held 16.
+
+
 
 
 
