@@ -3396,6 +3396,75 @@ menu key is sent -- the only key that may have gone is that Alt. `ADR-0038`.
   -- a splash window is not mistaken for the interface, and a game in front
   through the wrong one of its windows is raised rather than abandoned.
 
+### The car stood in the pits and never drove
+
+The first live run of the whole loop found two faults that no reading of the
+code would have found.
+
+The session was running and the car was not driving. The game's own panel said
+`PRACTICE`, the clock ran on for twelve minutes, the patch published the car's
+state, and the car sat in its pit box with the engine turning and the brakes on
+at 1 km/h. The panel in the top left of the screen is the patch's own, with
+*Restart Session*, *Skip Session* and *Exit* on it, and the game's own API
+says what the middle one does:
+
+    ---Tries to start the race (pretty much, just to press Start button in pits menu).
+    function ac.tryToStart(instant) end
+
+A session that has loaded leaves the car in the pits and waits for the Start
+button of the pits menu. Nothing outside the game can see that button, and a
+program outside the game cannot press it. The app that runs inside the game
+can, and it now does: when the car has stood still in the pits for three
+seconds, the app calls `ac.tryToStart(true)`, once per session.
+
+The second fault was the tool's own. The second round said:
+
+    the session did not start again: the game kept the session it was in, so the
+    laps of this round are not there to be counted
+
+The restart had worked -- the game's lap counter went from seven back to zero
+and the car went round the lap again -- but the bridge had opened its log when
+the car first appeared and never opened another, so the laps of the new session
+were appended to the file of the old one. The bridge now watches the game's own
+lap counter, and a counter that goes back down closes the file and opens a new
+one. The bridge is 0.9.0 and the app is 2.4.
+
+And the first round does not ask for a restart at all: the session it measures
+is the one the program has just started, and asking for a restart there is
+refused, because the session has not begun -- the car is still in its pit box.
+
+### What the live run measured
+
+    round 1 of 2
+      driven 8 laps, best 71.679 s
+      measured ac-20261029-153912.csv
+      rule understeer-entry: TOE_OUT_LF 5 -> 4
+      written .../setups/bmw_z4_gt3/magione/autotune-bmw_z4_gt3-1-toe_out_lf.ini
+      the app says: ok
+
+Eight laps of Magione with a best of 71.679 s, against the 72.015 s the atlas
+holds from a session a person drove. The prescription was made, the setup was
+written, the change was asked for in the running session, and the app answered
+that it took. `ADR-0039`.
+
+### Changed by this work
+
+- `lua/ACAutoTune/ACAutoTune.lua`: the app presses the game's own Start button
+  when the car has stood still in the pits; version 2.4.
+- `bridge/actelemetry/actelemetry.py`: a session that starts again gets a log
+  of its own, and a log's name is unique; version 0.9.0.
+- `src/acautotune/cli.py`: the first round does not restart the session, and
+  the wait for a session asks for the car's state rather than for the patch's
+  file, which exists at the menu as well as in a session.
+- `src/acautotune/reference/screen.py`: a window is the game's if the program
+  behind it is the game's or the title says so, and every step of the menu
+  sequence is reported.
+- `src/acautotune/cli.py`: a new command, `acautotune windows`, says what is
+  open on the screen and which window is in front.
+- `tests/test_the_bridge_notices_a_new_session.py` is new, and
+  `tests/test_lua_app.py` gains the tests over the Start button.
+
+
 
 
 

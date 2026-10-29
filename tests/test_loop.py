@@ -206,7 +206,11 @@ def test_a_run_records_the_baseline_and_then_one_change_per_round(
     assert atlas.baselines[0].lap_time_s is not None
     assert atlas.baselines[0].laps > 0
     assert loop.drives == 3
-    assert loop.restarts == 3
+    assert loop.restarts == 2, (
+        "the first round does not restart: the session it measures is the one the "
+        "program has just started, and the game refuses a restart while the car "
+        "is still in its pit box"
+    )
     assert loop.closed is True
 
 

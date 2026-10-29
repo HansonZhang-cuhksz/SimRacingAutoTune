@@ -36,24 +36,45 @@ class Game:
         self.setup_editable = True
         self.setup_fails = False
         self.clock = 1000.0
+        self.start_pressed = 0
+        self.car_in_pit = False
+        self.car_speed = 0.0
 
     def get_car(self, index: int):
-        """The car the app asks for."""
+        """The car the app asks for.
+
+        Whether the car is in the pits and how fast it is going are the
+        game's own answers, and they do not change when the app hands the car
+        over to the autopilot: a car handed over in the pits is still in the
+        pits.
+        """
         if self.car_ai_controlled:
+            speed = self.car_speed
+            if speed <= 0.0 and not self.car_in_pit:
+                # A car the game drives on the track is moving; a car that is
+                # still in its pit box is standing still.
+                speed = 120.0
             return {
                 "isAIControlled": True,
                 "isUserControlled": False,
-                "isInPit": False,
-                "speedKmh": 120.0,
+                "isInPit": self.car_in_pit,
+                "speedKmh": speed,
                 "gear": 4,
             }
         return {
             "isAIControlled": False,
             "isUserControlled": True,
-            "isInPit": False,
-            "speedKmh": 0.0,
+            "isInPit": self.car_in_pit,
+            "speedKmh": self.car_speed,
             "gear": 1,
         }
+
+    def try_to_start(self, instant: bool = False) -> bool:
+        """The game pressing the Start button of the pits menu."""
+        self.start_pressed += 1
+        self.car_in_pit = False
+        self.car_speed = 30.0
+        return True
 
     def set_autopilot(self, active: bool) -> None:
         """The patch's switch of the game's autopilot."""
@@ -112,6 +133,7 @@ def _app(game: Game):
             "setSetupSpinnerValue": game.set_spinner,
             "getSetupSpinnerValue": game.get_spinner,
             "getSetupSpinners": lambda: game.spinner_list(lua),
+            "tryToStart": game.try_to_start,
         }
     )
     globals_.physics = lua.table_from({"setCarAutopilot": game.set_autopilot})
@@ -136,6 +158,78 @@ def test_the_app_parses_as_lua() -> None:
     tree = ast.parse(APP.read_text(encoding="utf-8"))
 
     assert tree is not None
+
+
+def test_the_start_button_is_pressed_for_a_car_standing_in_the_pits() -> None:
+    """The game waits for the Start button of the pits menu before the car is
+    let out, and the app is inside the game, so the app presses it.
+
+    Measured on this machine: the session ran and the clock ran on, the car
+    stood in its pit box with the engine turning and the brakes on, and no lap
+    was ever counted.
+    """
+    game = Game()
+    game.car_in_pit = True
+    script = _app(game)
+
+    script.simUpdate(0.02)
+    assert game.start_pressed == 0, "not on the first sight: the car may be settling"
+
+    game.clock += 2.0
+    script.simUpdate(0.02)
+    assert game.start_pressed == 0, "not before it has stood still for its while"
+
+    game.clock += 2.0
+    script.simUpdate(0.02)
+    assert game.start_pressed == 1, "the Start button is pressed once"
+    assert any("Start button" in line for line in game.log)
+
+
+def test_the_start_button_is_pressed_only_once_for_a_session() -> None:
+    """A session that is let out is not let out again."""
+    game = Game()
+    game.car_in_pit = True
+    script = _app(game)
+
+    for _ in range(6):
+        game.clock += 2.0
+        script.simUpdate(0.02)
+
+    assert game.start_pressed == 1
+
+
+def test_a_car_that_is_driving_is_not_started_again() -> None:
+    """Once the car is moving, the session is running and there is nothing to
+    press."""
+    game = Game()
+    game.car_in_pit = True
+    script = _app(game)
+
+    for _ in range(6):
+        game.clock += 2.0
+        script.simUpdate(0.02)
+
+    # The car is out of the pits and moving, so a later session that leaves it
+    # in the pits is a new session and gets its own press.
+    game.car_in_pit = True
+    game.car_speed = 0.0
+    for _ in range(4):
+        game.clock += 2.0
+        script.simUpdate(0.02)
+
+    assert game.start_pressed == 2
+
+
+def test_a_car_out_of_the_pits_is_never_started() -> None:
+    """A car that is not in the pits is not waiting for a button."""
+    game = Game()
+    script = _app(game)
+
+    for _ in range(6):
+        game.clock += 2.0
+        script.simUpdate(0.02)
+
+    assert game.start_pressed == 0
 
 
 def test_the_car_is_handed_over_when_the_game_is_not_driving_it() -> None:

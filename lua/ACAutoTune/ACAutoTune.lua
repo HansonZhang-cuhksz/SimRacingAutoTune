@@ -36,6 +36,71 @@ local lastTick = 0.0
 --: Whether the app has handed the car over at all.
 local switched = false
 
+--: How long the car has to stand still in the pits before the app presses the
+--: game's own Start button, in seconds.
+--:
+--: A session that has loaded leaves the car in the pits and waits for the
+--: Start button of the pits menu before it lets the car out. Nothing outside
+--: the game can see that the button is there, and a program outside the game
+--: cannot press it -- but the app that runs inside the game can, and this is
+--: the game's own way of doing it.
+local PIT_START_WAIT_S = 3.0
+
+--: When the car was first seen standing still in the pits.
+local stillSince = 0.0
+
+--: Whether the Start button has been pressed for this session.
+local startPressed = false
+
+local function releaseTheCar(index, car, now)
+  -- Press the Start button of the pits menu, once, for a session that has
+  -- loaded and left the car standing in the pits.
+  --
+  -- Measured on this machine: the session ran, the car sat in its pit box
+  -- with the engine turning and the brakes on, the session clock ran on, and
+  -- no lap was ever counted. The game was waiting for that button.
+  if startPressed then
+    if (car.speedKmh or 0.0) > 1.0 then
+      -- The car is moving, so the session is running. The next session needs
+      -- its own press.
+      startPressed = false
+      stillSince = 0.0
+    end
+    return
+  end
+
+  if car.isInPit ~= true then
+    stillSince = 0.0
+    return
+  end
+
+  if (car.speedKmh or 0.0) > 1.0 then
+    stillSince = 0.0
+    return
+  end
+
+  if stillSince == 0.0 then
+    stillSince = now
+    return
+  end
+  if now - stillSince < PIT_START_WAIT_S then
+    return
+  end
+
+  if ac.tryToStart == nil then
+    -- The game does not offer the call, so there is nothing to press with.
+    startPressed = true
+    ac.log("ACAutoTune: the game offers no way to start the session from the pits")
+    return
+  end
+
+  local pressed = ac.tryToStart(true)
+  startPressed = true
+  ac.log(string.format(
+    "ACAutoTune: pressed the Start button of the pits menu for car %d: %s",
+    index, tostring(pressed)))
+end
+
 local function readNumber(key, fallback)
   local value = ac.load(key)
   if value == nil then
@@ -70,6 +135,10 @@ local function apply()
     physics.setCarAutopilot(true)
     switched = true
   end
+
+  -- The game waits for the Start button of the pits menu before it lets the
+  -- car out of the pits.
+  releaseTheCar(index, car, now)
 
   -- What the game made of it, once a second, so that a session that does
   -- not drive says why.

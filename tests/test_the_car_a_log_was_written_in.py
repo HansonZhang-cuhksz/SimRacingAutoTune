@@ -168,5 +168,5 @@ def test_the_bridge_is_the_build_the_tool_was_written_against() -> None:
     found = state(paths.install_root)
 
     assert found.expected is not None
-    assert found.expected == "0.8.0"
+    assert found.expected == "0.9.0"
     assert "car_name" in BUNDLE.read_text(encoding="utf-8")

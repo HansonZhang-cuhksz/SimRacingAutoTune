@@ -32,9 +32,11 @@ def test_the_wait_starts_the_session_when_it_does_not_come(monkeypatch, capsys) 
     """The program starts the session rather than waiting for a person to."""
     monkeypatch.setattr(cli, "_session_hint", lambda _paths: "press Drive")
     monkeypatch.setattr(screen, "the_game_window", lambda: (0, 0, 800, 600))
-    monkeypatch.setattr("acautotune.reference.csp.published", lambda: False)
+    monkeypatch.setattr("acautotune.reference.csp.public_state", lambda _index: None)
     pressed: list[str] = []
-    monkeypatch.setattr(screen, "press_drive", lambda: pressed.append("pressed"))
+    monkeypatch.setattr(
+        screen, "press_drive", lambda **_kwargs: pressed.append("pressed")
+    )
     waits: list[float] = []
 
     state = cli._wait_for_the_session(_no_session_first(waits), None, 120.0)
@@ -56,9 +58,11 @@ def test_the_key_is_sent_again_while_the_game_is_still_loading(
     """
     monkeypatch.setattr(cli, "_session_hint", lambda _paths: "press Drive")
     monkeypatch.setattr(screen, "the_game_window", lambda: (0, 0, 800, 600))
-    monkeypatch.setattr("acautotune.reference.csp.published", lambda: False)
+    monkeypatch.setattr("acautotune.reference.csp.public_state", lambda _index: None)
     pressed: list[str] = []
-    monkeypatch.setattr(screen, "press_drive", lambda: pressed.append("pressed"))
+    monkeypatch.setattr(
+        screen, "press_drive", lambda **_kwargs: pressed.append("pressed")
+    )
     waits: list[float] = []
 
     def wait(timeout_s, _hint):
@@ -78,8 +82,8 @@ def test_a_game_that_never_answers_the_key_is_reported(monkeypatch) -> None:
     """A game that will not start is a fault to be reported, not waited on."""
     monkeypatch.setattr(cli, "_session_hint", lambda _paths: "press Drive")
     monkeypatch.setattr(screen, "the_game_window", lambda: (0, 0, 800, 600))
-    monkeypatch.setattr("acautotune.reference.csp.published", lambda: False)
-    monkeypatch.setattr(screen, "press_drive", lambda: None)
+    monkeypatch.setattr("acautotune.reference.csp.public_state", lambda _index: None)
+    monkeypatch.setattr(screen, "press_drive", lambda **_kwargs: None)
     waits: list[float] = []
 
     def never(_timeout_s, _hint):
@@ -101,7 +105,9 @@ def test_the_wait_does_not_press_when_the_session_is_already_running(
     """A session that is running is left alone."""
     monkeypatch.setattr(cli, "_session_hint", lambda _paths: "press Drive")
     pressed: list[str] = []
-    monkeypatch.setattr(screen, "press_drive", lambda: pressed.append("pressed"))
+    monkeypatch.setattr(
+        screen, "press_drive", lambda **_kwargs: pressed.append("pressed")
+    )
 
     state = cli._wait_for_the_session(lambda _t, _h: "the car's state", None, 120.0)
 
@@ -115,9 +121,13 @@ def test_no_key_is_sent_while_a_session_is_loading(monkeypatch, capsys) -> None:
     would land on whatever the game has on screen."""
     monkeypatch.setattr(cli, "_session_hint", lambda _paths: "press Drive")
     monkeypatch.setattr(screen, "the_game_window", lambda: (0, 0, 800, 600))
-    monkeypatch.setattr("acautotune.reference.csp.published", lambda: True)
+    monkeypatch.setattr(
+        "acautotune.reference.csp.public_state", lambda _index: object()
+    )
     pressed: list[str] = []
-    monkeypatch.setattr(screen, "press_drive", lambda: pressed.append("pressed"))
+    monkeypatch.setattr(
+        screen, "press_drive", lambda **_kwargs: pressed.append("pressed")
+    )
     waits: list[float] = []
 
     state = cli._wait_for_the_session(_no_session_first(waits), None, 120.0)
@@ -153,9 +163,9 @@ def test_a_key_that_could_not_be_sent_stops_the_run(monkeypatch) -> None:
     """A press that did not happen is not a session that is coming."""
     monkeypatch.setattr(cli, "_session_hint", lambda _paths: "press Drive")
     monkeypatch.setattr(screen, "the_game_window", lambda: (0, 0, 800, 600))
-    monkeypatch.setattr("acautotune.reference.csp.published", lambda: False)
+    monkeypatch.setattr("acautotune.reference.csp.public_state", lambda _index: None)
 
-    def press():
+    def press(**_kwargs):
         raise screen.ScreenError("the game's window could not be brought to the front")
 
     monkeypatch.setattr(screen, "press_drive", press)

@@ -386,6 +386,35 @@ def cmd_sessions(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_windows(args: argparse.Namespace) -> int:
+    """Say what is open on the screen, and which window is in front.
+
+    This is the question a person would answer by looking, so it is answered by
+    looking: every visible window with the program that owns it, and the one
+    that has the focus.
+    """
+    from .reference import screen
+
+    front = screen._user32.GetForegroundWindow()
+    console.print("[bold]the windows on this screen:[/]")
+    for hwnd, title, program in screen.visible_windows():
+        mark = " (in front)" if hwnd == front else ""
+        console.print(
+            f"  {program or 'an unknown program':<28} {screen.the_size(hwnd):<24} "
+            f"{title or 'no title'}{mark}"
+        )
+
+    handles = screen.game_windows()
+    if handles:
+        console.print(
+            f"the game's window is the one of {len(handles)}, "
+            f"{screen.the_size(screen.the_largest(handles))}"
+        )
+    else:
+        console.print("[yellow]the game's window is not on the screen[/]")
+    return 0
+
+
 def cmd_telemetry(args: argparse.Namespace) -> int:
     """Summarise the logs the in-game bridge wrote."""
     from .telemetry.ingest import list_logs, read_log
@@ -1583,11 +1612,12 @@ def _start_the_game_if_asked(paths: AcPaths, args) -> bool:
     if not getattr(args, "launch", False):
         return True
 
-    from .reference.csp import published
+    from .reference.csp import public_state
     from .reference.game import GameError, start_game
     from .reference.screen import the_game_window
 
-    if published() or the_game_window() is not None:
+    index = getattr(args, "car_index", 0)
+    if public_state(index) is not None or the_game_window() is not None:
         console.print("[dim]the game is already up; the program presses Drive in it[/]")
         return True
 
@@ -1663,7 +1693,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
                         "[dim]waiting for the session; the program presses Drive in the "
                         "game if it is at its main menu[/]"
                     )
-                car_state = _wait_for_the_session(rig.wait, paths, args.wait)
+                car_state = _wait_for_the_session(rig.wait, paths, args.wait, 0)
                 distance = distance_to_line(track_data.ai_line, car_state)
                 if distance > TRACK_TOLERANCE_M:
                     console.print(
@@ -1676,9 +1706,20 @@ def cmd_tune(args: argparse.Namespace) -> int:
                 # are counted are the ones this round drove. The session
                 # before it is named, and the log of this round is the one
                 # that is not that.
-                before = _newest_log(paths)
-                rig.restart()
-                time.sleep(RESTART_SETTLE_S)
+                #
+                # The first round is the exception, and it is not a small
+                # one: the session it measures is the one the program has just
+                # started, so there is nothing to restart. Asking for a
+                # restart there is refused, because the session has not begun
+                # -- the car is still in its pit box waiting to be let out --
+                # and a refused restart leaves the round with the session it
+                # was supposed to replace.
+                if round_number == 1:
+                    before = None
+                else:
+                    before = _newest_log(paths)
+                    rig.restart()
+                    time.sleep(RESTART_SETTLE_S)
                 report = rig.drive(args.laps, _telemetry_folder(), before)
             except DriveError as error:
                 console.print(f"[red]{error}[/]")
@@ -2058,6 +2099,7 @@ def cmd_sweep(args: argparse.Namespace) -> int:
             ),
             paths,
             args.wait,
+            args.car_index,
         )
 
         for index, value in enumerate(values, start=1):
@@ -3398,14 +3440,13 @@ def cmd_chat(args: argparse.Namespace) -> int:
             )
 
 
-def _wait_for_the_session(wait, paths: AcPaths, timeout_s: float):
+def _wait_for_the_session(wait, paths: AcPaths, timeout_s: float, index: int = 0):
     """Wait for the session, and start it if the game is waiting at its menu.
 
     The game waits at its menu for somebody to press Drive, and the program
-    does it itself: it finds the game's own window -- by the program behind it,
-    not by a word in a title -- brings it forward, and drives the menu to the
-    Drive button with the pointer and two keys, which is the sequence the owner
-    measured.
+    does it itself: it finds the game's own window, brings it forward, and
+    drives the menu to the Drive button with the pointer and two keys, which is
+    the sequence the owner measured.
 
     The menu is only driven when there is no session and the game is up. When
     neither is true nothing can be started from here, so the reason is given
@@ -3413,7 +3454,7 @@ def _wait_for_the_session(wait, paths: AcPaths, timeout_s: float):
     asked the game for is a run that looks stuck, and that is exactly how it
     was reported.
     """
-    from .reference.csp import published
+    from .reference.csp import public_state
     from .reference.screen import ScreenError, press_drive, the_game_window
     from .reference.session import DriveError
 
@@ -3430,23 +3471,26 @@ def _wait_for_the_session(wait, paths: AcPaths, timeout_s: float):
             "and run this again"
         )
 
-    if published():
-        # The patch is publishing a car, so a session is already running and
-        # there is no menu to press. An Enter sent now would go to whatever
-        # the game has on screen.
+    if public_state(index) is not None:
+        # The patch is publishing this car, so a session is running and there
+        # is no menu to drive. A key sent now would go to whatever the game
+        # has on screen.
+        #
+        # The car's own state, not the patch's file: the file exists while the
+        # game is at its menu too, and asking it was the reason two runs did
+        # nothing at all -- the program believed a session was running, waited
+        # its whole timeout, and never touched the menu.
         return wait(timeout_s, _session_hint(paths))
 
     console.print(
         "no session yet, so the program is starting one from the game's menu"
     )
-    if published():
-        # The session appeared while the wait was being decided, so there is
-        # no menu to press and nothing to do but wait for it.
-        return wait(timeout_s, _session_hint(paths))
 
     for attempt in range(1, PRESS_DRIVE_ATTEMPTS + 1):
         try:
-            press_drive()
+            press_drive(
+                on_step=lambda step: console.print(f"  [dim]{step}[/]")
+            )
         except ScreenError as error:
             raise DriveError(
                 f"the session could not be started, so this run is stopped: {error}"
@@ -3469,7 +3513,9 @@ def _wait_for_the_session(wait, paths: AcPaths, timeout_s: float):
                 "[dim]  no session yet; the game may still be loading, so the menu is "
                 "driven again[/]"
             )
-            if published():
+            if public_state(index) is not None:
+                # The session came on its own while the menu was being driven,
+                # so there is nothing to drive and nothing to press.
                 return wait(timeout_s, _session_hint(paths))
 
     raise DriveError(
@@ -3591,7 +3637,10 @@ def cmd_drive(args: argparse.Namespace) -> int:
     session_control = SessionControl()
     try:
         car_state = _wait_for_the_session(
-            _rig_for(args).wait, paths, args.wait
+            _rig_for(args).wait,
+            paths,
+            args.wait,
+            getattr(args, "car_index", 0),
         )
         distance = distance_to_line(track_data.ai_line, car_state)
         if distance > TRACK_TOLERANCE_M:
@@ -4078,6 +4127,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="start the session the game is waiting for, from its own menu",
     )
     button_cmd.set_defaults(func=cmd_drive_button)
+
+    windows_cmd = sub.add_parser(
+        "windows",
+        help="say what is open on the screen, and which window is in front",
+    )
+    windows_cmd.set_defaults(func=cmd_windows)
 
     chat_cmd = sub.add_parser(
         "chat",

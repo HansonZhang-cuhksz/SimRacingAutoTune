@@ -66,7 +66,13 @@ import acsys
 #: in one run of 16551, because the game was paused and the channels went on
 #: answering with the last frame. Three quarters of that session was nothing,
 #: and every share taken over its samples was three parts nothing.
-VERSION = "0.8.0"
+#:
+#: 0.9.0 writes the laps of a session that has been restarted into a file of
+#: their own. Measured on this machine: the game's lap counter went back to
+#: zero when the session was restarted, and the laps that followed went into
+#: the file of the session before, so the tool could not tell the two rounds
+#: apart and said the session had not started again.
+VERSION = "0.9.0"
 
 CONFIG_FILE = "config.ini"
 DEFAULT_OUTPUT_DIR = os.path.join(
@@ -567,6 +573,55 @@ def _format(parts, count):
     return values
 
 
+def _row_index(plan, label):
+    """Where a channel's first value falls in a row.
+
+    The plan is the order the channels are read in and the row is the order
+    they are written in, and they are the same order, so the place of a
+    channel in the row is the sum of the widths of the channels before it.
+    """
+    offset = 0
+    for entry_label, _reader, kind, count, _template in plan:
+        if entry_label == label:
+            return offset
+        if kind in ("per_wheel", "wheel"):
+            offset += 4 * count
+        else:
+            offset += count
+    return None
+
+
+def _the_session_started_again(row):
+    """Whether the game has begun a session again.
+
+    The game's own lap counter goes back to zero when a session starts again,
+    and that is the signal: a car that was on lap seven of a session and is
+    suddenly on lap zero is in a new session.
+
+    Measured on this machine: a round's laps were written into the file of
+    the round before, because the bridge kept writing into the file it had
+    opened when the car first appeared and never noticed that the session had
+    been replaced. The tool could not tell the two rounds apart, and said the
+    session had not started again.
+
+    The counter is the signal and not the file: a session that is restarted
+    before the car has completed a lap has no counter to go down, and the
+    laps of that session are not there to be counted anyway.
+    """
+    index = _state.get("lap_index")
+    if index is None or index >= len(row):
+        return False
+    try:
+        laps = float(row[index])
+    except ValueError:
+        return False
+    last = _state.get("last_laps")
+    _state["last_laps"] = laps
+    if last is None:
+        return False
+    return laps < last - 0.5
+
+
 def _open_log(config):
     """Open the log file and write its header."""
     folder = config["output_dir"]
@@ -577,6 +632,15 @@ def _open_log(config):
             return None
     stamp = time.strftime("%Y%m%d-%H%M%S")
     path = os.path.join(folder, "ac-{0}.csv".format(stamp))
+    # A session that starts again in the same second as the one before it
+    # would take the same name, and the laps of the session before would be
+    # overwritten by the laps of this one. The name is made unique instead.
+    attempt = 0
+    while os.path.exists(path):
+        attempt += 1
+        path = os.path.join(
+            folder, "ac-{0}-{1}.csv".format(stamp, attempt)
+        )
     try:
         handle = open(path, "w")
     except OSError:
@@ -586,6 +650,7 @@ def _open_log(config):
     plan = _build_plan()
     columns = _build_columns(plan)
     _state["plan"] = plan
+    _state["lap_index"] = _row_index(plan, "lap_count")
     handle.write("time_s,")
     handle.write(",".join(columns))
     handle.write("\n")
@@ -750,6 +815,19 @@ def _the_same_frame(row):
     return False
 
 
+def _close_log():
+    """Close the log file that is open, if one is."""
+    handle = _state.get("handle")
+    if handle is None:
+        return
+    try:
+        handle.flush()
+        handle.close()
+    except Exception:
+        pass
+    _state["handle"] = None
+
+
 def acUpdate(deltaT):
     """Called by the game every frame."""
     _relay_controls()
@@ -788,6 +866,21 @@ def acUpdate(deltaT):
 
     if _the_same_frame(row):
         return
+
+    if _the_session_started_again(row):
+        # The session has been replaced, so the laps of this one belong in a
+        # file of their own: a reader has to be able to tell this session's
+        # laps from the laps of the session before it.
+        #
+        # The file that is open is closed and a new one is opened, and the
+        # row that says so is the first row of the new file.
+        _close_log()
+        try:
+            if _open_log(_state["config"]) is None:
+                return
+        except Exception:
+            _note_error("opening the log for the new session", sys.exc_info())
+            return
 
     handle = _state["handle"]
     try:

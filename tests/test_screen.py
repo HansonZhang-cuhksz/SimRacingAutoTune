@@ -420,12 +420,66 @@ def test_a_game_that_is_not_up_is_never_sent_a_key(monkeypatch) -> None:
     """No window, no key, no pointer, and a plain reason."""
     sent: list[object] = []
 
-    monkeypatch.setattr(screen, "window_handle", lambda _program: None)
+    monkeypatch.setattr(screen, "game_windows", lambda: [])
     monkeypatch.setattr(screen, "_press_key", lambda key: sent.append(key))
-    monkeypatch.setattr(screen, "_put_the_mouse_in_the_corner", lambda hwnd: sent.append(hwnd))
+    monkeypatch.setattr(
+        screen, "_put_the_mouse_in_the_corner", lambda hwnd: sent.append(hwnd)
+    )
 
     with pytest.raises(screen.ScreenError) as error:
         screen.press_drive(looks=2, look_interval_s=0.0)
 
     assert not sent, "nothing is sent when there is no window to send it to"
     assert "did not come up" in str(error.value)
+    assert "What was open" in str(error.value), (
+        "the reason names what was open, so a run can be read"
+    )
+
+
+def test_the_game_is_recognised_by_its_title_when_the_program_cannot_be_asked(
+    monkeypatch,
+) -> None:
+    """A window whose process cannot be asked is still the game's if it says so.
+
+    The title says "Assetto Corsa". Nothing else on this machine has that
+    title -- the launcher that once took the game's place says "Content
+    Manager" -- so the title is a safe way to tell.
+    """
+    monkeypatch.setattr(screen, "the_program_behind", lambda _hwnd: "")
+    monkeypatch.setattr(screen._user32, "GetWindowTextLengthW", lambda _hwnd: 15)
+
+    def get_text(_hwnd, buffer, _length):
+        buffer.value = "Assetto Corsa"
+        return 0
+
+    monkeypatch.setattr(screen._user32, "GetWindowTextW", get_text)
+
+    assert screen.is_the_game(1234) is True
+
+
+def test_the_launcher_is_never_the_game(monkeypatch) -> None:
+    """Content Manager says "Content Manager" and is not the game."""
+    monkeypatch.setattr(screen, "the_program_behind", lambda _hwnd: "content manager.exe")
+    monkeypatch.setattr(screen._user32, "GetWindowTextLengthW", lambda _hwnd: 16)
+
+    def get_text(_hwnd, buffer, _length):
+        buffer.value = "Content Manager"
+        return 0
+
+    monkeypatch.setattr(screen._user32, "GetWindowTextW", get_text)
+
+    assert screen.is_the_game(1234) is False
+
+
+def test_a_window_of_the_game_with_no_title_is_still_the_games(monkeypatch) -> None:
+    """A window does not have to carry a caption to belong to the game.
+
+    The lookup used to want a title, and a game that was drawing its loading
+    window without one was invisible to it.
+    """
+    monkeypatch.setattr(
+        screen, "the_program_behind", lambda _hwnd: "acs.exe"
+    )
+    monkeypatch.setattr(screen._user32, "GetWindowTextLengthW", lambda _hwnd: 0)
+
+    assert screen.is_the_game(1234) is True

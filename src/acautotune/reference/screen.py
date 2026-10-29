@@ -62,15 +62,20 @@ _kernel32.QueryFullProcessImageNameW.argtypes = (
 _kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
 _kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
 
-#: The game's own program. The window that belongs to this program is the one
-#: the key belongs to, and that is how the window is told from every other
-#: window on the screen.
+#: The programs that draw the game's interface. The window that belongs to one
+#: of these is the one the key belongs to.
 #:
 #: A window was once found by the name in its title, and Content Manager's
 #: title carries the game's name -- so the program took the launcher for the
 #: game, decided the game was already running, never started it, and then
 #: brought the launcher forward and tried to press Enter there.
-GAME_EXECUTABLE = "acs.exe"
+GAME_EXECUTABLES = ("acs.exe", "assettocorsa.exe")
+
+#: The title the game's own window carries, without spaces or punctuation.
+GAME_TITLE = "assettocorsa"
+
+#: The programs that are never the game, whatever their titles say.
+NOT_THE_GAME = ("content manager.exe",)
 
 #: The right to ask a process what its own program is. Asking is all that is
 #: done with it.
@@ -191,8 +196,58 @@ def the_program_behind(hwnd: int) -> str:
         _kernel32.CloseHandle(handle)
 
 
+def title_of(hwnd: int) -> str:
+    """The title a window carries, or an empty string."""
+    length = _user32.GetWindowTextLengthW(hwnd)
+    if length <= 0:
+        return ""
+    buffer = ctypes.create_unicode_buffer(length + 1)
+    _user32.GetWindowTextW(hwnd, buffer, length + 1)
+    return buffer.value
+
+
+def is_the_game(hwnd: int) -> bool:
+    """Whether a window belongs to Assetto Corsa.
+
+    Two ways of telling, and both are needed, because each has failed on this
+    machine.
+
+    **By the program that owns it.** That is the reliable one in principle, and
+    it works: it named `content manager.exe` and `acs.exe` correctly when it
+    was read off this screen. But a window whose process cannot be asked
+    answers with nothing, and a window with no title was hidden by a filter
+    that wanted a title.
+
+    **By the title.** The game's own window says "Assetto Corsa". The launcher
+    that once took its place said "Content Manager", which is why the title
+    alone is not enough either -- but a title of "assettocorsa" is the game and
+    nothing else on this machine has it.
+    """
+    program = the_program_behind(hwnd)
+    if program in GAME_EXECUTABLES:
+        return True
+    if program in NOT_THE_GAME:
+        return False
+    title = title_of(hwnd).replace(" ", "").lower()
+    return title == GAME_TITLE
+
+
 def windows_of(program: str) -> list[int]:
-    """Every visible, titled window owned by the program of that name.
+    """Every visible window owned by the program of that name."""
+    found: list[int] = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _lparam):
+        if _user32.IsWindowVisible(hwnd) and the_program_behind(hwnd) == program:
+            found.append(int(hwnd))
+        return True
+
+    _user32.EnumWindows(each, 0)
+    return found
+
+
+def game_windows() -> list[int]:
+    """Every visible window of Assetto Corsa.
 
     More than one, while the game is starting: a program can show a small
     window of its own before it draws its interface, and a key sent to the
@@ -202,12 +257,26 @@ def windows_of(program: str) -> list[int]:
 
     @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
     def each(hwnd, _lparam):
-        if (
-            _user32.IsWindowVisible(hwnd)
-            and _user32.GetWindowTextLengthW(hwnd) > 0
-            and the_program_behind(hwnd) == program
-        ):
+        if _user32.IsWindowVisible(hwnd) and is_the_game(hwnd):
             found.append(int(hwnd))
+        return True
+
+    _user32.EnumWindows(each, 0)
+    return found
+
+
+def visible_windows() -> list[tuple[int, str, str]]:
+    """Every visible window on the screen, as handle, title and program.
+
+    This is what a person would look at to see what is open, and it is what
+    the tool says when it cannot find the game: the list of what was there.
+    """
+    found: list[tuple[int, str, str]] = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _lparam):
+        if _user32.IsWindowVisible(hwnd):
+            found.append((int(hwnd), title_of(hwnd), the_program_behind(hwnd)))
         return True
 
     _user32.EnumWindows(each, 0)
@@ -253,12 +322,23 @@ def window_rect(program: str) -> tuple[int, int, int, int] | None:
 
 def the_game_window_handle() -> int | None:
     """The handle the key belongs to, or None when the game is not up."""
-    return window_handle(GAME_EXECUTABLE)
+    handles = game_windows()
+    return the_largest(handles) if handles else None
 
 
 def the_game_window() -> tuple[int, int, int, int] | None:
     """The window the key belongs in, as left, top, width, height."""
-    return window_rect(GAME_EXECUTABLE)
+    hwnd = the_game_window_handle()
+    if hwnd is None:
+        return None
+    rect = wintypes.RECT()
+    _user32.GetWindowRect(hwnd, ctypes.byref(rect))
+    return (
+        rect.left,
+        rect.top,
+        rect.right - rect.left,
+        rect.bottom - rect.top,
+    )
 
 
 def _raise_one(hwnd: int) -> None:
@@ -299,7 +379,7 @@ def _try_to_raise(handles: list[int]) -> int | None:
         _raise_one(hwnd)
         time.sleep(SETTLE_S)
         front = _user32.GetForegroundWindow()
-        if front and the_program_behind(front) == GAME_EXECUTABLE:
+        if front and is_the_game(front):
             return int(front)
     return None
 
@@ -327,7 +407,7 @@ def _bring_the_game_to_the_front(handles: list[int]) -> int:
     """
     largest = the_largest(handles)
     front = _user32.GetForegroundWindow()
-    if front and the_program_behind(front) == GAME_EXECUTABLE:
+    if front and is_the_game(front):
         if int(front) == largest:
             # The game is in front through the window the menu is in, so
             # there is nothing to do and nothing to disturb.
@@ -397,7 +477,11 @@ def _put_the_mouse_in_the_corner(hwnd: int) -> None:
     time.sleep(BETWEEN_KEYS_S)
 
 
-def press_drive(looks: int = LOOKS, look_interval_s: float = LOOK_INTERVAL_S) -> None:
+def press_drive(
+    looks: int = LOOKS,
+    look_interval_s: float = LOOK_INTERVAL_S,
+    on_step=None,
+) -> None:
     """Start the session the game is waiting for, from its menu.
 
     Enter does not start a session on its own: it clicks whichever button the
@@ -412,19 +496,59 @@ def press_drive(looks: int = LOOKS, look_interval_s: float = LOOK_INTERVAL_S) ->
 
     The game's window is looked for a number of times first, because the game
     can take a moment to open its window after it starts.
+
+    Every step is reported to `on_step`, because a run that stops somewhere in
+    here has to say where it stopped: two runs of this failed in different
+    places, and each time the only thing to go on was that the mouse had not
+    moved.
     """
     handles: list[int] = []
-    for _look in range(looks):
-        handles = windows_of(GAME_EXECUTABLE)
+    for look in range(1, looks + 1):
+        handles = game_windows()
         if handles:
+            if on_step is not None:
+                on_step(
+                    f"the game has {len(handles)} window(s) open; the interface is "
+                    f"in the largest, {the_size(the_largest(handles))}"
+                )
             break
+        if on_step is not None:
+            on_step(f"looking for the game's window ({look} of {looks})")
         time.sleep(look_interval_s)
     if not handles:
         raise ScreenError(
             f"the game's window did not come up in {looks} looks, so there is "
-            "no menu to start a session from"
+            "no menu to start a session from. What was open: "
+            + _what_was_open()
         )
+    if on_step is not None:
+        on_step("bringing the game to the front")
     front = _bring_the_game_to_the_front(handles)
+    if on_step is not None:
+        on_step(f"the game is in front, in its window of {the_size(front)}")
+    if on_step is not None:
+        on_step("putting the pointer in the corner of that window")
     _put_the_mouse_in_the_corner(front)
+    if on_step is not None:
+        on_step("pressing the down arrow, which selects the first button")
     _press_key(VK_DOWN)
+    if on_step is not None:
+        on_step("pressing Enter, which clicks it")
     _press_key(VK_RETURN)
+    if on_step is not None:
+        on_step("the menu has been driven")
+
+
+def the_size(hwnd: int) -> str:
+    """A window's size, as it would be said out loud."""
+    rect = wintypes.RECT()
+    _user32.GetWindowRect(hwnd, ctypes.byref(rect))
+    return f"{rect.right - rect.left} by {rect.bottom - rect.top} at {rect.left}, {rect.top}"
+
+
+def _what_was_open() -> str:
+    """The windows that were on the screen, for a reason to name."""
+    lines = []
+    for _hwnd, title, program in visible_windows():
+        lines.append(f"{program or 'an unknown program'} -- {title or 'no title'}")
+    return "; ".join(lines[:8]) if lines else "nothing was visible"

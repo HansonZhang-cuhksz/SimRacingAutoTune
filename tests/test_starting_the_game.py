@@ -39,7 +39,7 @@ def test_nothing_is_started_when_it_was_not_asked_for(monkeypatch) -> None:
 
 def test_the_game_is_started_when_it_is_asked_for(monkeypatch) -> None:
     started: list[object] = []
-    monkeypatch.setattr("acautotune.reference.csp.published", lambda: False)
+    monkeypatch.setattr("acautotune.reference.csp.public_state", lambda _index: None)
     monkeypatch.setattr(
         "acautotune.reference.screen.the_game_window", lambda: None
     )
@@ -54,7 +54,7 @@ def test_the_game_is_started_when_it_is_asked_for(monkeypatch) -> None:
 def test_a_game_that_is_already_up_is_left_alone(monkeypatch, capsys) -> None:
     """The game keeps one instance at a time, so a second one is not started."""
     started: list[object] = []
-    monkeypatch.setattr("acautotune.reference.csp.published", lambda: False)
+    monkeypatch.setattr("acautotune.reference.csp.public_state", lambda _index: None)
     monkeypatch.setattr(
         "acautotune.reference.screen.the_game_window", lambda: (0, 0, 800, 600)
     )
@@ -71,7 +71,7 @@ def test_a_game_that_will_not_start_is_refused(monkeypatch, capsys) -> None:
     """A game that cannot be started is said plainly, and the run does not go on."""
     from acautotune.reference.game import GameError
 
-    monkeypatch.setattr("acautotune.reference.csp.published", lambda: False)
+    monkeypatch.setattr("acautotune.reference.csp.public_state", lambda _index: None)
     monkeypatch.setattr(
         "acautotune.reference.screen.the_game_window", lambda: None
     )
@@ -115,7 +115,7 @@ def test_the_launcher_being_open_does_not_stop_the_game_being_started(
 
     from acautotune.reference import screen
 
-    monkeypatch.setattr("acautotune.reference.csp.published", lambda: False)
+    monkeypatch.setattr("acautotune.reference.csp.public_state", lambda _index: None)
     monkeypatch.setattr(screen, "the_program_behind", lambda _hwnd: "content manager.exe")
     monkeypatch.setattr(screen._user32, "IsWindowVisible", lambda _hwnd: True)
     monkeypatch.setattr(screen._user32, "GetWindowTextLengthW", lambda _hwnd: 16)

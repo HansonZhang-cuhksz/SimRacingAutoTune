@@ -19,13 +19,14 @@ import subprocess
 import time
 from pathlib import Path
 
-from .csp import published
-from .screen import GAME_EXECUTABLE
+from . import csp
+from .screen import GAME_EXECUTABLES
 
 #: The game's own program. The other executable in the folder is the
 #: launcher, which shows menus for a person to click. The name lives beside
 #: the window lookup, because that lookup tells the game's window from every
 #: other window by this same name.
+GAME_EXECUTABLE = GAME_EXECUTABLES[0]
 
 #: How long the program waits for the game to come up, in seconds.
 START_TIMEOUT_S = 120.0
@@ -63,7 +64,7 @@ def _wait_for_the_game_to_close(timeout_s: float) -> None:
     from .screen import the_game_window
 
     def running() -> bool:
-        return published() or the_game_window() is not None
+        return csp.published() or the_game_window() is not None
 
     deadline = time.monotonic() + timeout_s
     while running() and time.monotonic() < deadline:
