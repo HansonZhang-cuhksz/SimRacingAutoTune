@@ -373,6 +373,20 @@ def _raise_one(hwnd: int) -> None:
             )
 
 
+def bring_the_game_to_the_front() -> None:
+    """Put the game's window back in front, and say so when it cannot be.
+
+    The game pauses itself when another window takes the focus, and a paused
+    game counts no laps. A stint that is already running has its window
+    somewhere behind the program that started it, so this is called when the
+    laps stop coming rather than only before the menu is driven.
+    """
+    handles = game_windows()
+    if not handles:
+        raise ScreenError("the game's window is not on the screen")
+    _bring_the_game_to_the_front(handles)
+
+
 def _try_to_raise(handles: list[int]) -> int | None:
     """Raise each window in turn, and answer the one that ended up in front."""
     for hwnd in handles:

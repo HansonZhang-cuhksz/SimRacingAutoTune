@@ -3855,6 +3855,25 @@ Sixteen and seventeen were the same to four thousandths of a second, so the car
 was still getting faster at the top of the range. The sweep upward from
 eighteen was started on the strength of that sentence.
 
+### A stint died because the game paused itself
+
+That upward sweep counted one lap and then nothing for three minutes:
+
+    the game counted 1 lap(s) and then nothing for 180 seconds; the car is not
+    driving
+
+Nothing was wrong in the app's log. The car was not driving because the *game*
+was not running: the game pauses itself when another window takes the focus,
+and a paused game counts no laps. The tool put the game's window in front once,
+before it pressed Drive, and never again.
+
+So the wait for laps now calls out once when they stop coming, and what it
+calls is "put the game's window back in front". The wait keeps its own timeout,
+so a stall that was not a pause is still given up on, and the reason now names
+the pause instead of saying only that the car is not driving -- which sent the
+reader to the app when the fault was elsewhere.
+
+
 
 
 

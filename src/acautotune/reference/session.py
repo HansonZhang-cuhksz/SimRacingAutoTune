@@ -62,6 +62,14 @@ MOVING_KMH = 5.0
 #: the car is not driving when it is.
 FIRST_LAP_TIMEOUT_S = 180.0
 
+#: How long the laps may stop coming before the game's window is put back in
+#: front, in seconds.
+#:
+#: The game pauses itself when another window takes the focus, and a paused
+#: game counts no laps. A minute is long enough that a slow lap is not
+#: mistaken for a pause, and short enough that the stint is saved.
+STALL_BEFORE_ASKING_S = 60.0
+
 #: How long the program waits for the session to start again, in seconds.
 #:
 #: The patch's restart begins a session, and a session takes about half a
@@ -295,6 +303,7 @@ def drive_the_laps(
     previous_log: Path | None = None,
     timeout_s: float = LAP_TIMEOUT_S,
     poll_s: float = POLL_INTERVAL_S,
+    on_stall: object | None = None,
 ) -> DriveReport:
     """Wait for the game to count the laps, and give their times back.
 
@@ -306,6 +315,12 @@ def drive_the_laps(
     each session. The log of the round before is named, and the log of this
     round is the one that is not that: a round that counted the laps of the
     round before would measure the car as it was before the change.
+
+    `on_stall` is called once when the laps stop coming, before the wait is
+    given up on. It is how the game is brought back to the front: the game
+    pauses itself when another window takes the focus, and a paused game
+    counts no laps. Measured on this machine: a sweep counted one lap and
+    then nothing for three minutes, with nothing wrong in the app's own log.
     """
     report = DriveReport()
     watcher = LiveLaps(telemetry_folder)
@@ -314,6 +329,7 @@ def drive_the_laps(
     restarted_at: float | None = None
     counted = 0
     last_progress = started
+    stalled_once = False
 
     while True:
         watcher.read()
@@ -335,10 +351,22 @@ def drive_the_laps(
         if watcher.count > counted:
             counted = watcher.count
             last_progress = now
+        elif now - last_progress > STALL_BEFORE_ASKING_S and not stalled_once:
+            # The laps have stopped coming. The likeliest reason is that the
+            # game paused itself when another window took the focus, and a
+            # paused game counts nothing. The window is put back in front once
+            # and the wait carries on; if that was not it, the wait still has
+            # its own timeout to reach.
+            stalled_once = True
+            last_progress = now
+            if on_stall is not None:
+                on_stall()
         elif now - last_progress > FIRST_LAP_TIMEOUT_S:
             raise DriveError(
                 f"the game counted {counted} lap(s) and then nothing for "
-                f"{FIRST_LAP_TIMEOUT_S:.0f} seconds; the car is not driving"
+                f"{FIRST_LAP_TIMEOUT_S:.0f} seconds; the car is not driving. The game "
+                f"pauses itself when another window takes the focus, and a paused game "
+                f"counts no laps"
             )
         if now > deadline:
             raise DriveError(
