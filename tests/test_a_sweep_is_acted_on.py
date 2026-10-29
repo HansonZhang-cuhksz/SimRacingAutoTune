@@ -58,7 +58,7 @@ def _sweep(values_and_times: tuple[tuple[float, float], ...], parameter="PRESSUR
                 value=value,
                 best_lap_s=best,
                 laps=4,
-                steady_laps=tuple(best + offset for offset in (0.0, 0.02, 0.01, 0.03)),
+                steady_laps=tuple(best + offset for offset in (0.0, 0.05, 0.02, 0.09)),
             )
             for value, best in values_and_times
         ),
@@ -114,6 +114,26 @@ def test_a_sweep_that_found_nothing_leaves_the_rule_alone(
     assert resolution.made
     # the rule's own one step, not the sweep's value
     assert resolution.change.after_stored != pytest.approx(28.0)
+
+
+def test_a_recorded_sweep_keeps_the_laps_it_was_judged_on(
+    tmp_path: Path,
+) -> None:
+    """A sweep read back from the atlas is judged by the laps it measured.
+
+    The yardstick is the laps, so a record that dropped them could not be
+    judged at all -- and the sweep that wrote it would then be the only thing
+    that ever knew whether its best value was clear of the driving.
+    """
+    atlas = Atlas.load(tmp_path / "atlas.json")
+    atlas.record_sweep(_sweep(((27.0, 71.900), (28.0, 71.500), (29.0, 71.850))))
+
+    again = Atlas.load(tmp_path / "atlas.json")
+    recorded = again.sweeps_of("bmw_z4_gt3", "magione", "PRESSURE_LF")
+
+    assert len(recorded) == 1
+    assert len(recorded[0].points[0].steady_laps) == 4
+    assert recorded[0].is_a_result() is True
 
 
 def test_a_sweep_of_another_car_is_not_used(

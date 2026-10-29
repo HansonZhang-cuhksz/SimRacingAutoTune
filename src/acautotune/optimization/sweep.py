@@ -83,7 +83,7 @@ class Sweep:
         return tuple(sorted(self.timed, key=lambda point: point.best_lap_s or float("inf"))[:2])
 
     def limit_s(self) -> float | None:
-        """The smallest gap a value has to win by for the win to be a result.
+        """The smallest gap the best value has to win by for the win to be a result.
 
         It comes from the laps themselves: how much the mean of a value's own
         laps moves by chance, twice over, once for each of the two values being
@@ -93,12 +93,41 @@ class Sweep:
         pair = self.two_best()
         if len(pair) < 2:
             return None
-        errors = []
-        for point in pair:
-            if len(point.steady_laps) < 2:
-                return None
-            errors.append(standard_error(point.steady_laps))
-        return SIGNIFICANCE * sum(errors)
+        return _limit_between(pair[0], pair[1])
+
+    def tied_with_best(self) -> tuple[Point, ...]:
+        """The values the fastest one cannot be told apart from.
+
+        Measured on this machine: two sweeps of the same car found eighteen
+        pounds at 71.578 s, and the sweep that followed found seventeen at
+        71.595 s. A tool that reported "eighteen was fastest" from that pair
+        would be reporting the order of its own noise, which is a hundredth of
+        a second on this car.
+
+        So the fastest value is put with every value below it that it cannot
+        be told apart from, and the group is what the sweep offers: they are
+        the same car on this track as far as eight laps can say.
+        """
+        ordered = sorted(self.timed, key=lambda point: point.best_lap_s or float("inf"))
+        if not ordered:
+            return ()
+        group = [ordered[0]]
+        for point in ordered[1:]:
+            limit = _limit_between(group[0], point)
+            gap = float(point.best_lap_s or 0.0) - float(group[0].best_lap_s or 0.0)
+            if limit is None or gap > limit:
+                break
+            group.append(point)
+        return tuple(group)
+
+    def beyond_the_tie(self) -> Point | None:
+        """The fastest value that the tied group is clear of, if there is one."""
+        tied = self.tied_with_best()
+        if not tied:
+            return None
+        ordered = sorted(self.timed, key=lambda point: point.best_lap_s or float("inf"))
+        rest = [point for point in ordered if point not in tied]
+        return rest[0] if rest else None
 
     def scatter(self) -> float | None:
         """How much a lap at one of the two best values moves on its own.
@@ -115,14 +144,16 @@ class Sweep:
     def difference(self) -> float | None:
         """How much faster the best value was than the next best, in seconds.
 
-        None when fewer than two values were timed. A number that is smaller
-        than the yardstick `limit_s` is not a result, and `is_a_result` is what
-        says so.
+        None when fewer than two values were timed.
         """
         return difference_of([point.best_lap_s for point in self.timed])
 
     def is_a_result(self) -> bool:
-        """Whether the best value is faster by more than the driving could be.
+        """Whether the sweep told one value apart from the others.
+
+        The question is asked of the tied group and the best value outside it:
+        a sweep whose top two values are the same car by its own yardstick has
+        still found something if it is clear of the value below them.
 
         Measured on this machine, twice, and this is why the yardstick is the
         laps and not the spread of the values: a sweep of sixteen, seventeen
@@ -133,11 +164,17 @@ class Sweep:
         out. Both estimates were of the values being compared, so a wide real
         effect read as noise and a narrow one read as quiet.
         """
-        difference = self.difference()
-        limit = self.limit_s()
-        if difference is None or limit is None:
+        beyond = self.beyond_the_tie()
+        if beyond is None:
             return False
-        return difference > limit
+        group = self.tied_with_best()
+        if not group:
+            return False
+        limit = _limit_between(group[0], beyond)
+        if limit is None:
+            return False
+        gap = float(beyond.best_lap_s or 0.0) - float(group[0].best_lap_s or 0.0)
+        return gap > limit
 
     def is_at_the_edge(self) -> bool:
         """Whether the fastest value is the first or the last one tested.
@@ -160,35 +197,53 @@ class Sweep:
         best = self.best
         if best is None:
             return "no value of this sweep produced a lap the game counted"
+        tied = self.tied_with_best()
+        others = [f"{point.value:g}" for point in tied[1:]]
+        group = (
+            f"{self.parameter} = {best.value:g}"
+            if not others
+            else f"{self.parameter} = {best.value:g} and {' and '.join(others)}"
+        )
+        together = (
+            ""
+            if not others
+            else (
+                " Those values cannot be told apart at this many laps: the gap between "
+                "them is inside what the driving alone is worth."
+            )
+        )
+        beyond = self.beyond_the_tie()
         if not self.is_a_result():
-            # A driver's next question is how close it was, so both numbers
-            # are given: the gap between the best two values, and the smallest
-            # gap the laps at those two values could have resolved.
+            # A driver's next question is how close it was, so both numbers are
+            # given: the gap between the closest two, and the smallest gap the
+            # laps at those two could have resolved.
             gap = self.difference()
             limit = self.limit_s()
             detail = ""
             if gap is not None and limit is not None:
                 detail = (
-                    f": the two best values were {gap:.3f} s apart, and the laps at "
-                    f"those two values can only resolve a difference bigger than "
-                    f"{limit:.3f} s"
+                    f": the closest two values were {gap:.3f} s apart, and the laps at "
+                    f"them can only resolve a difference bigger than {limit:.3f} s"
                 )
             elif gap is not None:
                 detail = (
-                    f": the two best values were {gap:.3f} s apart, and there were too "
-                    "few laps at one of them to say whether that is real"
+                    f": the closest two values were {gap:.3f} s apart, and there were "
+                    "too few laps at one of them to say whether that is real"
                 )
             return (
-                f"{self.parameter} = {best.value:g} was the fastest at "
-                f"{float(best.best_lap_s or 0.0):.3f} s, but the difference from the "
-                f"next value is inside what the driving alone is worth, so it is not a "
-                f"result{detail}"
+                f"{group} was the fastest at {float(best.best_lap_s or 0.0):.3f} s, but "
+                "nothing in this sweep is clear of the driving alone, so it is not a "
+                f"result{detail}.{together}"
             )
-        difference = self.difference()
+        limit = _limit_between(best, beyond) if beyond is not None else None
+        clear = float(beyond.best_lap_s or 0.0) - float(best.best_lap_s or 0.0)
         return (
-            f"{self.parameter} = {best.value:g} was the fastest at "
-            f"{float(best.best_lap_s or 0.0):.3f} s, {float(difference or 0.0):.3f} s "
-            "clear of the next value, which is more than the driving alone is worth"
+            f"{group} was the fastest at {float(best.best_lap_s or 0.0):.3f} s, "
+            f"{clear:.3f} s clear of {beyond.value:g}, which is more than the driving "
+            "alone is worth"
+            + (f" ({limit:.3f} s)" if limit is not None else "")
+            + "."
+            + together
         )
 
 
@@ -198,6 +253,20 @@ def difference_of(best_laps: list[float | None]) -> float | None:
     if len(times) < 2:
         return None
     return float(times[1]) - float(times[0])
+
+
+def _limit_between(first: Point, second: Point) -> float | None:
+    """The smallest gap that would tell these two values apart.
+
+    The gap carries the scatter of both, so the yardstick is the sum of the two
+    standard errors, and the gap has to clear twice it. None when either value
+    has too few laps to say how much it moves.
+    """
+    if len(first.steady_laps) < 2 or len(second.steady_laps) < 2:
+        return None
+    return SIGNIFICANCE * (
+        standard_error(first.steady_laps) + standard_error(second.steady_laps)
+    )
 
 
 class SweepError(RuntimeError):
