@@ -1779,6 +1779,14 @@ def cmd_tune(args: argparse.Namespace) -> int:
                 # search walking away from the optimum it was asked to find.
                 if checked.worth_reverting:
                     _take_the_change_back(paths, args, last_change, checked)
+                elif checked.worth_keeping:
+                    # A change the pace can see is kept, and said to be a gain:
+                    # the search has to know which of its moves were worth
+                    # something, or it is walking blind.
+                    console.print(
+                        "[green]the change stays in the car: the pace says it was "
+                        "worth something[/]"
+                    )
                 previous_log = None
                 last_change = None
 
@@ -2687,6 +2695,16 @@ def _verify_round(
         f"{after_session.pace_variation * 100:.2f} %"
     )
 
+    # The pace of the two rounds, compared lap for lap over the laps that are
+    # the car on the track. The game's autopilot drove both of these rounds,
+    # so the pace is the car's and not the driver's, and it is the measure
+    # that can see a change the behaviour cannot.
+    from .diagnosis.pace import compare as compare_pace
+
+    pace = compare_pace(before_session, after_session)
+    if pace is not None:
+        console.print(f"  {pace.reason()}")
+
     # How much of the difference the driving alone could have produced. The
     # best laps of the rounds measured on this car here say how much the
     # number moves on its own, so a difference is called a result only when
@@ -2747,6 +2765,7 @@ def _verify_round(
             setup=dict(fitted.values) if fitted is not None else {},
             predicted_s=predicted,
             prediction_verdict=judged.verdict,
+            pace_limit_s=None if pace is None else pace.limit_s,
         )
     )
     console.print(f"[dim]recorded in {atlas.path}[/]")
@@ -2756,6 +2775,7 @@ def _verify_round(
         lap_time_before_s=lap_before,
         lap_time_after_s=lap_after,
         scatter_s=scatter,
+        pace=pace,
     )
 
 
@@ -2873,12 +2893,17 @@ class RoundVerdict:
     business left fitted while the next round is driven, because that round
     would then diagnose a car that is worse than the one before it and build
     the next change on top of the loss.
+
+    `pace` is the comparison of the two rounds' own laps. It is what says
+    whether the change was worth anything, because the car's behaviour moves
+    by more than a one-click adjustment does and the pace does not.
     """
 
     verdict: str
     lap_time_before_s: float | None = None
     lap_time_after_s: float | None = None
     scatter_s: float | None = None
+    pace: object | None = None
 
     @property
     def cost_s(self) -> float | None:
@@ -2892,22 +2917,48 @@ class RoundVerdict:
     def worth_reverting(self) -> bool:
         """Whether the loss is bigger than the driving could have made it.
 
-        The yardstick is the same one the refusal to offer the direction again
-        uses, and it is applied the same way: the difference of two rounds
-        carries the scatter of both, so it has to clear twice the scatter of a
-        single round. A revert that fired on a weaker number than the refusal
-        would undo changes the atlas still considers worth offering, and the two
-        would be measuring the same thing by two different standards.
+        The yardstick is the one the two rounds themselves report: how much
+        the driving moved the lap time in them. It is the same bar the
+        refusal to offer the direction again uses, and it is applied the same
+        way: the difference of two rounds carries the scatter of both, so it
+        has to clear twice the scatter of a single round. A revert that fired
+        on a weaker number than the refusal would undo changes the atlas
+        still considers worth offering, and the two would be measuring the
+        same thing by two different standards.
 
         Below three rounds there is no scatter to compare with, and nothing is
         reverted on the strength of a number that is not there.
         """
         from .diagnosis.playbook import LOSS_LIMIT
 
+        pace = self.pace
+        if pace is not None:
+            # The two rounds' own laps are the best yardstick there is: the
+            # same car, the same track, the same driver, measured now.
+            return bool(pace.is_a_loss)
+
         cost = self.cost_s
         if cost is None or self.scatter_s is None or self.scatter_s <= 0.0:
             return False
         return cost > LOSS_LIMIT * self.scatter_s
+
+    @property
+    def worth_keeping(self) -> bool:
+        """Whether the gain is bigger than the driving could have made it.
+
+        The comparison is between the two rounds' own laps, and the yardstick
+        is the scatter of those laps. It is the same bar the revert uses, and
+        it is the only one that can see a change as small as a click of toe:
+        the car's behaviour scatters by more than the change moves it.
+
+        Without it the loop cannot tell a gain from the driving, and a search
+        that cannot tell keeps walking in the same direction whether the car
+        got better or worse.
+        """
+        pace = self.pace
+        if pace is None:
+            return False
+        return bool(pace.is_a_gain)
 
 
 def _corners_for(paths: AcPaths, track_id: str | None) -> tuple:

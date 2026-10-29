@@ -261,14 +261,23 @@ def refuses_tried(
     repeating.
 
     The last one is measured against the yardstick the atlas carries: how
-    much the best lap of a round moves on its own on this car here. A
+    much the lap time of a round moves on its own on this car here. A
     difference smaller than that is the driving, and the driving is not a
     reason to refuse anything. The difference has to clear twice the
     yardstick, because the difference of two rounds carries the scatter of
     both of them.
+
+    The yardstick is the one the rounds measured here reported, and it is
+    preferred over the spread of the best laps of every round ever measured
+    on this car: the best laps of a round driven by a person and the best
+    laps of a round driven by the game's own autopilot are not the same
+    thing, and a yardstick made of both measures the two drivers rather
+    than the car.
     """
-    scatter = atlas.lap_time_scatter(car_id, track_id)
-    limit = None if scatter is None else LOSS_LIMIT * scatter
+    limit = atlas.pace_limit(car_id, track_id)
+    if limit is None:
+        scatter = atlas.lap_time_scatter(car_id, track_id)
+        limit = None if scatter is None else LOSS_LIMIT * scatter
 
     def refuse(parameter: str, before: float, after: float) -> str | None:
         found = atlas.find(car_id, track_id, parameter, after)

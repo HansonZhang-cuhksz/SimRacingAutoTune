@@ -113,6 +113,16 @@ class Response:
     setup: dict[str, float] = field(default_factory=dict)
     predicted_s: float | None = None
     prediction_verdict: str = ""
+    #: How much the driving alone moved the lap time in this round, in
+    #: seconds: the yardstick the difference of two rounds has to clear.
+    #:
+    #: It is measured from the two rounds' own laps, so it says about the
+    #: driving of this car on this track and not about some other round
+    #: measured on another day. The yardstick the atlas offers for a
+    #: direction is made of these, so that the refusal to offer a direction
+    #: again and the decision to take a change back out of the car are
+    #: answered by the same numbers.
+    pace_limit_s: float | None = None
 
 
 @dataclass(frozen=True)
@@ -484,6 +494,29 @@ class Atlas:
                 and item.lap_time_after_s is not None
             ),
         )
+
+    def pace_limit(self, car_id: str, track_id: str) -> float | None:
+        """How much the driving alone moves the lap time here, in seconds.
+
+        It is the yardstick the rounds measured on this car at this track
+        reported: how much the driving moved the number in each of them, and
+        the median of those. The rounds that reported one are the rounds the
+        tool drove itself, so the yardstick is about the way this car drives
+        and not about a day somebody else drove it.
+
+        Below one such round there is nothing to measure it from, and the
+        answer is None: a yardstick that is guessed is worse than none.
+        """
+        limits = [
+            float(response.pace_limit_s)
+            for response in self.responses
+            if response.car_id.casefold() == car_id.casefold()
+            and response.track_id.casefold() == track_id.casefold()
+            and response.pace_limit_s is not None
+        ]
+        if not limits:
+            return None
+        return _median(limits)
 
     def lap_time_scatter(self, car_id: str, track_id: str) -> float | None:
         """How much the best lap of a round moves on its own, here.

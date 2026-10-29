@@ -3500,6 +3500,71 @@ laps of the two rounds moved by 0.225 s on their own. The tool does not claim a
 gain the car cannot support, and that is the whole point of the comparison
 against the car's own scatter.
 
+### The yardstick was made of the wrong rounds
+
+That "unclear" was the tool being unable to see a gain it could have seen.
+
+The yardstick was the spread of the best laps of every round ever measured on
+this car at this track: two rounds the tool drove on 29 October, and four
+rounds the owner drove on 26 and 27 October. A person's laps and the game's
+autopilot's laps are not the same measurement, and a yardstick made of both
+measures the two drivers rather than the car. The autopilot's own rounds
+scatter by 0.01 s; the yardstick said 0.225 s.
+
+And the measure could not see a change that small. The verdict is made on the
+car's behaviour, because the rule book says what a change does to the
+behaviour. Over the rounds of this run the understeer ratio at the entry of
+the corners scatters by about 0.03 from lap to lap, and a click of toe moves
+it by about 0.014. With eight laps a round that difference cannot clear twice
+the scatter, and the tool was right to say it could not tell.
+
+The lap time was the measure that could see it, and it was not being used as
+one. So the two rounds' own laps are now compared with each other: the
+difference of their means, against the standard error of that difference,
+which has to clear twice it.
+
+Two laps are left out of that comparison. The lap out of the pits -- the game
+counts it from the moment the car leaves the pits, so it is a run down the
+lane and a lap, and measured 80.074 s against a lap time of 71.7 s -- and the
+lap the game did not count. The game's own counter says which lap the first
+one is: it is the one it numbered one.
+
+And the pace is evidence about the car only when the tool drove the stint,
+because the autopilot drives the same line every lap and a person learning the
+track does not.
+
+The same two rounds, read the new way:
+
+    the laps compared : 7 then 7
+    the means          : 71.7289 s -> 71.6794 s
+    the difference     : -0.0494 s
+    the yardstick      : 0.0473 s
+    the car was 0.049 s a lap quicker, and the driving alone moves it by
+    0.047 s, so the gain is a result
+
+The margin is thin and the tool says so: 0.049 s against a yardstick of
+0.047 s. A change this small needs more laps to be certain of.
+
+The limit each round reports is kept in the atlas, and the refusal to offer a
+direction again is measured against those limits, so the decision to take a
+change back out of the car and the decision to stop offering that direction
+are answered by the same numbers. `ADR-0040`.
+
+### Changed by this work
+
+- `src/acautotune/diagnosis/pace.py` is new: the comparison of two rounds'
+  own laps, with the lap out of the pits left out.
+- `src/acautotune/cli.py`: the round comparison reports the pace, a change the
+  pace can see is kept and said to be a gain, and a change the pace can see to
+  be a loss is taken back out.
+- `src/acautotune/diagnosis/atlas.py`: each response keeps the yardstick its
+  round reported, and the atlas offers those as its yardstick.
+- `src/acautotune/diagnosis/playbook.py`: the refusal to offer a direction
+  again is measured against the same yardstick.
+- `tests/test_the_pace_of_two_rounds.py` is new, and it is written on the lap
+  times this machine actually measured.
+
+
 
 
 
