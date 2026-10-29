@@ -2752,6 +2752,48 @@ until the timeout: "the game is not running, so there is no Drive button to
 press -- start the game and run this again, or pass --launch and the program
 starts it and presses Drive itself".
 
+## 2026-10-29 -- the conversation checks its own change
+
+Work is on the branch `local-agent`.
+
+### What it is
+
+The conversation could prescribe a change and write it, and it could not say
+what came of it. A driver who says "apply", drives, and comes back was owed
+the answer, and the tool was not giving it.
+
+Now it does. When the conversation is given a session that followed the
+change, the tool checks the change against the session it was made from and
+says what came of it:
+
+    the change that was prescribed: TOE_OUT_LF 5 -> 4, by the rule
+    understeer-entry.
+    the entry_understeer_ratio went 1.5194 -> 1.2890 (falls, as predicted).
+    the rule was confirmed: every measure the rule names moved the way it said
+    it would.
+
+The same numbers are given to the model, so an answer about whether it worked
+is the tool's measurement and not an opinion. The verdict is kept in the
+atlas, so the next prescription is judged against what this one was actually
+worth.
+
+### The two guards
+
+A session that never had the change in it says nothing about the change, and
+saying it does is the confusion the check exists to prevent. The game records
+the setup the session ran, and when it does not have the change in it, the
+conversation says so and does not record a verdict.
+
+A session that is the one the change was made from has nothing after it, and
+the check says nothing at all.
+
+### The defect it found
+
+Running the check on a real session found that `cmd_chat` read a plan that had
+no change in it. The rule book can decline to make anything -- the car may be
+where it can go -- and on such a session the command fell over before the
+conversation started. A plan that made nothing is no longer read.
+
 ### Blocked
 
 - The stint in the game still waits for the owner.

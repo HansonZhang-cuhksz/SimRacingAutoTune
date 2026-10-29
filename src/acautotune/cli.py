@@ -2762,6 +2762,168 @@ def _ask_the_game_to_make_the_change(change) -> None:
     console.print(f"  the app says: {answer.get('result', '?')}")
 
 
+def _the_session_it_was_made_from(log_name: str, beside: Path) -> Path | None:
+    """Where the session a change was made from is kept.
+
+    The bridge writes the sessions into the project's own telemetry folder, and
+    a session the driver points at is usually in the same place. Both are
+    looked in, and the first one that is there is the answer.
+    """
+    folder = Path(__file__).resolve().parents[2] / "var" / "telemetry"
+    for place in (folder, beside.parent):
+        candidate = place / log_name
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _check_the_prescribed_change(paths: AcPaths, args, spec, atlas):
+    """Check the change that was prescribed against the session now being talked about.
+
+    The standing instruction names the session the change was made from, and
+    the conversation is given the session that followed. When they are two
+    sessions, the change can be checked, and the answer belongs in the
+    conversation: one that can prescribe but not say whether its own
+    prescription held is only half a conversation about tuning.
+
+    The check is made on the car's behaviour rather than on the lap time, and
+    the result is kept in the atlas, because the next prescription has to be
+    able to see what this one was worth.
+    """
+    from .diagnosis.atlas import Measure, Response
+    from .diagnosis.instruction import DEFAULT_PATH as INSTRUCTION_PATH
+    from .diagnosis.instruction import load as load_instruction
+    from .diagnosis.rules import default_rules
+    from .diagnosis.verify import verify
+    from .telemetry.balance import measure
+    from .telemetry.features import analyse
+    from .telemetry.ingest import read_log
+
+    instruction = load_instruction(INSTRUCTION_PATH)
+    if instruction is None:
+        return None
+    if instruction.log == Path(args.file).name:
+        # The same session the change was made from. There is nothing after it
+        # to check the change against.
+        return None
+
+    before_path = _the_session_it_was_made_from(instruction.log, Path(args.file))
+    if before_path is None:
+        return None
+
+    try:
+        before_log = read_log(before_path)
+        after_log = read_log(Path(args.file))
+    except Exception:
+        return None
+
+    corners = _corners(paths.install_root, instruction.track_id)
+    before = measure(before_log, analyse(before_log), corners, spec.damper_zones)
+    after = measure(after_log, analyse(after_log), corners, spec.damper_zones)
+    before_session = analyse(before_log)
+    after_session = analyse(after_log)
+
+    signature = ()
+    for rule in default_rules():
+        if rule.id != instruction.rule_id:
+            continue
+        for candidate in rule.candidates:
+            if candidate.parameter == instruction.parameter:
+                signature = candidate.signature
+                break
+    if not signature:
+        return None
+
+    # Did the change actually reach the car for this session? The game recorded
+    # the setup it ran; the log did not. A session that never had the change in
+    # it says nothing about the change, and a verdict read off it would be a
+    # statement about a car that was never there.
+    fitted_after = session_setup(paths.setups_root, instruction.car_id, Path(args.file))
+    if fitted_after is not None:
+        actual = fitted_after.get(instruction.parameter)
+        if actual is not None and abs(actual - instruction.after) > 1e-9:
+            return (
+                (
+                    f"the change that was prescribed: {instruction.parameter} "
+                    f"{instruction.before:g} -> {instruction.after:g}. This session ran "
+                    f"{instruction.parameter} = {actual:g}, so the change was not in the "
+                    "car and the session says nothing about it.",
+                ),
+                (),
+                False,
+            )
+
+    result = verify(before, after, signature)
+
+    lines = [
+        f"the change that was prescribed: {instruction.parameter} "
+        f"{instruction.before:g} -> {instruction.after:g}, by the rule "
+        f"{instruction.rule_id}."
+    ]
+    numbers: list[tuple[str, float]] = []
+    for measured in result.measurements:
+        mark = "as predicted" if measured.moved else "the other way"
+        if not measured.significant:
+            mark = "not far enough to say"
+        lines.append(
+            f"the {measured.measure} went {measured.before:.4f} -> "
+            f"{measured.after:.4f} ({measured.direction}, {mark})."
+        )
+        numbers.append((f"{measured.measure}_before", measured.before))
+        numbers.append((f"{measured.measure}_after", measured.after))
+    lines.append(f"the rule was {result.verdict}: {result.reason}.")
+
+    if (
+        before_session.best_lap_s is not None
+        and after_session.best_lap_s is not None
+    ):
+        slower = after_session.best_lap_s - before_session.best_lap_s
+        lines.append(
+            f"the best lap went {slower:+.3f} seconds, from "
+            f"{before_session.best_lap_s:.3f} to {after_session.best_lap_s:.3f}."
+        )
+        numbers.append(("lap_time_change_s", slower))
+
+    # What the car did is kept, so that the next prescription is judged
+    # against what this one was actually worth.
+    recorded = [
+        Measure(name=item.measure, before=item.before, after=item.after)
+        for item in result.measurements
+    ]
+    grip_before, grip_after = _grip_of(
+        paths, instruction.car_id, before_log, after_log
+    )
+    if grip_before is not None and grip_after is not None:
+        recorded.append(Measure(name="grip", before=grip_before, after=grip_after))
+        lines.append(
+            f"the grip went {grip_before:.3f} -> {grip_after:.3f} "
+            f"({grip_after - grip_before:+.3f})."
+        )
+
+    fitted_after = session_setup(paths.setups_root, instruction.car_id, Path(args.file))
+    atlas.record(
+        Response(
+            car_id=instruction.car_id,
+            track_id=instruction.track_id,
+            rule_id=instruction.rule_id,
+            parameter=instruction.parameter,
+            before=instruction.before,
+            after=instruction.after,
+            measured_at=datetime.now().isoformat(timespec="seconds"),
+            measures=tuple(recorded),
+            lap_time_before_s=before_session.best_lap_s,
+            lap_time_after_s=after_session.best_lap_s,
+            pace_before=before.pace_variation,
+            pace_after=after.pace_variation,
+            verdict=result.verdict,
+            log=Path(args.file).name,
+            setup=dict(fitted_after.values) if fitted_after is not None else {},
+        )
+    )
+
+    return tuple(lines), tuple(numbers), True
+
+
 def cmd_chat(args: argparse.Namespace) -> int:
     """Talk about the car with the assistant.
 
@@ -2837,6 +2999,20 @@ def cmd_chat(args: argparse.Namespace) -> int:
     )
     atlas = Atlas.load(atlas_path)
 
+    # What came of the change that was prescribed, when the conversation is
+    # given a session that followed it. The answer is part of the conversation
+    # and part of what the model is told, so that a driver asking "did it work?"
+    # gets the tool's measurement and not an opinion.
+    check_lines: tuple[str, ...] = ()
+    check_numbers: tuple[tuple[str, float], ...] = ()
+    checked = _check_the_prescribed_change(paths, args, spec, atlas)
+    if checked is not None:
+        check_lines, check_numbers, _recorded = checked
+        console.print("[bold]what came of the last change:[/]")
+        for line in check_lines:
+            console.print(f"  {line}")
+        console.print()
+
     plan_result = plan(
         spec,
         _fitted_setup(paths, args.car),
@@ -2858,7 +3034,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
     from .assistant.facts import Material, for_the_driver
 
     change_line = ""
-    if plan_result is not None:
+    if plan_result is not None and plan_result.made:
         change = plan_result.change
         change_line = (
             f"{change.parameter} {change.before_stored:g} -> "
@@ -2892,10 +3068,16 @@ def cmd_chat(args: argparse.Namespace) -> int:
             ),
             laps=len(report.laps),
             change=change_line,
-            worth_s=None if plan_result is None else plan_result.worth_s,
+            worth_s=(
+                plan_result.worth_s
+                if plan_result is not None and plan_result.made
+                else None
+            ),
             grip=grip,
             sweeps=swept,
             history=history,
+            check=check_lines,
+            check_numbers=check_numbers,
         )
     )
 

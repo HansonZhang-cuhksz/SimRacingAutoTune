@@ -33,6 +33,10 @@ class Material:
     grip: float | None = None
     sweeps: tuple[tuple[str, str, int, float, float], ...] = ()
     history: tuple[str, ...] = ()
+    #: What came of the change that was prescribed, when the conversation is
+    #: given a session that followed it.
+    check: tuple[str, ...] = ()
+    check_numbers: tuple[tuple[str, float], ...] = ()
 
 
 def for_the_driver(material: Material) -> Facts:
@@ -42,6 +46,9 @@ def for_the_driver(material: Material) -> Facts:
     lines.extend(f"the driver says: {line}" for line in material.evidence)
     lines.append(f"the session held {material.laps} laps the game counted.")
 
+    if material.check:
+        lines.append("what came of the change that was prescribed:")
+        lines.extend(material.check)
     if material.change:
         lines.append(f"the change the tool would make: {material.change}")
     if material.worth_s is not None:
@@ -71,5 +78,7 @@ def for_the_driver(material: Material) -> Facts:
         numbers["grip"] = material.grip
     for parameter, _measured_at, _values, fastest, _lap_s in material.sweeps:
         numbers[f"the_fastest_{parameter.lower()}"] = float(fastest)
+    for name, value in material.check_numbers:
+        numbers[name] = value
 
     return Facts(lines=tuple(lines), numbers=numbers)
