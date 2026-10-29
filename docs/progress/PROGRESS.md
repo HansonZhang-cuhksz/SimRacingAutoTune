@@ -3436,18 +3436,39 @@ refused, because the session has not begun -- the car is still in its pit box.
 ### What the live run measured
 
     round 1 of 2
-      driven 8 laps, best 71.679 s
-      measured ac-20261029-153912.csv
-      rule understeer-entry: TOE_OUT_LF 5 -> 4
+      driven 8 laps, best 71.686 s
+      measured ac-20261029-155522.csv
+      rule understeer-entry: TOE_OUT_LF 4 -> 3
       written .../setups/bmw_z4_gt3/magione/autotune-bmw_z4_gt3-1-toe_out_lf.ini
       the app says: ok
+    round 2 of 2
+      driven 8 laps, best 71.612 s
+      measured ac-20261029-160507.csv
+    the change TOE_OUT_LF 4 -> 3
+      grip 1.215 -> 1.217 (+0.002)
+      entry_understeer_ratio: 1.5096 -> 1.4957 (falls)
+    unclear: nothing moved further than the car scatters on its own
+      best lap 71.686 s -> 71.612 s (-0.074 s)
+      the best laps of the rounds measured here move by 0.225 s on their own
+    recorded in .../var/atlas/bmw_z4_gt3__magione.json
+    rule understeer-entry: DAMP_BUMP_LF 9 -> 8
+    the fastest setup: 71.612 s on 2026-10-29, after TOE_OUT_LF 4 -> 3
+    written .../setups/bmw_z4_gt3/magione/autotune-bmw_z4_gt3-best.ini
+    the game is left with that setup
 
-Eight laps of Magione with a best of 71.679 s, against the 72.015 s the atlas
-holds from a session a person drove. The prescription was made, the setup was
-written, the change was asked for in the running session, and the app answered
-that it took. `ADR-0039`.
+The whole loop, with nobody at the keyboard: the game was started, the session
+was started, the car was let out of the pits, eight laps were driven and
+measured, a change was diagnosed and written and made in the running session,
+the session was restarted and drove eight laps of its own, the two were
+compared, and the fastest setup was left in the game.
+
+The verdict on the change was **unclear**, and that is the honest one: the best
+lap moved by 0.074 s and the best laps of the two rounds moved by 0.225 s on
+their own, so the difference is a third of what the car does by itself. The
+tool says so rather than claiming a gain it cannot support.
 
 ### Changed by this work
+
 
 - `lua/ACAutoTune/ACAutoTune.lua`: the app presses the game's own Start button
   when the car has stood still in the pits; version 2.4.
@@ -3463,6 +3484,22 @@ that it took. `ADR-0039`.
   open on the screen and which window is in front.
 - `tests/test_the_bridge_notices_a_new_session.py` is new, and
   `tests/test_lua_app.py` gains the tests over the Start button.
+
+### The live loop, end to end
+
+The whole thing ran with nobody at the keyboard: the game was started by the
+program, the session was started by the program, the car was let out of the
+pits by the app inside the game, eight laps were driven and measured, a change
+was diagnosed and written and made in the running session, the session was
+restarted and drove eight laps of its own, the two rounds were compared, and
+the fastest setup was left in the game.
+
+The change it made was `TOE_OUT_LF 4 -> 3`, and the round that followed it was
+0.074 s a lap faster -- which the tool called **unclear**, because the best
+laps of the two rounds moved by 0.225 s on their own. The tool does not claim a
+gain the car cannot support, and that is the whole point of the comparison
+against the car's own scatter.
+
 
 
 
