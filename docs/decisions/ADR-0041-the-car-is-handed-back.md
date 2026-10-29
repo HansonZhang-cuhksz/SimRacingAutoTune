@@ -71,13 +71,19 @@ kilometres an hour, or if the lap before it did.
   travels through the patch's storage. A stale bridge means a car that is
   never handed back, which is the fault this exists to prevent -- so the
   pre-flight check that refuses a stale bridge is now protecting this too.
-- **Verified on this machine**, on a four-lap stint: the program printed
-  `the car is handed back to the game, so it stops lapping`, the app wrote
-  `ACAutoTune: the program is not driving, so the car is handed back` into the
-  game's log, and the car's published speed went to 0.0 km/h and stayed there
-  -- measured twice, six seconds apart. Before the fix the same situation ran
-  to a hundred and six laps.
-- What is still unverified: that the app hands the car over again when the
-  program drives once more. The app logs `the program is driving again` and
-  resets its own state when it is told so, but no stint has been run since
-  the one that parked the car.
+- **Verified on this machine**, twice: on a four-lap stint, and then on a
+  two-round stint that parked the car and picked it up again. The game's own
+  log holds the whole cycle:
+
+      ACAutoTune: the program is not driving, so the car is handed back
+      ACAutoTune: the program is driving again
+      ACAutoTune: the program is not driving, so the car is handed back
+
+  and after each hand-back the car's published speed was 0.0 km/h, measured
+  twice six seconds apart. Before the fix the same situation ran to a hundred
+  and six laps.
+- The two-round stint also measured what the park-and-pick-up costs: the
+  second round's session is started by the program as usual, and the app
+  presses the pits Start button again because its state was reset. Nothing
+  about the round changed; 4 laps then 4 laps, and the change was compared
+  the same way.

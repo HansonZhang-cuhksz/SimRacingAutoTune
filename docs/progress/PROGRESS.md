@@ -3625,9 +3625,25 @@ into the game's own log, and the car's published speed went to 0.0 km/h and
 stayed there -- measured twice, six seconds apart. Before the fix the same
 situation ran to a hundred and six laps.
 
-Still unverified: that the app hands the car over again when the program drives
-once more. It logs `the program is driving again` and resets its own state, but
-no stint has been run since the one that parked the car.
+Then a two-round stint, started against the game that was already up and the
+car already parked, drove both rounds and parked the car again. The game's log
+holds the whole cycle:
+
+    ACAutoTune: the program is not driving, so the car is handed back
+    ACAutoTune: the program is driving again
+    ACAutoTune: the program is not driving, so the car is handed back
+
+So the car is picked up again for a second round, and the park costs nothing:
+the second round's session is started by the program as usual, and the app
+presses the pits Start button again because its own state was reset.
+
+The two-round stint also showed the pace comparison doing its job honestly.
+The change `DAMP_BUMP_LF 9 -> 8` was `confirmed` on the car's behaviour --
+the entry understeer ratio fell from 1.4884 to 1.4636 -- and the pace said
+`0.009 s a lap quicker, and the driving alone moves it by 0.088 s, so the pace
+says nothing`. Four laps is enough to see a mechanism move and not enough to
+time it, and the tool says which of the two it has.
+
 
 
 
