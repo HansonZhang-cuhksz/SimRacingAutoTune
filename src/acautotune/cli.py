@@ -2170,7 +2170,17 @@ def cmd_sweep(args: argparse.Namespace) -> int:
                     )
             console.print(f"  written {written.name}")
 
-            answer = ask_for_the_setup_change(key, changed.get(key, 0.0), index)
+            stored = changed.get(key)
+            if stored is None:
+                # The value was just put into this setup by `set_physical`, so
+                # its absence is a mistake in this code and not something the
+                # car did. It is raised where it happens rather than asked for
+                # as a value of zero, which is what the car would then be given.
+                raise RuntimeError(
+                    f"{key} was not in the setup after it was set; the sweep cannot "
+                    "ask the car for a value it does not have"
+                )
+            answer = ask_for_the_setup_change(key, stored, index)
             if answer is None:
                 notes.append(
                     f"the app in the game did not answer the change to {value:g}; the "
