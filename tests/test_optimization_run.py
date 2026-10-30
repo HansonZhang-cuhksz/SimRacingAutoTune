@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from tests.test_optimizer import _space
@@ -27,3 +28,6 @@ def test_optimize_writes_winner_and_evidence(tmp_path: Path, monkeypatch):
     assert artifact.setup_path.is_file()
     assert artifact.evidence_path.is_file()
     assert artifact.run.incumbent.point.values[0] == 2.0
+    evidence = json.loads(artifact.evidence_path.read_text(encoding="utf-8"))
+    assert len(evidence["proposals"]) == len(artifact.run.proposals)
+    assert evidence["restorations"] == [list(point.values) for point in artifact.run.restorations]

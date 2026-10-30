@@ -4122,6 +4122,17 @@ which legal one-change experiment is tried next. Telemetry remains the source
 of measurements, and the sensitivity envelope remains the only path to a
 global certificate over untested setups.
 
+The proposal model now learns as the run proceeds. A Gaussian process in
+`optimization/bayesian.py` fits the residual between the physics prior and the
+measured lap time, and the staged optimizer feeds it the baseline and each
+subsequent stint. Its posterior changes proposal order and uncertainty only;
+the certificate still requires a separately validated lower bound.
+
+The evidence JSON now retains each proposal's predicted mean, uncertainty and
+stage, along with every physical restore transition. A result can therefore be
+audited for the one-change path that produced it rather than only for its final
+setup and lap measurements.
+
 
 
 

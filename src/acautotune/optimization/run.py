@@ -69,6 +69,19 @@ def _evidence(
         "setup_path": str(setup_path),
         "incumbent": _measurement(run.incumbent),
         "measurements": [_measurement(measurement) for measurement in run.measurements],
+        "proposals": [
+            {
+                "point": list(proposal.point.values),
+                "stage": proposal.stage,
+                "prediction": {
+                    "mean_lap_s": proposal.prediction.mean_lap_s,
+                    "radius_s": proposal.prediction.radius_s,
+                    "lower_s": proposal.prediction.lower_s,
+                },
+            }
+            for proposal in run.proposals
+        ],
+        "restorations": [list(point.values) for point in run.restorations],
         "evaluated_count": run.evaluated_count,
         "physical_evaluation_count": run.physical_evaluation_count,
         "certificate": {

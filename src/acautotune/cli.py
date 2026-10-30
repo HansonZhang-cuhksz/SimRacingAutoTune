@@ -1651,6 +1651,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     """Search legal setup changes with the Assetto Corsa autopilot."""
     from .ac.acd import AcdError
     from .ac.cars import CarDataError
+    from .optimization.bayesian import GaussianResidualPredictor
     from .optimization.bounds import lipschitz_region_bounds
     from .optimization.predictor import PhysicsPrior
     from .optimization.pricing import make_pricer
@@ -1688,6 +1689,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     except ValueError as error:
         console.print(f"[red]{error}[/]")
         return 1
+    proposal_model = GaussianResidualPredictor(space, prior)
     regions = ()
     assumptions = ["project reference AI driver", "fixed session conditions"]
     if args.sensitivity_file:
@@ -1781,7 +1783,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             space,
             apply_setup=apply,
             drive_session=drive,
-            predictor=prior,
+            predictor=proposal_model,
             setup_path=paths.setups_root / args.car / args.track / "autotune-result.ini",
             evidence_path=Path(__file__).resolve().parents[2] / "var" / "optimization" / f"{args.car}__{args.track}.json",
             max_evaluations=args.evaluations,
@@ -1789,7 +1791,11 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             epsilon_s=args.epsilon,
             regions=regions,
             assumptions=assumptions,
-            metadata={"track_id": args.track, "driver": "project_reference_ai"},
+            metadata={
+                "track_id": args.track,
+                "driver": "project_reference_ai",
+                "proposal_model": "vehicle_physics_prior+gaussian_residual",
+            },
         )
     except (SearchSpaceError, DriveError) as error:
         console.print(f"[red]optimization stopped: {error}[/]")

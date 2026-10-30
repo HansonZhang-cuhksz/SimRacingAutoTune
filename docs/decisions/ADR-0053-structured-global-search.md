@@ -47,6 +47,12 @@ certificate, and staged proposal layer in
 `src/acautotune/optimization/search.py` and
 `src/acautotune/optimization/optimizer.py`.
 
+Proposal ranking is adaptive: `optimization/bayesian.py` fits a Gaussian
+process to the residual between the car-derived prior and each measured stint.
+The optimizer calls the predictor's observer after the baseline and every new
+measurement. This model only chooses the next experiment; its posterior is
+never accepted as a global proof.
+
 The live command accepts a validated sensitivity envelope through
 `--sensitivity-file`. The JSON must declare `validated: true`, identify the
 same car, track and `project_reference_ai` driver as the run, and provide one

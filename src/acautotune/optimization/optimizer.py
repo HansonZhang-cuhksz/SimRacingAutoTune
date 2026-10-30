@@ -69,6 +69,13 @@ Evaluator = Callable[[SetupPoint], Measurement]
 RegionProvider = Callable[[tuple[Measurement, ...]], Iterable[RegionBound]]
 
 
+def _observe_prediction_model(predictor: Predictor, measurement: Measurement) -> None:
+    """Give an adaptive predictor the evidence it has just measured."""
+    observe = getattr(predictor, "observe", None)
+    if observe is not None:
+        observe(measurement)
+
+
 class StructuredOptimizer:
     """Search staged one-parameter neighbors with a model-guided budget.
 
@@ -136,6 +143,7 @@ class StructuredOptimizer:
         if baseline.point != self.space.baseline:
             raise SearchSpaceError("the evaluator returned a measurement for the wrong baseline")
         self.space.validate(baseline.point)
+        _observe_prediction_model(self.predictor, baseline)
 
         measurements_by_point = {baseline.point: baseline}
         proposals: list[Proposal] = []
@@ -177,6 +185,7 @@ class StructuredOptimizer:
                 physical_point = proposal.point
                 seen.add(measured.point)
                 measurements_by_point[measured.point] = measured
+                _observe_prediction_model(self.predictor, measured)
 
                 if measured.mean_lap_s < current_measurement.mean_lap_s:
                     current = measured.point
