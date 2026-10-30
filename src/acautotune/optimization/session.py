@@ -6,7 +6,6 @@ from ..telemetry.features import SessionAnalysis
 from .search import Measurement, SearchSpace, SearchSpaceError, SetupPoint
 from .telemetry import measurement_from_session
 
-
 ApplySetup = Callable[[SetupPoint], None]
 DriveSession = Callable[[SetupPoint], SessionAnalysis]
 
