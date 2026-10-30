@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from pathlib import Path
+
+from ..ac.setups import write_setup
+from .optimizer import OptimizationRun, Prediction, StructuredOptimizer
+from .search import Measurement, RegionBound, SearchSpace, SetupPoint
+from .session import ApplySetup, DriveSession, SessionEvaluator
+
+Predictor = Callable[[SetupPoint], Prediction]
+
+
+@dataclass(frozen=True)
+class OptimizationArtifact:
+    setup_path: Path
+    evidence_path: Path
+    run: OptimizationRun
+
+
+def optimize(
+    space: SearchSpace,
+    *,
+    apply_setup: ApplySetup,
+    drive_session: DriveSession,
+    predictor: Predictor,
+    setup_path: Path,
+    evidence_path: Path,
+    max_evaluations: int,
+    max_non_improving_per_stage: int = 2,
+    epsilon_s: float = 0.0,
+    confidence: float = 0.95,
+    regions: Iterable[RegionBound] = (),
+    assumptions: Iterable[str] = (),
+) -> OptimizationArtifact:
+    evaluator = SessionEvaluator(space, apply_setup, drive_session, confidence=confidence)
+    optimizer = StructuredOptimizer(
+        space,
+        predictor,
+        evaluator,
+        max_evaluations=max_evaluations,
+        max_non_improving_per_stage=max_non_improving_per_stage,
+        epsilon_s=epsilon_s,
+        confidence=confidence,
+        assumptions=assumptions,
+    )
+    run = optimizer.run(regions)
+    write_setup(setup_path, space.setup_for(run.incumbent.point))
+    evidence_path.parent.mkdir(parents=True, exist_ok=True)
+    evidence_path.write_text(json.dumps(_evidence(run, space, setup_path), indent=2) + "\n", encoding="utf-8")
+    return OptimizationArtifact(setup_path, evidence_path, run)
+
+
+def _evidence(run: OptimizationRun, space: SearchSpace, setup_path: Path) -> dict[str, object]:
+    return {
+        "car_id": space.car_id,
+        "setup_path": str(setup_path),
+        "incumbent": _measurement(run.incumbent),
+        "measurements": [_measurement(measurement) for measurement in run.measurements],
+        "evaluated_count": run.evaluated_count,
+        "physical_evaluation_count": run.physical_evaluation_count,
+        "certificate": {
+            "status": run.certificate.status,
+            "confidence": run.certificate.confidence,
+            "epsilon_s": run.certificate.epsilon_s,
+            "assumptions": list(run.certificate.assumptions),
+        },
+    }
+
+
+def _measurement(measurement: Measurement) -> dict[str, object]:
+    return {
+        "point": list(measurement.point.values),
+        "mean_lap_s": measurement.mean_lap_s,
+        "radius_s": measurement.radius_s,
+        "laps": measurement.laps,
+        "confidence": measurement.confidence,
+    }
