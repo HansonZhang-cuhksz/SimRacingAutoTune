@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from ..telemetry.features import SessionAnalysis
+
 from .search import Measurement, SearchSpace, SearchSpaceError, SetupPoint
 from .telemetry import measurement_from_session
 
