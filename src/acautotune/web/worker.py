@@ -120,7 +120,9 @@ def _run_global_optimize(
         with locked():
             state.run.best_s = incumbent.get("mean_lap_s")
             state.run.log = str(evidence_path)
-            state.run.stage = f"done: {certificate.get('status', 'best_measured')}"
+            state.run.certificate = certificate.get("status", "best_measured")
+            state.run.certificate_reason = certificate.get("reason", "")
+            state.run.stage = f"done: {state.run.certificate}"
     except Exception as error:
         with locked():
             state.run.error = str(error)

@@ -188,6 +188,9 @@ async function poll() {
     else if (s.run.done && s.run.best_s != null) {
       res.className = "status ok";
       res.textContent = `result ${s.run.best_s.toFixed(3)} s (artifact ${s.run.log})`;
+      if (s.run.certificate) {
+        res.textContent += ` — ${s.run.certificate}: ${s.run.certificate_reason}`;
+      }
     } else res.textContent = "";
   } else card.style.display = "none";
   // show anything the worker has said that the page has not shown yet

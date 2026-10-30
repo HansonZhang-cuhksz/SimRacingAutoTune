@@ -28,6 +28,8 @@ class RunState:
     counted: int = 0
     log: str = ""
     best_s: float | None = None
+    certificate: str = ""
+    certificate_reason: str = ""
     error: str = ""
     done: bool = False
 
@@ -61,6 +63,8 @@ class PageState:
                     "counted": self.run.counted,
                     "log": self.run.log,
                     "best_s": self.run.best_s,
+                    "certificate": self.run.certificate,
+                    "certificate_reason": self.run.certificate_reason,
                     "error": self.run.error,
                     "done": self.run.done,
                 },

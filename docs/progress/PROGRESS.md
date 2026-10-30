@@ -4139,7 +4139,8 @@ sensitivity values before the live command acquires the game rig.
 
 The GUI's `Find optimal setup` action now invokes the same staged all-parameter
 optimizer as the command line. It no longer runs the older one-adjustment sweep;
-the page reports the result and certificate status from the shared evidence JSON.
+the page reports the result, certificate status and certificate reason from the
+shared evidence JSON.
 
 
 
