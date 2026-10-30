@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import json
 import sys
 import time
 from dataclasses import dataclass
@@ -1648,6 +1649,7 @@ def _start_the_game_if_asked(paths: AcPaths, args) -> bool:
 
 def cmd_optimize(args: argparse.Namespace) -> int:
     """Search legal setup changes with the Assetto Corsa autopilot."""
+    from .optimization.bounds import lipschitz_region_bounds
     from .optimization.optimizer import Prediction
     from .optimization.run import optimize
     from .optimization.search import SearchSpace, SearchSpaceError
@@ -1673,6 +1675,30 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     request = 0
     physical = space.baseline
     previous_log = None
+    regions = ()
+    assumptions = ["project reference AI driver", "fixed session conditions"]
+    if args.sensitivity_file:
+        sensitivity_path = Path(args.sensitivity_file)
+        try:
+            sensitivity_data = json.loads(sensitivity_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            console.print(f"[red]cannot read sensitivity envelope: {error}[/]")
+            return 1
+        if not isinstance(sensitivity_data, dict):
+            console.print("[red]the sensitivity envelope must be a JSON object[/]")
+            return 1
+        sensitivities = sensitivity_data.get("sensitivities", sensitivity_data)
+        if not isinstance(sensitivities, dict):
+            console.print("[red]the sensitivity envelope must map parameters to values[/]")
+            return 1
+        def regions(measurements):
+            return lipschitz_region_bounds(
+                space,
+                tuple(measurements),
+                sensitivities,
+                noise_radius_s=args.bound_noise,
+            )
+        assumptions.append(f"validated Lipschitz envelope from {sensitivity_path}")
     try:
         channel.write_drive(True)
         _wait_for_the_session(rig.wait, paths, args.wait, args.car_index)
@@ -1708,7 +1734,8 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             max_evaluations=args.evaluations,
             max_non_improving_per_stage=args.max_stalled,
             epsilon_s=args.epsilon,
-            assumptions=("project reference AI driver", "fixed session conditions"),
+            regions=regions,
+            assumptions=assumptions,
             metadata={"track_id": args.track, "driver": "project_reference_ai"},
         )
     except SearchSpaceError as error:
@@ -4774,6 +4801,16 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=0.0,
         help="lap-time tolerance for a certificate; a proof still needs validated bounds",
+    )
+    optimize_cmd.add_argument(
+        "--sensitivity-file",
+        help="JSON sensitivity envelope validated for this car, track, and driver",
+    )
+    optimize_cmd.add_argument(
+        "--bound-noise",
+        type=float,
+        default=0.0,
+        help="additional lap-time noise allowance for the sensitivity envelope",
     )
     optimize_cmd.add_argument("--wait", type=float, default=300.0)
     optimize_cmd.add_argument("--car-index", type=int, default=0)

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..ac.setups import write_setup
-from .optimizer import OptimizationRun, Prediction, StructuredOptimizer
+from .optimizer import OptimizationRun, Prediction, RegionProvider, StructuredOptimizer
 from .search import Measurement, RegionBound, SearchSpace, SetupPoint
 from .session import ApplySetup, DriveSession, SessionEvaluator
 
@@ -32,7 +32,7 @@ def optimize(
     max_non_improving_per_stage: int = 2,
     epsilon_s: float = 0.0,
     confidence: float = 0.95,
-    regions: Iterable[RegionBound] = (),
+    regions: Iterable[RegionBound] | RegionProvider = (),
     assumptions: Iterable[str] = (),
     metadata: dict[str, object] | None = None,
 ) -> OptimizationArtifact:

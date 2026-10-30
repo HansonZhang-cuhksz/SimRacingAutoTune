@@ -66,6 +66,7 @@ class OptimizationRun:
 
 Predictor = Callable[[SetupPoint], Prediction]
 Evaluator = Callable[[SetupPoint], Measurement]
+RegionProvider = Callable[[tuple[Measurement, ...]], Iterable[RegionBound]]
 
 
 class StructuredOptimizer:
@@ -126,7 +127,10 @@ class StructuredOptimizer:
         ranked.sort(key=lambda proposal: (proposal.prediction.lower_s, proposal.point.values))
         return ranked[0]
 
-    def run(self, regions: Iterable[RegionBound] = ()) -> OptimizationRun:
+    def run(
+        self,
+        regions: Iterable[RegionBound] | RegionProvider = (),
+    ) -> OptimizationRun:
         """Run the staged search and make the strongest supported claim."""
         baseline = self.evaluator(self.space.baseline)
         if baseline.point != self.space.baseline:
@@ -189,10 +193,12 @@ class StructuredOptimizer:
 
         measurements = list(measurements_by_point.values())
         incumbent = min(measurements, key=lambda measurement: measurement.mean_lap_s)
+        evidence = tuple(measurements)
+        supplied_regions = regions(evidence) if callable(regions) else regions
         certificate = certify(
             self.space,
-            measurements,
-            regions,
+            evidence,
+            supplied_regions,
             epsilon_s=self.epsilon_s,
             confidence=self.confidence,
             assumptions=self.assumptions,
