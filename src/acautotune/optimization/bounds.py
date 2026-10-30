@@ -16,13 +16,20 @@ def lipschitz_region_bounds(
     """Build conservative bounds from a validated setup sensitivity envelope.
 
     Each unmeasured grid point gets a lower bound from every measured point:
-    ``measured_mean - noise - sum(L_i * distance_i)``. The caller must supply
+    ``measured_mean - noise - sum(L_i * physical_distance_i)``. The caller must supply
     an envelope validated for this car, track, driver, and conditions. The
     function never invents a sensitivity or clamps an invalid one.
     """
     if noise_radius_s < 0.0 or not math.isfinite(noise_radius_s):
         raise SearchSpaceError("the noise radius must be finite and non-negative")
-    sensitivities = {key.upper(): float(value) for key, value in sensitivities_s_per_unit.items()}
+    try:
+        sensitivities = {
+            key.upper(): float(value) for key, value in sensitivities_s_per_unit.items()
+        }
+    except (AttributeError, TypeError, ValueError) as error:
+        raise SearchSpaceError(
+            "Lipschitz sensitivities must use string parameter names and numeric values"
+        ) from error
     if set(sensitivities) != set(space.keys):
         raise SearchSpaceError("a Lipschitz envelope must name every car parameter")
     if any(value < 0.0 or not math.isfinite(value) for value in sensitivities.values()):
@@ -46,12 +53,13 @@ def lipschitz_region_bounds(
         - sum(
             sensitivities[axis.key]
             * max(
-                abs(axis.stored_values[0] - measured_value),
-                abs(axis.stored_values[-1] - measured_value),
+                abs(axis.parameter.to_physical(axis.stored_values[0]) - measured_physical),
+                abs(axis.parameter.to_physical(axis.stored_values[-1]) - measured_physical),
             )
             for axis, measured_value in zip(
                 space.axes, measurement.point.values, strict=True
             )
+            for measured_physical in (axis.parameter.to_physical(measured_value),)
         )
         for measurement in found.values()
     )

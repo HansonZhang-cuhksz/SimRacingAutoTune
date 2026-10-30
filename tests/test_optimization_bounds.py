@@ -1,8 +1,12 @@
+from pathlib import Path
+
 import pytest
 from tests.test_optimizer import _space
 
+from acautotune.ac.cars import CarSpec, SetupParameter
+from acautotune.ac.setups import SetupValues
 from acautotune.optimization.bounds import lipschitz_region_bounds
-from acautotune.optimization.search import Measurement, SearchSpaceError
+from acautotune.optimization.search import Measurement, SearchSpace, SearchSpaceError
 
 
 def test_lipschitz_bounds_cover_unmeasured_points():
@@ -26,3 +30,45 @@ def test_lipschitz_bounds_refuse_missing_sensitivity():
             (Measurement(_space().baseline, 70.0, 0.1, 8, 0.99),),
             {"PRESSURE_LF": 2.0},
         )
+
+
+def test_lipschitz_bounds_refuse_non_numeric_sensitivity():
+    space = _space()
+
+    with pytest.raises(SearchSpaceError, match="string parameter names and numeric values"):
+        lipschitz_region_bounds(
+            space,
+            (Measurement(space.baseline, 70.0, 0.1, 8, 0.99),),
+            {"PRESSURE_LF": "unknown", "SPRING_RATE_LF": 2.0},
+        )
+
+
+def test_lipschitz_bounds_use_physical_distance_for_click_indices():
+    parameter = SetupParameter(
+        key="ARB_FRONT",
+        name="ARB_FRONT",
+        tab="test",
+        minimum=0.0,
+        maximum=20.0,
+        step=10.0,
+        show_clicks=1,
+        help_key="",
+    )
+    spec = CarSpec(
+        car_id="click_car",
+        root=Path("."),
+        parameters={"ARB_FRONT": parameter},
+        compounds=(),
+        source="test",
+    )
+    space = SearchSpace.from_car(
+        spec,
+        SetupValues(values={"ARB_FRONT": 1.0}),
+    )
+    regions = lipschitz_region_bounds(
+        space,
+        (Measurement(space.baseline, 70.0, 0.0, 8, 0.99),),
+        {"ARB_FRONT": 0.1},
+    )
+
+    assert regions[0].lower_bound_s == pytest.approx(69.0)

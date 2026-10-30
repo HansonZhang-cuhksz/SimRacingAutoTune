@@ -1,10 +1,10 @@
 """The command line interface.
 
 This is the surface a human uses, and it is deliberately thin: every command
-reads the game's own files and prints what it finds. The only command that
-writes anything is `setup nudge`, and it writes a *new* file rather than
-touching the one the game is using, so a mistimed prescription cannot destroy
-a setup the driver already had.
+reads the game's own files and prints what it finds. Commands that produce a
+setup write a *new* file in the driver's setups folder rather than touching
+the one the game is using, so a mistimed prescription cannot destroy a setup
+the driver already had.
 """
 
 from __future__ import annotations
@@ -1649,10 +1649,15 @@ def _start_the_game_if_asked(paths: AcPaths, args) -> bool:
 
 def cmd_optimize(args: argparse.Namespace) -> int:
     """Search legal setup changes with the Assetto Corsa autopilot."""
+    from .ac.acd import AcdError
+    from .ac.cars import CarDataError
     from .optimization.bounds import lipschitz_region_bounds
-    from .optimization.optimizer import Prediction
+    from .optimization.predictor import PhysicsPrior
+    from .optimization.pricing import make_pricer
+    from .optimization.reference import ReferenceError, measure_reference
     from .optimization.run import optimize
     from .optimization.search import SearchSpace, SearchSpaceError
+    from .optimization.vehicle import read_vehicle
     from .reference import channel
     from .reference.session import DriveError
     from .telemetry.features import analyse
@@ -1666,15 +1671,23 @@ def cmd_optimize(args: argparse.Namespace) -> int:
         return 1
     try:
         space = SearchSpace.from_car(spec, setup)
-    except (SearchSpaceError, DriveError) as error:
+    except SearchSpaceError as error:
         console.print(f"[red]{error}[/]")
         return 1
-    rig = _rig_for(args)
-    if not _start_the_game_if_asked(paths, args):
+    try:
+        vehicle = read_vehicle(paths, args.car)
+    except (AcdError, CarDataError, OSError, ValueError) as error:
+        vehicle = None
+        console.print(f"[yellow]vehicle physics prior unavailable: {error}[/]")
+    try:
+        prior = PhysicsPrior(
+            space,
+            unknown_radius_s=args.prior_radius,
+            known_radius_s=args.model_radius,
+        )
+    except ValueError as error:
+        console.print(f"[red]{error}[/]")
         return 1
-    request = 0
-    physical = space.baseline
-    previous_log = None
     regions = ()
     assumptions = ["project reference AI driver", "fixed session conditions"]
     if args.sensitivity_file:
@@ -1687,9 +1700,28 @@ def cmd_optimize(args: argparse.Namespace) -> int:
         if not isinstance(sensitivity_data, dict):
             console.print("[red]the sensitivity envelope must be a JSON object[/]")
             return 1
-        sensitivities = sensitivity_data.get("sensitivities", sensitivity_data)
+        if sensitivity_data.get("validated") is not True:
+            console.print(
+                "[red]the sensitivity envelope must declare validated=true; "
+                "an unvalidated prior cannot support a certificate[/]"
+            )
+            return 1
+        for name, expected in (
+            ("car_id", args.car),
+            ("track_id", args.track),
+            ("driver", "project_reference_ai"),
+        ):
+            if sensitivity_data.get(name) != expected:
+                console.print(
+                    f"[red]the sensitivity envelope must name {name}={expected!r}[/]"
+                )
+                return 1
+        sensitivities = sensitivity_data.get("sensitivities")
         if not isinstance(sensitivities, dict):
-            console.print("[red]the sensitivity envelope must map parameters to values[/]")
+            console.print(
+                "[red]the sensitivity envelope must contain a sensitivities object "
+                "mapping every declared parameter to seconds per physical unit[/]"
+            )
             return 1
         def regions(measurements):
             return lipschitz_region_bounds(
@@ -1699,6 +1731,13 @@ def cmd_optimize(args: argparse.Namespace) -> int:
                 noise_radius_s=args.bound_noise,
             )
         assumptions.append(f"validated Lipschitz envelope from {sensitivity_path}")
+    rig = _rig_for(args)
+    if not _start_the_game_if_asked(paths, args):
+        rig.close()
+        return 1
+    request = 0
+    physical = space.baseline
+    previous_log = None
     try:
         channel.write_drive(True)
         _wait_for_the_session(rig.wait, paths, args.wait, args.car_index)
@@ -1708,7 +1747,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             change = space.single_change(physical, point)
             request += 1
             answer = rig.ask(change.parameter, change.after_stored, request)
-            if answer is None or answer.get("result") not in {None, "applied", "ok"}:
+            if answer is None or answer.get("result") not in {"applied", "ok"}:
                 raise SearchSpaceError(f"the game refused {change.parameter} = {change.after_stored}")
             physical = point
 
@@ -1722,13 +1761,27 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             if log is None:
                 raise SearchSpaceError("the bridge wrote no telemetry log")
             previous_log = log
-            return analyse(read_log(log))
+            telemetry = read_log(log)
+            analysis = analyse(telemetry)
+            if point == space.baseline and prior.pricer is None and vehicle is not None:
+                try:
+                    reference = measure_reference(telemetry, args.car, args.track)
+                    prior.pricer = make_pricer(
+                        reference,
+                        vehicle,
+                        spec,
+                        setup,
+                        measured_ride_height=reference.ride_height_m,
+                    )
+                except (ReferenceError, ValueError) as error:
+                    console.print(f"[yellow]vehicle physics prior unavailable: {error}[/]")
+            return analysis
 
         artifact = optimize(
             space,
             apply_setup=apply,
             drive_session=drive,
-            predictor=lambda _point: Prediction(0.0, 1_000_000.0),
+            predictor=prior,
             setup_path=paths.setups_root / args.car / args.track / "autotune-optimal.ini",
             evidence_path=Path(__file__).resolve().parents[2] / "var" / "optimization" / f"{args.car}__{args.track}.json",
             max_evaluations=args.evaluations,
@@ -1738,10 +1791,11 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             assumptions=assumptions,
             metadata={"track_id": args.track, "driver": "project_reference_ai"},
         )
-    except SearchSpaceError as error:
+    except (SearchSpaceError, DriveError) as error:
         console.print(f"[red]optimization stopped: {error}[/]")
         return 1
     finally:
+        channel.write_drive(False)
         rig.close()
     console.print(f"[green]written[/] {artifact.setup_path}")
     console.print(f"evidence: {artifact.evidence_path}")
@@ -4797,6 +4851,18 @@ def build_parser() -> argparse.ArgumentParser:
     optimize_cmd.add_argument("--evaluations", type=int, default=24)
     optimize_cmd.add_argument("--max-stalled", type=int, default=2)
     optimize_cmd.add_argument(
+        "--prior-radius",
+        type=float,
+        default=1.0,
+        help="uncertainty in seconds for setup effects the vehicle model cannot price",
+    )
+    optimize_cmd.add_argument(
+        "--model-radius",
+        type=float,
+        default=0.25,
+        help="uncertainty in seconds for setup effects priced by the vehicle model",
+    )
+    optimize_cmd.add_argument(
         "--epsilon",
         type=float,
         default=0.0,
@@ -4804,7 +4870,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     optimize_cmd.add_argument(
         "--sensitivity-file",
-        help="JSON sensitivity envelope validated for this car, track, and driver",
+        help="JSON envelope with validated=true, matching car_id/track_id/driver, "
+        "and sensitivities in seconds per physical unit",
     )
     optimize_cmd.add_argument(
         "--bound-noise",

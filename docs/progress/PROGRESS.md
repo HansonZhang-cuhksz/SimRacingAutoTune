@@ -4106,6 +4106,22 @@ folder, and records the evidence JSON under `var/optimization/`. With no
 validated lower bounds it reports `best_measured`; it does not claim that an
 untested setup cannot be faster.
 
+The certificate path now accepts a checked sensitivity-envelope document. The
+live command refuses a file unless it declares validation and names the exact
+car, track and project reference driver. Its sensitivities are measured in the
+car's physical units, including conversion from click indices, and the bound
+provider covers the remaining grid without enumerating it. The optimization
+command also clears the driving flag in its failure path, and its source guard
+now includes this command among the commands that must hand the car back.
+
+Proposal ranking now uses the existing car and aero time layer through
+`optimization/predictor.py`. Effects the model can price are ranked with a
+smaller uncertainty radius; parameters the model cannot price stay explicitly
+uncertain and remain candidates for measurement. This prior changes only
+which legal one-change experiment is tried next. Telemetry remains the source
+of measurements, and the sensitivity envelope remains the only path to a
+global certificate over untested setups.
+
 
 
 

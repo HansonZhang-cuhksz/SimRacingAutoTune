@@ -47,6 +47,17 @@ certificate, and staged proposal layer in
 `src/acautotune/optimization/search.py` and
 `src/acautotune/optimization/optimizer.py`.
 
+The live command accepts a validated sensitivity envelope through
+`--sensitivity-file`. The JSON must declare `validated: true`, identify the
+same car, track and `project_reference_ai` driver as the run, and provide one
+non-negative sensitivity in seconds per physical unit for every declared setup
+parameter. Click-index values are converted through the car's own
+`MIN + index * STEP` declaration before distances are priced. The bound
+provider covers all remaining grid points in one conservative region without
+materialising their Cartesian product. The validation declaration is a run
+assumption recorded in the evidence file; it is not inferred from a filename
+or from the optimizer's proposal model.
+
 ## Consequences
 
 - The program can make a defensible near-optimality claim without pretending
@@ -57,6 +68,9 @@ certificate, and staged proposal layer in
   requirement is met.
 - The search space and setup transitions inherit the car's representation,
   range, and ordering rules instead of maintaining a second parameter list.
+- An envelope that has not been independently validated for the named car,
+  track, driver and fixed session conditions is refused by the live command,
+  so it cannot turn a heuristic into a global certificate by accident.
 
 ## Research basis
 

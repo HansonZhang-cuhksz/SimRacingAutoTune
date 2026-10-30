@@ -19,7 +19,7 @@ import pytest
 from acautotune import cli
 
 #: The commands that ask the game for a session and drive it.
-DRIVING = ("cmd_tune", "cmd_sweep", "cmd_drive")
+DRIVING = ("cmd_tune", "cmd_sweep", "cmd_drive", "cmd_optimize")
 
 
 @pytest.mark.parametrize("name", DRIVING)
