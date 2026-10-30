@@ -46,7 +46,7 @@ def lipschitz_region_bounds(
     # is attained at one of each axis's endpoints. Taking that distance gives
     # one conservative bound for the entire unmeasured region, without
     # materialising or evaluating the Cartesian product.
-    lower = min(
+    lower = max(
         measurement.mean_lap_s
         - measurement.radius_s
         - noise_radius_s

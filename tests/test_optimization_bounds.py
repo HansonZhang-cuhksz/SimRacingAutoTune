@@ -23,6 +23,21 @@ def test_lipschitz_bounds_cover_unmeasured_points():
     assert all(region.validated for region in regions)
 
 
+def test_lipschitz_bounds_keep_the_strongest_measured_lower_bound():
+    space = _space()
+    endpoint = space.point({"PRESSURE_LF": 2.0, "SPRING_RATE_LF": 2.0})
+    regions = lipschitz_region_bounds(
+        space,
+        (
+            Measurement(space.baseline, 70.0, 0.0, 8, 0.99),
+            Measurement(endpoint, 70.5, 0.0, 8, 0.99),
+        ),
+        {"PRESSURE_LF": 1.0, "SPRING_RATE_LF": 1.0},
+    )
+
+    assert regions[0].lower_bound_s == pytest.approx(68.0)
+
+
 def test_lipschitz_bounds_refuse_missing_sensitivity():
     with pytest.raises(SearchSpaceError, match="every car parameter"):
         lipschitz_region_bounds(
