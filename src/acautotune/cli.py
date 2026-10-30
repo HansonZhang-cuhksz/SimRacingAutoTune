@@ -1646,6 +1646,79 @@ def _start_the_game_if_asked(paths: AcPaths, args) -> bool:
     return True
 
 
+def cmd_optimize(args: argparse.Namespace) -> int:
+    """Search legal setup changes with the Assetto Corsa autopilot."""
+    from .optimization.optimizer import Prediction
+    from .optimization.run import optimize
+    from .optimization.search import SearchSpace, SearchSpaceError
+    from .reference import channel
+    from .telemetry.features import analyse
+    from .telemetry.ingest import read_log
+
+    paths = _paths(args)
+    spec = read_car(paths.install_root, args.car)
+    setup = _fitted_setup(paths, args.car)
+    if setup is None:
+        console.print("[red]no fitted setup was found for this car[/]")
+        return 1
+    try:
+        space = SearchSpace.from_car(spec, setup)
+    except SearchSpaceError as error:
+        console.print(f"[red]{error}[/]")
+        return 1
+    rig = _rig_for(args)
+    if not _start_the_game_if_asked(paths, args):
+        return 1
+    request = 0
+    physical = space.baseline
+    previous_log = None
+    try:
+        channel.write_drive(True)
+        _wait_for_the_session(rig.wait, paths, args.wait, args.car_index)
+
+        def apply(point):
+            nonlocal request, physical
+            change = space.single_change(physical, point)
+            request += 1
+            answer = rig.ask(change.parameter, change.after_stored, request)
+            if answer is None or answer.get("result") not in {None, "applied", "ok"}:
+                raise SearchSpaceError(f"the game refused {change.parameter} = {change.after_stored}")
+            physical = point
+
+        def drive(point):
+            nonlocal previous_log
+            if point != space.baseline:
+                rig.restart()
+                time.sleep(RESTART_SETTLE_S)
+            report = rig.drive(args.laps, _telemetry_folder(), previous_log)
+            log = report.log if report.log is not None else _newest_log(paths)
+            if log is None:
+                raise SearchSpaceError("the bridge wrote no telemetry log")
+            previous_log = log
+            return analyse(read_log(log))
+
+        artifact = optimize(
+            space,
+            apply_setup=apply,
+            drive_session=drive,
+            predictor=lambda _point: Prediction(0.0, 1_000_000.0),
+            setup_path=paths.setups_root / args.car / args.track / "autotune-optimal.ini",
+            evidence_path=Path(__file__).resolve().parents[2] / "var" / "optimization" / f"{args.car}__{args.track}.json",
+            max_evaluations=args.evaluations,
+            max_non_improving_per_stage=args.max_stalled,
+            assumptions=("project reference AI driver", "fixed session conditions"),
+        )
+    except SearchSpaceError as error:
+        console.print(f"[red]optimization stopped: {error}[/]")
+        return 1
+    finally:
+        rig.close()
+    console.print(f"[green]written[/] {artifact.setup_path}")
+    console.print(f"evidence: {artifact.evidence_path}")
+    console.print(f"certificate: {artifact.run.certificate.status}")
+    return 0
+
+
 def cmd_tune(args: argparse.Namespace) -> int:
     """Drive, measure, prescribe, and drive again.
 
@@ -4683,6 +4756,20 @@ def build_parser() -> argparse.ArgumentParser:
         "whole search by itself",
     )
     tune_cmd.set_defaults(func=cmd_tune)
+
+    optimize_cmd = sub.add_parser(
+        "optimize", help="search legal setup changes with the Assetto Corsa autopilot"
+    )
+    optimize_cmd.add_argument("--car", required=True)
+    optimize_cmd.add_argument("--track", required=True)
+    optimize_cmd.add_argument("--layout", default="")
+    optimize_cmd.add_argument("--laps", type=int, default=8)
+    optimize_cmd.add_argument("--evaluations", type=int, default=24)
+    optimize_cmd.add_argument("--max-stalled", type=int, default=2)
+    optimize_cmd.add_argument("--wait", type=float, default=300.0)
+    optimize_cmd.add_argument("--car-index", type=int, default=0)
+    optimize_cmd.add_argument("--launch", action="store_true")
+    optimize_cmd.set_defaults(func=cmd_optimize)
 
     analyse_cmd = sub.add_parser("analyse", help="per-lap features of a telemetry log")
     analyse_cmd.add_argument("--file", required=True, help="the log to read")
