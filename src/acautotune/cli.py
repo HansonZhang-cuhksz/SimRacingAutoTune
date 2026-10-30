@@ -418,6 +418,19 @@ def cmd_windows(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_gui(args: argparse.Namespace) -> int:
+    """Open the graphical interface in a browser.
+
+    The server is this machine's, and the page it serves is the program's own.
+    See ADR-0052 for why the GUI is a local web app rather than a window.
+    """
+    from .web import server
+
+    console.print(f"[bold]the GUI is at http://{server.HOST}:{server.PORT}[/]")
+    console.print("[dim]open it in a browser; Ctrl+C here stops the server[/]")
+    return server.main()
+
+
 def cmd_telemetry(args: argparse.Namespace) -> int:
     """Summarise the logs the in-game bridge wrote."""
     from .telemetry.ingest import list_logs, read_log
@@ -4600,6 +4613,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="say what is open on the screen, and which window is in front",
     )
     windows_cmd.set_defaults(func=cmd_windows)
+
+    gui_cmd = sub.add_parser(
+        "gui",
+        help="open the graphical interface in a browser",
+    )
+    gui_cmd.set_defaults(func=cmd_gui)
 
     chat_cmd = sub.add_parser(
         "chat",

@@ -1,0 +1,251 @@
+"""The work that takes time, run off the request thread.
+
+A stint takes minutes and a model's answer takes as long as the model takes.
+Neither can sit inside the request that asked for it, because the standard
+library's server answers one request at a time. So the work runs here, on a
+thread of its own, and reports back through the state the page reads.
+
+This is the same reaching and deciding split the loop uses. The game is
+reached on the worker; the page decides nothing and only shows what the
+worker reports.
+"""
+
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+
+from .state import PageState, locked
+
+#: How wide a sweep the one-click optimizer drives, either side of the value
+#: the car is running. Three values bracket a minimum on both sides when one
+#: is there, and the sweep's own yardstick says when they do not.
+SWEEP_SPREAD = 1
+
+
+def _start_the_game(paths) -> None:
+    """Start the game when it is not running, the way the sweep does."""
+    from acautotune.reference.csp import public_state
+    from acautotune.reference.screen import the_game_window
+
+    if public_state(0) is not None or the_game_window() is not None:
+        return
+    from acautotune.reference.game import start_game
+
+    start_game(paths.install_root)
+
+
+def _telemetry_folder() -> Path:
+    from acautotune.cli import _telemetry_folder as folder
+
+    return folder()
+
+
+def start_sweep(
+    state: PageState, paths, car_id: str, track_id: str, parameter: str, laps: int
+) -> None:
+    """Run the optimizer on a worker thread, reporting through the state."""
+    thread = threading.Thread(
+        target=_run_sweep,
+        args=(state, paths, car_id, track_id, parameter, laps),
+        daemon=True,
+    )
+    thread.start()
+
+
+def _run_sweep(
+    state: PageState, paths, car_id: str, track_id: str, parameter: str, laps: int
+) -> None:
+    with locked():
+        state.run = type(state.run)(
+            running=True,
+            car=car_id,
+            track=track_id,
+            parameter=parameter,
+            laps=laps,
+            stage="starting",
+        )
+    try:
+        result = _optimize(paths, car_id, track_id, parameter, laps, state)
+    except Exception as error:
+        with locked():
+            state.run.running = False
+            state.run.error = str(error)
+            state.run.done = True
+        return
+    with locked():
+        state.run.running = False
+        state.run.done = True
+        state.run.stage = "done"
+        state.run.best_s = result.get("best_s")
+        state.run.log = result.get("log", "")
+
+
+def _sweep_values(spec, base, key: str) -> list[float]:
+    """The values the one-click optimizer drives, from the car's declaration.
+
+    The value the car is running is the anchor, and one step either side of it
+    is swept. That brackets a minimum when one is there, and it is the sweep's
+    own yardstick that says whether the differences are the car or the
+    driving.
+    """
+    parameter = spec.parameter(key)
+    stored = base.get(key)
+    anchor = (
+        parameter.to_physical(stored) if stored is not None else parameter.minimum
+    )
+    step = parameter.step if parameter.step else (parameter.maximum - parameter.minimum) / 10.0
+    values = []
+    for offset in (-SWEEP_SPREAD, 0, SWEEP_SPREAD):
+        value = anchor + offset * step
+        if parameter.physical_is_legal(value):
+            values.append(round(value, 6))
+    # The anchor first is not required, but a run that starts where the car
+    # is reads more naturally to a driver watching it.
+    return sorted(set(values), key=lambda v: (v != anchor, values.index(v)))
+
+
+def _optimize(
+    paths, car_id: str, track_id: str, key: str, laps: int, state: PageState
+) -> dict:
+    """The sweep, driven the way the loop drives it, with live progress."""
+    from acautotune.ac.cars import corner_sibling, read_car
+    from acautotune.ac.setups import last_setup_path, read_setup, set_physical, write_setup
+    from acautotune.ac.tracks import read_track
+    from acautotune.cli import _wait_for_the_session
+    from acautotune.reference import channel
+    from acautotune.reference.csp import SessionControl
+    from acautotune.reference.readiness import readiness
+    from acautotune.reference.rig import the_game
+    from acautotune.reference.session import (
+        DriveError,
+        ask_for_the_setup_change,
+        wait_for_the_session,
+    )
+    from acautotune.telemetry.features import analyse
+    from acautotune.telemetry.ingest import read_log
+
+    spec = read_car(paths.install_root, car_id)
+    track_data = read_track(paths.install_root, track_id, "")
+    if track_data.ai_line is None:
+        raise RuntimeError(f"{track_id} has no racing line")
+    if not spec.has(key):
+        raise RuntimeError(f"{car_id} has no adjustment called {key}")
+
+    start = last_setup_path(paths.setups_root, car_id)
+    if start is None:
+        raise RuntimeError(f"{car_id} has no setup the game keeps")
+    base = read_setup(start)
+    values = _sweep_values(spec, base, key)
+    if len(values) < 2:
+        raise RuntimeError(f"{key} has too few legal values to sweep")
+
+    ready = readiness(paths.install_root, paths.documents_root, car_id, _telemetry_folder())
+    if not ready.ready:
+        raise RuntimeError("the car cannot drive itself yet: " + "; ".join(ready.reasons))
+
+    # The game is started by the program when it is not running, so a one-click
+    # optimize needs nobody at the keyboard.
+    _start_the_game(paths)
+
+    sibling = corner_sibling(key)
+    partner = spec.parameters.get(sibling) if sibling else None
+
+    rig = the_game(0)
+    session_control = SessionControl()
+    channel.write_drive(True)
+    points: list[dict] = []
+    try:
+        _wait_for_the_session(
+            lambda timeout, hint: wait_for_the_session(0, timeout_s=timeout, hint=hint),
+            paths,
+            300,
+            0,
+        )
+        previous = None
+        best_s = None
+        for index, value in enumerate(values, start=1):
+            with locked():
+                state.run.stage = f"value {index} of {len(values)}: {key} = {value:g}"
+            changed = set_physical(spec, base, key, value)
+            if partner is not None:
+                changed = set_physical(spec, changed, partner.key, value)
+            name = f"{car_id}-sweep-{key.lower()}-{value:g}.ini"
+            written = paths.setups_root / car_id / track_id / name
+            write_setup(written, changed)
+            stored = changed.get(key)
+            answer = ask_for_the_setup_change(key, stored, index)
+            if answer is None:
+                raise DriveError(f"the app did not answer the change to {key} = {value:g}")
+
+            if index == 1 and _laps_in_the_session() == 0:
+                before = None
+            else:
+                before = _newest_log()
+                session_control.restart()
+                import time
+
+                time.sleep(3.0)
+            _wait_for_the_session(
+                lambda timeout, hint: wait_for_the_session(0, timeout_s=timeout, hint=hint),
+                paths,
+                300,
+                0,
+            )
+            report = rig.drive(laps, _telemetry_folder(), before)
+            with locked():
+                state.run.counted = len(report.laps)
+            if not report.laps:
+                continue
+            log = report.log if report.log is not None else _newest_log()
+            session = analyse(read_log(log))
+            timed = session.valid_laps
+            best = min((lap.lap_time_s for lap in timed), default=None)
+            points.append({"value": value, "best_s": best})
+            if best is not None and (best_s is None or best < best_s):
+                best_s = best
+            previous = log
+        return {"best_s": best_s, "log": previous.name if previous else "", "points": points}
+    finally:
+        channel.write_drive(False)
+        rig.close()
+
+
+def _laps_in_the_session() -> int:
+    from acautotune.telemetry.live import LiveLaps
+
+    return LiveLaps(_telemetry_folder()).read()
+
+
+def _newest_log() -> Path | None:
+    logs = sorted(_telemetry_folder().glob("*.csv"), key=lambda p: p.stat().st_mtime)
+    return logs[-1] if logs else None
+
+
+def start_chat(state: PageState, candidates, message: str, material_factory) -> None:
+    """Answer one message from the driver on a worker thread."""
+
+    def _run() -> None:
+        with locked():
+            state.chat.thinking = True
+            state.chat.said.append({"who": "you", "text": message})
+        try:
+            reply, used = _answer(candidates, message, material_factory())
+            with locked():
+                state.chat.said.append(
+                    {"who": "mechanic", "text": reply, "model": used.model}
+                )
+        except Exception as error:
+            with locked():
+                state.chat.said.append({"who": "mechanic", "text": f"error: {error}"})
+        finally:
+            with locked():
+                state.chat.thinking = False
+
+    threading.Thread(target=_run, daemon=True).start()
+
+
+def _answer(candidates, message: str, facts):
+    from acautotune.assistant.answer import answer
+
+    return answer(candidates, message, facts)

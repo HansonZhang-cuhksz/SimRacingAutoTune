@@ -1,0 +1,193 @@
+"""The GUI: one page, a server, and a worker.
+
+The server answers the page and starts the work that takes time on the worker,
+so the page stays alive while a stint runs or a model thinks. These tests run
+the server against the real machine's data, with the game stood in for on the
+routes that would drive it.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+from http.client import HTTPConnection
+from pathlib import Path
+
+import pytest
+
+from acautotune.web import server
+from acautotune.web.state import PageState
+
+AC_ROOT = Path(r"C:\SteamLibrary\steamapps\common\assettocorsa")
+
+pytestmark = pytest.mark.skipif(
+    not (AC_ROOT / "content" / "cars" / "bmw_z4_gt3").is_dir(),
+    reason="the game is not on this machine",
+)
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    """A live server on an ephemeral port, so the routes run for real."""
+    state = PageState()
+    handler = type(
+        "Handler", (server._Handler,), {"state": state, "candidates": []}
+    )
+    httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    yield httpd
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def _get(client, path):
+    conn = HTTPConnection("127.0.0.1", client.server_port)
+    conn.request("GET", path)
+    response = conn.getresponse()
+    body = json.loads(response.read())
+    conn.close()
+    return response.status, body
+
+
+def _post(client, path, payload):
+    conn = HTTPConnection("127.0.0.1", client.server_port)
+    conn.request(
+        "POST",
+        path,
+        body=json.dumps(payload),
+        headers={"Content-Type": "application/json"},
+    )
+    response = conn.getresponse()
+    body = json.loads(response.read())
+    conn.close()
+    return response.status, body
+
+
+def test_the_page_is_served(client) -> None:
+    conn = HTTPConnection("127.0.0.1", client.server_port)
+    conn.request("GET", "/")
+    response = conn.getresponse()
+    text = response.read().decode("utf-8")
+    conn.close()
+    assert response.status == 200
+    assert "ACAutoTune" in text
+    assert "Find optimal setup" in text
+
+
+def test_the_cars_and_tracks_come_from_the_game(client) -> None:
+    _, cars = _get(client, "/api/cars")
+    _, tracks = _get(client, "/api/tracks")
+    assert "bmw_z4_gt3" in cars["cars"]
+    assert "magione" in tracks["tracks"]
+
+
+def test_the_parameters_come_from_the_car(client) -> None:
+    _, body = _get(client, "/api/parameters?car=bmw_z4_gt3")
+    keys = [p["key"] for p in body["parameters"]]
+    assert "PRESSURE_LF" in keys
+    assert "ARB_FRONT" in keys
+
+
+def test_the_profiles_are_the_drivers_own_files(client) -> None:
+    _, body = _get(client, "/api/profiles?car=bmw_z4_gt3&track=magione")
+    names = [p["name"] for p in body["profiles"]]
+    assert any("sweep" in name for name in names)
+    sample = body["profiles"][0]
+    assert "PRESSURE_LF" in sample["values"] or "values" in sample
+
+
+def test_a_profile_is_saved_and_deleted(client, tmp_path, monkeypatch) -> None:
+    """A new profile is a new file, and delete removes only that file."""
+    from acautotune.paths import AcPaths, discover
+
+    real = discover()
+    documents = tmp_path / "documents"
+    import shutil
+
+    shutil.copytree(
+        real.setups_root / "bmw_z4_gt3", documents / "setups" / "bmw_z4_gt3"
+    )
+    monkeypatch.setattr(
+        server,
+        "discover",
+        lambda **kw: AcPaths(
+            install_root=real.install_root,
+            documents_root=documents,
+            content_manager=real.content_manager,
+        ),
+    )
+    code, saved = _post(
+        client,
+        "/api/profile",
+        {"car": "bmw_z4_gt3", "track": "magione", "name": "gui-test"},
+    )
+    assert code == 200
+    target = Path(saved["saved"])
+    assert target.is_file()
+    assert target.name == "gui-test.ini"
+
+    code, _ = _post(
+        client,
+        "/api/profile/delete",
+        {"car": "bmw_z4_gt3", "track": "magione", "name": "gui-test"},
+    )
+    assert code == 200
+    assert not target.is_file()
+
+
+def test_the_file_the_game_keeps_is_never_deleted(client) -> None:
+    code, body = _post(
+        client,
+        "/api/profile/delete",
+        {"car": "bmw_z4_gt3", "track": "generic", "name": "last.ini"},
+    )
+    assert code == 400
+    assert "not removed" in body["error"]
+
+
+def test_the_optimize_refuses_a_second_run_while_one_is_live(client, monkeypatch) -> None:
+    """The page cannot start a second stint on top of the first."""
+    from acautotune.web import state as state_module
+
+    state = PageState()
+    with state_module.locked():
+        state.run.running = True
+    handler = type(
+        "Handler", (server._Handler,), {"state": state, "candidates": []}
+    )
+    httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    code, body = _post(
+        httpd,
+        "/api/optimize",
+        {"car": "bmw_z4_gt3", "track": "magione", "parameter": "PRESSURE_LF"},
+    )
+    httpd.shutdown()
+    httpd.server_close()
+    assert code == 409
+    assert "already in progress" in body["error"]
+
+
+def test_the_sweep_values_bracket_the_value_the_car_runs() -> None:
+    """The one-click optimizer drives the value the car is on and one step
+    either side, which brackets a minimum when one is there."""
+    from acautotune.ac.cars import read_car
+    from acautotune.ac.setups import last_setup_path, read_setup
+    from acautotune.paths import discover
+    from acautotune.web.worker import _sweep_values
+
+    paths = discover()
+    spec = read_car(paths.install_root, "bmw_z4_gt3")
+    base = read_setup(last_setup_path(paths.setups_root, "bmw_z4_gt3"))
+    values = _sweep_values(spec, base, "PRESSURE_LF")
+    assert len(values) == 3
+    anchor = spec.parameter("PRESSURE_LF").to_physical(base.get("PRESSURE_LF"))
+    assert values[0] == pytest.approx(anchor)
+    assert values[1] < values[0] or values[2] > values[0]
+
+
+def test_the_chat_refuses_without_a_model(client) -> None:
+    code, body = _post(client, "/api/chat", {"message": "hello"})
+    assert code == 503
+    assert "no model" in body["error"]

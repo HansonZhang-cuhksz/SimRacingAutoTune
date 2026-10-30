@@ -4045,6 +4045,28 @@ The conversation also says why it cannot offer a change, the way the loop does:
     ARB_FRONT: ARB_FRONT was moved from 4 to 1 on 2026-10-26 and the car was
     0.641 s slower; it will not be moved again in that direction
 
+### The GUI
+
+The program has a graphical interface now (`ADR-0052`). It is a local web
+app: a server in the project listens on this machine and serves one page to a
+browser, so a stint and a model's answer do not freeze a window. The page has
+the car and the track as dropdowns, a setup profile manager, a one-click
+optimize that drives the sweep, and a chat sidebar that talks to the same
+mechanic agent the command line does.
+
+The server is the standard library's, so no dependency was added. The work
+that takes time runs on a worker thread and reports through a small state the
+page reads, so the page stays alive while the car drives. The one-click
+optimize launches the game itself, drives the value the car is on and one step
+either side of it, and writes each value's setup to the driver's own setups
+folder -- the same sweep the command line drives.
+
+Verified live: the one-click optimize launched the game by itself, the app let
+the car out of the pits, and the sweep drove value after value while the page
+watched the laps come in. The chat sidebar answered a question from the facts
+the tool measured, and honestly said when the facts did not show the behaviour
+the driver asked about.
+
 
 
 

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ACAutoTune</title>
+<style>
+  :root { --bg:#14161a; --panel:#1c1f24; --line:#2a2e35; --text:#e6e8ea;
+          --dim:#9aa0a6; --accent:#4da3ff; --ok:#43d17a; --bad:#ff6b6b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 system-ui,Segoe UI,Arial,sans-serif;
+         background:var(--bg); color:var(--text); }
+  .app { display:grid; grid-template-columns:1fr 340px; height:100vh; }
+  .main { overflow-y:auto; padding:20px 24px; }
+  .side { border-left:1px solid var(--line); display:flex; flex-direction:column;
+          background:var(--panel); }
+  h1 { font-size:18px; margin:0 0 4px; }
+  h2 { font-size:14px; margin:20px 0 8px; color:var(--dim);
+       text-transform:uppercase; letter-spacing:.06em; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; align-items:end; }
+  label { display:block; font-size:12px; color:var(--dim); margin-bottom:4px; }
+  select, input, button { font:inherit; color:var(--text); background:#23262c;
+         border:1px solid var(--line); border-radius:6px; padding:8px 10px; }
+  button { cursor:pointer; background:var(--accent); border-color:var(--accent);
+           color:#0b1017; font-weight:600; }
+  button.ghost { background:transparent; color:var(--text); font-weight:400; }
+  button:disabled { opacity:.4; cursor:default; }
+  .card { background:var(--panel); border:1px solid var(--line);
+          border-radius:8px; padding:12px 14px; margin-top:12px; }
+  table { width:100%; border-collapse:collapse; margin-top:8px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--dim); font-weight:500; font-size:12px; }
+  .status { font-size:13px; color:var(--dim); }
+  .status .stage { color:var(--text); }
+  .run-live .stage { color:var(--accent); }
+  .err { color:var(--bad); }
+  .ok { color:var(--ok); }
+  /* chat */
+  .chat-head { padding:14px 16px; border-bottom:1px solid var(--line); }
+  .chat-log { flex:1; overflow-y:auto; padding:14px 16px; display:flex;
+              flex-direction:column; gap:10px; }
+  .msg { max-width:90%; padding:8px 11px; border-radius:10px; font-size:13px; }
+  .msg.you { align-self:flex-end; background:#2b3a4d; }
+  .msg.mechanic { align-self:flex-start; background:#23262c;
+                  border:1px solid var(--line); }
+  .msg .who { font-size:11px; color:var(--dim); margin-bottom:3px; }
+  .chat-input { display:flex; gap:8px; padding:12px 16px;
+                border-top:1px solid var(--line); }
+  .chat-input input { flex:1; }
+  .hint { font-size:12px; color:var(--dim); padding:0 16px 10px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="main">
+    <h1>ACAutoTune</h1>
+    <div class="status">Pick a car and a track, then find the fastest setup the
+      car will take — or talk to the mechanic about it.</div>
+
+    <h2>Car &amp; track</h2>
+    <div class="row">
+      <div><label for="car">Car</label><select id="car"></select></div>
+      <div><label for="track">Track</label><select id="track"></select></div>
+      <div><label for="parameter">Adjustment</label><select id="parameter"></select></div>
+      <div><label for="laps">Laps / value</label>
+        <select id="laps"><option>4</option><option selected>8</option><option>12</option></select></div>
+      <button id="optimize">Find optimal setup</button>
+    </div>
+
+    <div class="card run-live" id="run-card" style="display:none">
+      <div class="status">Optimizer: <span class="stage" id="run-stage"></span>
+        <span id="run-count"></span></div>
+      <div class="status" id="run-result"></div>
+    </div>
+
+    <h2>Setup profiles</h2>
+    <div class="row">
+      <div><label for="profile-name">New profile name</label>
+        <input id="profile-name" placeholder="e.g. race-quali"></div>
+      <button class="ghost" id="save-profile">Save current as profile</button>
+    </div>
+    <table id="profiles"><thead>
+      <tr><th>Profile</th><th></th></tr></thead><tbody></tbody></table>
+  </div>
+
+  <div class="side">
+    <div class="chat-head"><strong>Mechanic</strong>
+      <div class="hint">Describe the car, or say <em>drive</em> to have it
+        driven and measured again.</div></div>
+    <div class="chat-log" id="chat-log"></div>
+    <div class="chat-input">
+      <input id="chat-text" placeholder="the car pushes on turn-in...">
+      <button id="chat-send">Send</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let selectedProfile = "";
+
+async function getJSON(url) { const r = await fetch(url); return r.json(); }
+async function postJSON(url, body) {
+  const r = await fetch(url, {method:"POST",
+    headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+  return r.json();
+}
+
+async function loadCars() {
+  const {cars} = await getJSON("/api/cars");
+  $("car").innerHTML = cars.map(c => `<option>${c}</option>`).join("");
+  const {tracks} = await getJSON("/api/tracks");
+  $("track").innerHTML = tracks.map(t => `<option>${t}</option>`).join("");
+  await loadParameters(); await loadProfiles();
+}
+
+async function loadParameters() {
+  const car = $("car").value;
+  // The adjustable parameters come from the car's own declaration.
+  const r = await fetch(`/api/parameters?car=${encodeURIComponent(car)}`);
+  const {parameters} = await r.json();
+  $("parameter").innerHTML = parameters.map(p =>
+    `<option value="${p.key}">${p.key}</option>`).join("");
+}
+
+async function loadProfiles() {
+  const car = $("car").value, track = $("track").value;
+  const {profiles} = await getJSON(
+    `/api/profiles?car=${encodeURIComponent(car)}&track=${encodeURIComponent(track)}`);
+  $("profiles").querySelector("tbody").innerHTML = profiles.map(p => `
+    <tr><td>${p.name}</td>
+      <td><button class="ghost" onclick="pickProfile('${p.name}')">select</button>
+          <button class="ghost" onclick="delProfile('${p.name}')">delete</button></td>
+    </tr>`).join("");
+}
+
+window.pickProfile = name => { selectedProfile = name;
+  addMsg("you", `selected profile ${name}`); };
+window.delProfile = async name => {
+  await postJSON("/api/profile/delete",
+    {car:$("car").value, track:$("track").value, name});
+  await loadProfiles();
+};
+
+$("car").onchange = async () => { await loadParameters(); await loadProfiles(); };
+$("track").onchange = loadProfiles;
+
+$("optimize").onclick = async () => {
+  const r = await postJSON("/api/optimize", {
+    car:$("car").value, track:$("track").value,
+    parameter:$("parameter").value, laps:+$("laps").value});
+  if (r.error) addMsg("mechanic", r.error);
+};
+
+$("save-profile").onclick = async () => {
+  const name = $("profile-name").value.trim(); if (!name) return;
+  const r = await postJSON("/api/profile", {
+    car:$("car").value, track:$("track").value, name});
+  if (r.error) addMsg("mechanic", r.error);
+  else { $("profile-name").value = ""; await loadProfiles(); }
+};
+
+function addMsg(who, text, model) {
+  const d = document.createElement("div"); d.className = "msg " + who;
+  d.innerHTML = `<div class="who">${who === "you" ? "you" : "mechanic" + (model ? " · " + model : "")}</div>${text}`;
+  $("chat-log").appendChild(d); $("chat-log").scrollTop = 1e6;
+}
+
+async function sendChat() {
+  const text = $("chat-text").value.trim(); if (!text) return;
+  $("chat-text").value = "";
+  const r = await postJSON("/api/chat", {
+    message:text, car:$("car").value, track:$("track").value});
+  if (r.error) addMsg("mechanic", r.error);
+}
+$("chat-send").onclick = sendChat;
+$("chat-text").onkeydown = e => { if (e.key === "Enter") sendChat(); };
+
+async function poll() {
+  const s = await getJSON("/api/state");
+  const card = $("run-card");
+  if (s.run.running || s.run.done) {
+    card.style.display = "";
+    $("run-stage").textContent = s.run.stage || "";
+    $("run-count").textContent = s.run.counted ? ` — ${s.run.counted} laps counted` : "";
+    const res = $("run-result");
+    if (s.run.error) { res.className = "status err"; res.textContent = s.run.error; }
+    else if (s.run.done && s.run.best_s != null) {
+      res.className = "status ok";
+      res.textContent = `best ${s.run.best_s.toFixed(3)} s (log ${s.run.log})`;
+    } else res.textContent = "";
+  } else card.style.display = "none";
+  // show anything the worker has said that the page has not shown yet
+  const log = $("chat-log").children.length;
+  s.chat.said.slice(log).forEach(m => addMsg(m.who, m.text, m.model));
+  setTimeout(poll, 1000);
+}
+
+loadCars(); poll();
+</script>
+</body>
+</html>
