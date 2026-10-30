@@ -1652,6 +1652,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     from .optimization.run import optimize
     from .optimization.search import SearchSpace, SearchSpaceError
     from .reference import channel
+    from .reference.session import DriveError
     from .telemetry.features import analyse
     from .telemetry.ingest import read_log
 
@@ -1663,7 +1664,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
         return 1
     try:
         space = SearchSpace.from_car(spec, setup)
-    except SearchSpaceError as error:
+    except (SearchSpaceError, DriveError) as error:
         console.print(f"[red]{error}[/]")
         return 1
     rig = _rig_for(args)
