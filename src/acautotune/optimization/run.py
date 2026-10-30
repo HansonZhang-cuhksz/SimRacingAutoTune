@@ -34,6 +34,7 @@ def optimize(
     confidence: float = 0.95,
     regions: Iterable[RegionBound] = (),
     assumptions: Iterable[str] = (),
+    metadata: dict[str, object] | None = None,
 ) -> OptimizationArtifact:
     evaluator = SessionEvaluator(space, apply_setup, drive_session, confidence=confidence)
     optimizer = StructuredOptimizer(
@@ -49,12 +50,21 @@ def optimize(
     run = optimizer.run(regions)
     write_setup(setup_path, space.setup_for(run.incumbent.point))
     evidence_path.parent.mkdir(parents=True, exist_ok=True)
-    evidence_path.write_text(json.dumps(_evidence(run, space, setup_path), indent=2) + "\n", encoding="utf-8")
+    evidence_path.write_text(
+        json.dumps(_evidence(run, space, setup_path, metadata or {}), indent=2) + "\n",
+        encoding="utf-8",
+    )
     return OptimizationArtifact(setup_path, evidence_path, run)
 
 
-def _evidence(run: OptimizationRun, space: SearchSpace, setup_path: Path) -> dict[str, object]:
+def _evidence(
+    run: OptimizationRun,
+    space: SearchSpace,
+    setup_path: Path,
+    metadata: dict[str, object],
+) -> dict[str, object]:
     return {
+        **metadata,
         "car_id": space.car_id,
         "setup_path": str(setup_path),
         "incumbent": _measurement(run.incumbent),

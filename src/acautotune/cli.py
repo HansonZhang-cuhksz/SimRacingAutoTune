@@ -1707,6 +1707,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             max_evaluations=args.evaluations,
             max_non_improving_per_stage=args.max_stalled,
             assumptions=("project reference AI driver", "fixed session conditions"),
+            metadata={"track_id": args.track, "driver": "project_reference_ai"},
         )
     except SearchSpaceError as error:
         console.print(f"[red]optimization stopped: {error}[/]")
