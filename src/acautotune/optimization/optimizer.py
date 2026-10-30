@@ -1,0 +1,206 @@
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+
+from .search import (
+    Measurement,
+    OptimizationCertificate,
+    RegionBound,
+    SearchSpace,
+    SearchSpaceError,
+    SetupPoint,
+    certify,
+)
+
+
+@dataclass(frozen=True)
+class Prediction:
+    """A model prediction used to choose the next expensive evaluation."""
+
+    mean_lap_s: float
+    radius_s: float
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.mean_lap_s) or not math.isfinite(self.radius_s):
+            raise SearchSpaceError("a prediction must have finite lap-time values")
+        if self.radius_s < 0.0:
+            raise SearchSpaceError("a prediction radius cannot be negative")
+
+    @property
+    def lower_s(self) -> float:
+        """The optimistic lap time used for exploration."""
+        return self.mean_lap_s - self.radius_s
+
+
+@dataclass(frozen=True)
+class Proposal:
+    """One model-ranked setup proposal and the stage it belongs to."""
+
+    point: SetupPoint
+    stage: int
+    prediction: Prediction
+
+
+@dataclass(frozen=True)
+class OptimizationRun:
+    """The measured evidence and certificate produced by one search run."""
+
+    measurements: tuple[Measurement, ...]
+    proposals: tuple[Proposal, ...]
+    restorations: tuple[SetupPoint, ...]
+    incumbent: Measurement
+    certificate: OptimizationCertificate
+
+    @property
+    def evaluated_count(self) -> int:
+        """How many distinct setup vectors were measured."""
+        return len(self.measurements)
+
+    @property
+    def physical_evaluation_count(self) -> int:
+        """How many stints the evaluator ran, including restores."""
+        return len(self.measurements) + len(self.restorations)
+
+
+Predictor = Callable[[SetupPoint], Prediction]
+Evaluator = Callable[[SetupPoint], Measurement]
+
+
+class StructuredOptimizer:
+    """Search staged one-parameter neighbors with a model-guided budget.
+
+    The predictor is a proposal model, not evidence. It ranks the next legal
+    neighbor by an optimistic lower confidence bound. The evaluator remains
+    the authority: it can be the Assetto Corsa rig, a validated time model, or
+    a test evaluator. A run without validated bounds is deliberately reported
+    as `best_measured` by `certify`.
+    """
+
+    def __init__(
+        self,
+        space: SearchSpace,
+        predictor: Predictor,
+        evaluator: Evaluator,
+        *,
+        max_evaluations: int,
+        max_non_improving_per_stage: int = 2,
+        epsilon_s: float = 0.0,
+        confidence: float = 0.95,
+        assumptions: Iterable[str] = (),
+    ) -> None:
+        if max_evaluations < 1:
+            raise SearchSpaceError("the search budget must include the baseline")
+        if max_non_improving_per_stage < 1:
+            raise SearchSpaceError("each stage needs at least one non-improvement allowance")
+        if epsilon_s < 0.0 or not math.isfinite(epsilon_s):
+            raise SearchSpaceError("epsilon must be finite and non-negative")
+        if not 0.0 < confidence < 1.0:
+            raise SearchSpaceError("confidence must be between zero and one")
+        self.space = space
+        self.predictor = predictor
+        self.evaluator = evaluator
+        self.max_evaluations = max_evaluations
+        self.max_non_improving_per_stage = max_non_improving_per_stage
+        self.epsilon_s = epsilon_s
+        self.confidence = confidence
+        self.assumptions = tuple(assumptions)
+
+    def _next_proposal(
+        self,
+        current: SetupPoint,
+        stage: int,
+        seen: set[SetupPoint],
+    ) -> Proposal | None:
+        """Rank unseen neighbors by the predictor's optimistic bound."""
+        candidates = [point for point in self.space.neighbors(current, stage) if point not in seen]
+        if not candidates:
+            return None
+        ranked = []
+        for point in candidates:
+            prediction = self.predictor(point)
+            ranked.append(
+                Proposal(point=point, stage=stage, prediction=prediction)
+            )
+        ranked.sort(key=lambda proposal: (proposal.prediction.lower_s, proposal.point.values))
+        return ranked[0]
+
+    def run(self, regions: Iterable[RegionBound] = ()) -> OptimizationRun:
+        """Run the staged search and make the strongest supported claim."""
+        baseline = self.evaluator(self.space.baseline)
+        if baseline.point != self.space.baseline:
+            raise SearchSpaceError("the evaluator returned a measurement for the wrong baseline")
+        self.space.validate(baseline.point)
+
+        measurements_by_point = {baseline.point: baseline}
+        proposals: list[Proposal] = []
+        restorations: list[SetupPoint] = []
+        seen = {baseline.point}
+        current = baseline.point
+        current_measurement = baseline
+        physical_point = baseline.point
+
+        def evaluate(point: SetupPoint) -> Measurement:
+            """Evaluate a point and keep the physical setup state explicit."""
+            measured = self.evaluator(point)
+            if measured.point != point:
+                raise SearchSpaceError(
+                    "the evaluator returned a measurement for a different setup"
+                )
+            self.space.validate(measured.point)
+            return measured
+
+        def restore(point: SetupPoint) -> None:
+            """Put the car back at the incumbent through one legal change."""
+            nonlocal physical_point
+            if physical_point == point:
+                return
+            self.space.single_change(physical_point, point)
+            evaluate(point)
+            restorations.append(point)
+            physical_point = point
+
+        for stage in self.space.stages:
+            stalled = 0
+            while len(measurements_by_point) < self.max_evaluations:
+                restore(current)
+                proposal = self._next_proposal(current, stage, seen)
+                if proposal is None:
+                    break
+                proposals.append(proposal)
+                measured = evaluate(proposal.point)
+                physical_point = proposal.point
+                seen.add(measured.point)
+                measurements_by_point[measured.point] = measured
+
+                if measured.mean_lap_s < current_measurement.mean_lap_s:
+                    current = measured.point
+                    current_measurement = measured
+                    stalled = 0
+                else:
+                    stalled += 1
+                    if stalled >= self.max_non_improving_per_stage:
+                        break
+
+            restore(current)
+            if len(measurements_by_point) >= self.max_evaluations:
+                break
+
+        measurements = list(measurements_by_point.values())
+        incumbent = min(measurements, key=lambda measurement: measurement.mean_lap_s)
+        certificate = certify(
+            self.space,
+            measurements,
+            regions,
+            epsilon_s=self.epsilon_s,
+            confidence=self.confidence,
+            assumptions=self.assumptions,
+        )
+        return OptimizationRun(
+            measurements=tuple(measurements),
+            proposals=tuple(proposals),
+            restorations=tuple(restorations),
+            incumbent=incumbent,
+            certificate=certificate,
+        )

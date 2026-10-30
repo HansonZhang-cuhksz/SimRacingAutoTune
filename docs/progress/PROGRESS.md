@@ -4086,8 +4086,12 @@ transitions, and returns `best_measured` unless validated lower bounds support
 `certified_epsilon_optimal`. The certificate also records the driver identity;
 the project reference driver is not silently called Assetto Corsa's stock AI.
 
-Eight tests cover the search space, representation, legal values, ordered
-transitions, multi-parameter refusal, explicit grids for continuous values,
+The staged optimizer now ranks one-change neighbors by an uncertainty-aware
+prediction, evaluates them sequentially, restores the incumbent through a
+single legal change before moving stages, and keeps the measured evidence
+separate from those restore stints. Eleven tests cover the search space,
+representation, legal values, ordered transitions, multi-parameter refusal,
+explicit grids for continuous values, staged proposals, restore transitions,
 and both certificate outcomes.
 
 

@@ -42,16 +42,19 @@ The global search will use a physics-informed, mixed-variable, staged method:
    Assetto Corsa's stock AI until the stock-AI path is measured and named; the
    project reference driver is reported as its own driver.
 
-The first implementation of this contract is the pure search-space and
-certificate layer in `src/acautotune/optimization/search.py`.
+The first implementation of this contract is the pure search-space,
+certificate, and staged proposal layer in
+`src/acautotune/optimization/search.py` and
+`src/acautotune/optimization/optimizer.py`.
 
 ## Consequences
 
 - The program can make a defensible near-optimality claim without pretending
   that ordinary Bayesian optimization proves an exact optimum.
 - A bound that is only a heuristic produces `best_measured`, not a proof.
-- The expensive game loop still needs a proposal model, racing controller,
-  and stock-AI driver integration before the full product requirement is met.
+- The expensive game loop still needs a high-fidelity evaluator, racing
+  controller, and stock-AI driver integration before the full product
+  requirement is met.
 - The search space and setup transitions inherit the car's representation,
   range, and ordering rules instead of maintaining a second parameter list.
 
