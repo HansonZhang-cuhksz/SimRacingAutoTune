@@ -1,0 +1,68 @@
+# ADR-0053 — Structured global search needs a conditional certificate
+
+## Context
+
+The optimizer must search a car's complete declared setup space for a fixed
+track and default driver without evaluating every combination. Assetto Corsa
+lap times are noisy measurements, and the setup space is mixed: some values are
+physical quantities, some are click indices, and the available parameters vary
+by car.
+
+No algorithm can prove that an untested point of an arbitrary noisy black-box
+function is slower without either testing every point or using a valid bound on
+the untested points. Bayesian optimization and racing methods reduce the
+number of expensive laps, but their guarantees are conditional on the model,
+noise, and safety assumptions.
+
+The phrase "default driver" is also ambiguous. The repository currently has a
+project reference driver; it is not automatically the same policy as
+Assetto Corsa's stock AI.
+
+## Decision
+
+The global search will use a physics-informed, mixed-variable, staged method:
+
+1. Build the finite candidate grid from the car's own setup declarations. A
+   physical parameter with no finite grid must receive an explicit measured
+   grid before it can enter a certificate.
+2. Keep the hard tuning order and make every physical experiment one parameter
+   at a time. A full candidate may require an ordered sequence of single
+   changes before it is evaluated.
+3. Use telemetry-derived sensitivities and the existing vehicle model as priors
+   for trust-region Bayesian proposals. Use racing and short-stint
+   multi-fidelity checks to discard clearly slower candidates before full
+   validation.
+4. Re-test finalists in independent sessions with the driver, track, tyres,
+   fuel, weather, damage, and session protocol held fixed.
+5. Return `best_measured` unless every untested region has a validated
+   optimistic lap-time lower bound. Return `certified_epsilon_optimal` only
+   when the incumbent's confidence interval and those bounds show that no
+   remaining legal setup can be faster by more than the requested epsilon.
+6. Record the driver identity in every result. A result is not a claim about
+   Assetto Corsa's stock AI until the stock-AI path is measured and named; the
+   project reference driver is reported as its own driver.
+
+The first implementation of this contract is the pure search-space and
+certificate layer in `src/acautotune/optimization/search.py`.
+
+## Consequences
+
+- The program can make a defensible near-optimality claim without pretending
+  that ordinary Bayesian optimization proves an exact optimum.
+- A bound that is only a heuristic produces `best_measured`, not a proof.
+- The expensive game loop still needs a proposal model, racing controller,
+  and stock-AI driver integration before the full product requirement is met.
+- The search space and setup transitions inherit the car's representation,
+  range, and ordering rules instead of maintaining a second parameter list.
+
+## Research basis
+
+- Gaussian-process confidence bounds: Srinivas et al.,
+  <https://www.dna.caltech.edu/Papers/Srinivas-2010-regret-ICML.pdf>
+- Safe exploration: Sui et al., <https://proceedings.mlr.press/v37/sui15.html>
+- Trust-region Bayesian optimization: Eriksson et al.,
+  <https://proceedings.neurips.cc/paper/2019/file/6c990b7aca7bc7058f5e98ea909e924b-Paper.pdf>
+- Racing and multi-fidelity allocation: Falkner et al.,
+  <https://jmlr.org/papers/volume18/16-558/16-558.html>
+- Physics-informed race-car sensitivity and setup studies: Corradini et al.,
+  <https://pubblicazioni.unicam.it/handle/11581/115934>

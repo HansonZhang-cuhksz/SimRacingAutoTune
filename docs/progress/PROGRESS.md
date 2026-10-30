@@ -4067,6 +4067,29 @@ watched the laps come in. The chat sidebar answered a question from the facts
 the tool measured, and honestly said when the facts did not show the behaviour
 the driver asked about.
 
+## 2026-10-30 — P7: structured global search
+
+### The global-search contract
+
+The requirement to rule out a faster full setup cannot be met by a black-box
+lap-time search without either testing every legal combination or supplying a
+valid bound over every untested region. Research on Gaussian-process confidence
+bounds, safe exploration, trust-region Bayesian optimization, racing, and
+physics-informed race-car sensitivity supports a staged mixed-variable search
+with an explicit certificate rather than an unqualified optimum claim.
+
+ADR-0053 records the contract. The first implementation is
+`optimization/search.py`: it derives the finite stored-value grid from each
+car's declarations, keeps the pressure → springs/ride height → alignment →
+dampers → aero order, reaches multi-parameter candidates through one-parameter
+transitions, and returns `best_measured` unless validated lower bounds support
+`certified_epsilon_optimal`. The certificate also records the driver identity;
+the project reference driver is not silently called Assetto Corsa's stock AI.
+
+Eight tests cover the search space, representation, legal values, ordered
+transitions, multi-parameter refusal, explicit grids for continuous values,
+and both certificate outcomes.
+
 
 
 

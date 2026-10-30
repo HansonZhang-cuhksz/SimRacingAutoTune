@@ -1,0 +1,447 @@
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from typing import Literal
+
+from ..ac.cars import CarSpec, SetupParameter
+from ..ac.setups import SetupValues
+from ..diagnosis.playbook import order_key
+
+
+class SearchSpaceError(ValueError):
+    """Raised when a car setup cannot define a legal finite search space."""
+
+
+@dataclass(frozen=True)
+class SetupPoint:
+    """A complete setup vector in the stored representation the game reads."""
+
+    values: tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class ParameterAxis:
+    """One car-declared parameter and the stored values the search may try."""
+
+    parameter: SetupParameter
+    stored_values: tuple[float, ...]
+
+    def __post_init__(self) -> None:
+        if not self.stored_values:
+            raise SearchSpaceError(f"{self.parameter.key} has no legal search values")
+        if len(set(self.stored_values)) != len(self.stored_values):
+            raise SearchSpaceError(f"{self.parameter.key} has duplicate search values")
+        if any(not self.parameter.is_legal(value) for value in self.stored_values):
+            raise SearchSpaceError(
+                f"{self.parameter.key} has a search value outside the car's declaration"
+            )
+
+    @property
+    def key(self) -> str:
+        """The car-declared setup key."""
+        return self.parameter.key
+
+    @property
+    def stage(self) -> int:
+        """The existing hard tuning-order stage for this parameter."""
+        return order_key(self.parameter.key)
+
+    @property
+    def physical_values(self) -> tuple[float, ...]:
+        """The physical values represented by the stored search values."""
+        return tuple(self.parameter.to_physical(value) for value in self.stored_values)
+
+
+@dataclass(frozen=True)
+class SingleChange:
+    """One legal transition between two complete setup vectors."""
+
+    parameter: str
+    before_stored: float
+    after_stored: float
+    before_physical: float
+    after_physical: float
+    stage: int
+
+
+@dataclass(frozen=True)
+class Transition:
+    """A one-parameter step used to reach a multi-parameter candidate."""
+
+    before: SetupPoint
+    after: SetupPoint
+    change: SingleChange
+
+
+def _declared_grid(parameter: SetupParameter) -> tuple[float, ...]:
+    """Return a finite grid derived from the parameter's own declaration.
+
+    A positive `STEP` is required for a finite certificate. Physical values
+    are kept in physical form; click-index values are kept as indices.
+    """
+    if parameter.stores_click_index:
+        return tuple(float(index) for index in range(parameter.click_count))
+    if parameter.step <= 0.0:
+        raise SearchSpaceError(
+            f"{parameter.key} has no positive declared step; a finite search grid "
+            "must be supplied explicitly"
+        )
+    span = parameter.maximum - parameter.minimum
+    count = int(math.floor(span / parameter.step + 1e-9))
+    values = [parameter.minimum + index * parameter.step for index in range(count + 1)]
+    if not values:
+        values = [parameter.minimum]
+    if values[-1] < parameter.maximum - 1e-9:
+        values.append(parameter.maximum)
+    return tuple(values)
+
+
+@dataclass(frozen=True)
+class SearchSpace:
+    """A car-derived, finite setup domain with the project's change discipline."""
+
+    car_id: str
+    axes: tuple[ParameterAxis, ...]
+    baseline_setup: SetupValues
+    baseline: SetupPoint
+
+    @classmethod
+    def from_car(
+        cls,
+        spec: CarSpec,
+        setup: SetupValues,
+        values: Mapping[str, Iterable[float]] | None = None,
+    ) -> SearchSpace:
+        """Build the domain from the car's declarations and a fitted setup.
+
+        `values`, when supplied, contains stored values for selected parameters.
+        This is how a caller supplies a measured finite grid for a physical
+        parameter whose useful range is narrower than the declaration. Every
+        supplied value is still checked against the car before it is accepted.
+        """
+        overrides = {key.upper(): tuple(float(value) for value in found) for key, found in (values or {}).items()}
+        unknown = sorted(set(overrides) - set(spec.parameters))
+        if unknown:
+            raise SearchSpaceError(
+                f"the search values name parameters the car does not declare: {', '.join(unknown)}"
+            )
+
+        ordered = sorted(
+            spec.parameters.values(), key=lambda parameter: (order_key(parameter.key), parameter.key)
+        )
+        axes: list[ParameterAxis] = []
+        baseline_values: list[float] = []
+        for parameter in ordered:
+            stored = setup.get(parameter.key)
+            if stored is None:
+                raise SearchSpaceError(
+                    f"{parameter.key} is declared by {spec.car_id} but is missing from the fitted setup"
+                )
+            if not parameter.is_legal(stored):
+                raise SearchSpaceError(
+                    f"{parameter.key} = {stored} is outside the {spec.car_id} declaration"
+                )
+            chosen = (
+                overrides[parameter.key]
+                if parameter.key in overrides
+                else _declared_grid(parameter)
+            )
+            if not chosen:
+                raise SearchSpaceError(f"{parameter.key} has no search values")
+            if stored not in chosen:
+                raise SearchSpaceError(
+                    f"the fitted {parameter.key} value {stored} is not in this search grid"
+                )
+            axes.append(ParameterAxis(parameter, tuple(sorted(set(chosen)))))
+            baseline_values.append(stored)
+
+        return cls(
+            car_id=spec.car_id,
+            axes=tuple(axes),
+            baseline_setup=setup,
+            baseline=SetupPoint(tuple(baseline_values)),
+        )
+
+    @property
+    def keys(self) -> tuple[str, ...]:
+        """The parameter keys in the hard tuning order."""
+        return tuple(axis.key for axis in self.axes)
+
+    @property
+    def stages(self) -> tuple[int, ...]:
+        """The ordered stages represented in this car's domain."""
+        return tuple(sorted({axis.stage for axis in self.axes}))
+
+    @property
+    def candidate_count(self) -> int:
+        """The number of legal grid points, without materialising them."""
+        return math.prod(len(axis.stored_values) for axis in self.axes)
+
+    def axis(self, key: str) -> ParameterAxis:
+        """Return one axis by the car-declared key."""
+        wanted = key.upper()
+        for axis in self.axes:
+            if axis.key == wanted:
+                return axis
+        raise SearchSpaceError(f"{self.car_id} does not have a search axis named {key}")
+
+    def point(self, values: Mapping[str, float]) -> SetupPoint:
+        """Create and validate a complete stored setup point."""
+        found = {key.upper(): float(value) for key, value in values.items()}
+        missing = [key for key in self.keys if key not in found]
+        if missing:
+            raise SearchSpaceError(f"a setup point is missing {', '.join(missing)}")
+        point = SetupPoint(tuple(found[key] for key in self.keys))
+        self.validate(point)
+        return point
+
+    def validate(self, point: SetupPoint) -> None:
+        """Refuse a point that is not a member of the declared grid."""
+        if len(point.values) != len(self.axes):
+            raise SearchSpaceError("a setup point does not have one value per car parameter")
+        for axis, value in zip(self.axes, point.values, strict=True):
+            if value not in axis.stored_values:
+                raise SearchSpaceError(
+                    f"{axis.key} = {value} is not one of the search values declared for this run"
+                )
+
+    def setup_for(self, point: SetupPoint) -> SetupValues:
+        """Apply a point to the fitted setup without losing its file metadata."""
+        self.validate(point)
+        changes = {
+            axis.key: value
+            for axis, value, baseline in zip(
+                self.axes, point.values, self.baseline.values, strict=True
+            )
+            if value != baseline
+        }
+        return self.baseline_setup.with_values(changes)
+
+    def single_change(self, before: SetupPoint, after: SetupPoint) -> SingleChange:
+        """Describe one transition and reject multi-parameter moves."""
+        self.validate(before)
+        self.validate(after)
+        changed = [
+            (axis, old, new)
+            for axis, old, new in zip(
+                self.axes, before.values, after.values, strict=True
+            )
+            if old != new
+        ]
+        if len(changed) != 1:
+            raise SearchSpaceError(
+                "one experiment must change exactly one declared parameter"
+            )
+        axis, old, new = changed[0]
+        return SingleChange(
+            parameter=axis.key,
+            before_stored=old,
+            after_stored=new,
+            before_physical=axis.parameter.to_physical(old),
+            after_physical=axis.parameter.to_physical(new),
+            stage=axis.stage,
+        )
+
+    def transitions_to(self, target: SetupPoint) -> tuple[Transition, ...]:
+        """Build an ordered, one-parameter path from the fitted setup."""
+        self.validate(target)
+        current = self.baseline
+        transitions: list[Transition] = []
+        for index, _axis in enumerate(self.axes):
+            if current.values[index] == target.values[index]:
+                continue
+            values = list(current.values)
+            values[index] = target.values[index]
+            after = SetupPoint(tuple(values))
+            transitions.append(Transition(current, after, self.single_change(current, after)))
+            current = after
+        return tuple(transitions)
+
+    def neighbors(self, point: SetupPoint, stage: int) -> tuple[SetupPoint, ...]:
+        """Return one-parameter candidates from one hard-order stage."""
+        self.validate(point)
+        candidates: list[SetupPoint] = []
+        for index, axis in enumerate(self.axes):
+            if axis.stage != stage:
+                continue
+            for value in axis.stored_values:
+                if value == point.values[index]:
+                    continue
+                values = list(point.values)
+                values[index] = value
+                candidates.append(SetupPoint(tuple(values)))
+        return tuple(candidates)
+
+
+@dataclass(frozen=True)
+class Measurement:
+    """A setup's measured lap-time mean and its confidence radius."""
+
+    point: SetupPoint
+    mean_lap_s: float
+    radius_s: float
+    laps: int
+    confidence: float
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.mean_lap_s) or not math.isfinite(self.radius_s):
+            raise SearchSpaceError("a measurement must have finite lap-time values")
+        if self.radius_s < 0.0:
+            raise SearchSpaceError("a confidence radius cannot be negative")
+        if self.laps < 1:
+            raise SearchSpaceError("a measurement must contain at least one counted lap")
+        if not 0.0 < self.confidence < 1.0:
+            raise SearchSpaceError("measurement confidence must be between zero and one")
+
+    @property
+    def lower_s(self) -> float:
+        """The optimistic, fastest lap time still supported by this measurement."""
+        return self.mean_lap_s - self.radius_s
+
+    @property
+    def upper_s(self) -> float:
+        """The conservative, slowest lap time still supported by this measurement."""
+        return self.mean_lap_s + self.radius_s
+
+
+@dataclass(frozen=True)
+class RegionBound:
+    """A conservative lower bound for an untested region of the grid."""
+
+    name: str
+    lower_bound_s: float
+    candidate_count: int
+    validated: bool
+    description: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.name:
+            raise SearchSpaceError("a bounded region needs a name")
+        if not math.isfinite(self.lower_bound_s):
+            raise SearchSpaceError("a region bound must be finite")
+        if self.candidate_count < 1:
+            raise SearchSpaceError("a bounded region must contain a candidate")
+
+
+CertificateStatus = Literal["best_measured", "certified_epsilon_optimal"]
+
+
+@dataclass(frozen=True)
+class OptimizationCertificate:
+    """What the search can defend about its incumbent setup."""
+
+    status: CertificateStatus
+    incumbent: SetupPoint
+    incumbent_mean_s: float
+    incumbent_upper_s: float
+    epsilon_s: float
+    confidence: float
+    remaining_lower_bound_s: float | None
+    unexplored_count: int
+    reason: str
+    assumptions: tuple[str, ...]
+
+    @property
+    def certified(self) -> bool:
+        """Whether the certificate supports an epsilon-optimality claim."""
+        return self.status == "certified_epsilon_optimal"
+
+
+def certify(
+    space: SearchSpace,
+    measurements: Iterable[Measurement],
+    regions: Iterable[RegionBound],
+    *,
+    epsilon_s: float,
+    confidence: float,
+    assumptions: Iterable[str] = (),
+) -> OptimizationCertificate:
+    """Return a confidence certificate without overclaiming the search.
+
+    `RegionBound.lower_bound_s` is an optimistic lap-time bound: every setup
+    in that region is at least this slow under the stated model. The bound is
+    the part a physics-informed surrogate or branch-and-bound implementation
+    must validate. Without it, the result is explicitly best-measured only.
+    """
+    if epsilon_s < 0.0 or not math.isfinite(epsilon_s):
+        raise SearchSpaceError("epsilon must be finite and non-negative")
+    if not 0.0 < confidence < 1.0:
+        raise SearchSpaceError("certificate confidence must be between zero and one")
+
+    found = tuple(measurements)
+    if not found:
+        raise SearchSpaceError("a certificate needs at least one measured setup")
+    for measurement in found:
+        space.validate(measurement.point)
+        if measurement.confidence < confidence:
+            raise SearchSpaceError(
+                "every measurement must meet the certificate's requested confidence"
+            )
+    if len({measurement.point for measurement in found}) != len(found):
+        raise SearchSpaceError("a setup may be measured only once in a certificate")
+
+    measured_points = {measurement.point for measurement in found}
+    incumbent = min(found, key=lambda measurement: measurement.mean_lap_s)
+    bounded = tuple(regions)
+    unexplored_count = sum(region.candidate_count for region in bounded)
+    expected_unexplored = space.candidate_count - len(measured_points)
+    remaining = min(
+        (
+            [
+                measurement.lower_s
+                for measurement in found
+                if measurement.point != incumbent.point
+            ]
+            + [region.lower_bound_s for region in bounded]
+        ),
+        default=None,
+    )
+    all_bounds_valid = bool(bounded) and all(region.validated for region in bounded)
+    domain_fully_measured = len(measured_points) == space.candidate_count
+    coverage_complete = unexplored_count == expected_unexplored
+    complete = domain_fully_measured or (
+        expected_unexplored > 0 and coverage_complete and all_bounds_valid
+    )
+    safe_gap = remaining is None or remaining >= incumbent.upper_s - epsilon_s
+    certified = complete and safe_gap
+    status: CertificateStatus = (
+        "certified_epsilon_optimal" if certified else "best_measured"
+    )
+    if certified:
+        reason = (
+            f"no measured competitor or bounded untested region can be faster than the "
+            f"incumbent by more than {epsilon_s:.3f} s at confidence {confidence:.3f}"
+        )
+    elif not bounded and not domain_fully_measured:
+        reason = (
+            "the search has a best measured setup, but no validated lower bound covers "
+            "every untested region"
+        )
+    elif not coverage_complete and not domain_fully_measured:
+        reason = "the supplied bounds do not cover every untested setup"
+    elif not all_bounds_valid and not domain_fully_measured:
+        reason = (
+            "the search has a best measured setup, but no validated lower bound covers "
+            "every untested region"
+        )
+    elif not safe_gap:
+        reason = (
+            "an untested setup or measured competitor could still be faster than the "
+            "incumbent by more than the requested tolerance"
+        )
+    else:
+        reason = "the search has not measured every legal setup or supplied a complete bound"
+    return OptimizationCertificate(
+        status=status,
+        incumbent=incumbent.point,
+        incumbent_mean_s=incumbent.mean_lap_s,
+        incumbent_upper_s=incumbent.upper_s,
+        epsilon_s=epsilon_s,
+        confidence=confidence,
+        remaining_lower_bound_s=remaining,
+        unexplored_count=unexplored_count,
+        reason=reason,
+        assumptions=tuple(assumptions),
+    )

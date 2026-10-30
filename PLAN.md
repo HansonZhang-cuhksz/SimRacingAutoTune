@@ -1,6 +1,6 @@
 # Development Plan — SimRacingAutoTune
 
-Status: **active**. Last updated 2026-10-25.
+Status: **active**. Last updated 2026-10-30.
 
 This is the canonical plan. `docs/RESEARCH_AND_PLAN.md` and `docs/MECHANIC_ASSISTANT_DESIGN.md` are the research and design documents behind it; this file is what gets executed and updated.
 
@@ -120,6 +120,30 @@ Work:
 
 Exit gate: a full session recorded live matches the file-based path within tolerance.
 
+### P7 — Structured global setup search
+
+**Goal:** search the full setup vector without exhaustive combinations, using
+vehicle-dynamics priors and a certificate that states exactly what the
+evidence rules out.
+
+Work:
+- Build a finite mixed-variable search space from each car's declared
+  parameters and the fitted setup, preserving stored representation and legal
+  ranges.
+- Generate ordered one-parameter transitions so a multi-parameter candidate is
+  still reached through the mechanic's change discipline.
+- Add a physics-informed trust-region proposal model, racing with short and
+  full stints, and independent finalist validation.
+- Record the driver identity and fixed session conditions in every result.
+- Produce `best_measured` or `certified_epsilon_optimal`; use the latter only
+  when validated lower bounds cover every untested region.
+
+Exit gate: for a finite legal grid, the same fixed driver and conditions, and
+an independently validated bound model, the search returns a setup and a
+certificate whose epsilon and confidence agree with the measured finalists;
+without those bounds it reports the best measured setup and refuses a global
+claim.
+
 ## Current status
 
 Measured against the goal, not against the activity. The program reads the
@@ -136,6 +160,7 @@ a model that now answers. What it has not yet done is run the loop in the game.
 | P4 | **partly done** | The atlas stores every attempt per car and track: the complaint, the change, the measured response, whether the signature appeared, and the lap-time effect, and it is append-only, so a falsified response is still evidence. The per-car priors are now derived from it: what one step of an adjustment does on this car here, in the symptom it was meant to move and in lap time, counted in the clicks or the steps the car itself declares. The prescription quotes that knowledge beside the rule's own expectation, and a direction in which a change made the car slower is refused (`ADR-0021`). The gate is not met: the second prescription for a car has to be measurably better than the first, and that needs the loop to run. |
 | P5 | **partly done** | The time layer works from a lap the car actually drove (`ADR-0022`): the path the reference driver took, the speeds it took it at, and what the car could do under braking and under power, all read out of the log, with the limit that governed the car at each point of the lap. The model adds the car's own aerodynamics, which the log confirms: at 220 km/h the car's tables give 6081 N of downforce and the car carried 6082 N. The corner speeds are scaled by the change in the load, and the braking and the traction are re-solved on the new profile, so that a change of wing or of the ride height is priced in lap time. On the Z4 GT3 at Magione the model gives 71.524 s against a measured 71.532 s, and it says that one click of the rear wing is worth 0.033 s, that the front splitter is worth 0.043 s, and that one mark of rear ride height is worth 0.001 s either way. The ride height is priced through the height tables the car declares, and the unit the setup stores it in is derived from the car's own files rather than assumed (`ADR-0023`). Between two changes in the same stage of the tuning order the model chooses the one it says is worth more, and the order itself is still the gate: a wing worth fifty times a spring is not the change to make while the springs are unsorted. The model's own prediction is scored against the car after the stint that tests it, so a model that is wrong by more than the lap time's own scatter is said to have failed. For what the model cannot price, there is now an instrument that measures it instead: `acautotune grip` reads the sideways force the tyres made over the load they carried with the car's own temperature curve divided out, and `acautotune sweep` drives one adjustment at several values with the car, the track and the reference driver held fixed, then says which value was fastest and whether that clears the scatter of its own points. The pressures are the deliberate gap: the data on disk cannot settle their law (`ADR-0024`), so the sweep is what the first live session runs, and where a sweep found a value clear of its own scatter that value is what the tool proposes for that adjustment (`ADR-0029`). The prediction is scored on every round the loop drives, not only by the command a person runs by hand, and the score is kept with the response so the model can be seen drifting across a run (`ADR-0031`). What the exit gate still asks for is that the time layer chooses correctly on a car and a track it was not built from. |
 | P6 | not started | |
+| P7 | **started** | The car-derived search space, ordered one-parameter transitions, and conditional certificate are implemented and tested in `optimization/search.py`. The proposal model, racing controller, and stock Assetto Corsa AI driver remain to be integrated. |
 
 ### The loop, and where it is broken
 
