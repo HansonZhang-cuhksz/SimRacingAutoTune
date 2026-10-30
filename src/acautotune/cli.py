@@ -1707,6 +1707,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             evidence_path=Path(__file__).resolve().parents[2] / "var" / "optimization" / f"{args.car}__{args.track}.json",
             max_evaluations=args.evaluations,
             max_non_improving_per_stage=args.max_stalled,
+            epsilon_s=args.epsilon,
             assumptions=("project reference AI driver", "fixed session conditions"),
             metadata={"track_id": args.track, "driver": "project_reference_ai"},
         )
@@ -4768,6 +4769,12 @@ def build_parser() -> argparse.ArgumentParser:
     optimize_cmd.add_argument("--laps", type=int, default=8)
     optimize_cmd.add_argument("--evaluations", type=int, default=24)
     optimize_cmd.add_argument("--max-stalled", type=int, default=2)
+    optimize_cmd.add_argument(
+        "--epsilon",
+        type=float,
+        default=0.0,
+        help="lap-time tolerance for a certificate; a proof still needs validated bounds",
+    )
     optimize_cmd.add_argument("--wait", type=float, default=300.0)
     optimize_cmd.add_argument("--car-index", type=int, default=0)
     optimize_cmd.add_argument("--launch", action="store_true")

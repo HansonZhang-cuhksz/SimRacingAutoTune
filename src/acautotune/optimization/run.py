@@ -75,6 +75,9 @@ def _evidence(
             "status": run.certificate.status,
             "confidence": run.certificate.confidence,
             "epsilon_s": run.certificate.epsilon_s,
+            "reason": run.certificate.reason,
+            "remaining_lower_bound_s": run.certificate.remaining_lower_bound_s,
+            "unexplored_count": run.certificate.unexplored_count,
             "assumptions": list(run.certificate.assumptions),
         },
     }
