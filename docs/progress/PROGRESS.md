@@ -4094,6 +4094,11 @@ representation, legal values, ordered transitions, multi-parameter refusal,
 explicit grids for continuous values, staged proposals, restore transitions,
 and both certificate outcomes.
 
+The live evidence boundary is now explicit in `optimization/telemetry.py`:
+session analysis is converted to a measurement only from four or more steady
+racing laps, with a two-standard-error confidence radius. This keeps noisy or
+short AI stints from being treated as setup gains.
+
 
 
 
