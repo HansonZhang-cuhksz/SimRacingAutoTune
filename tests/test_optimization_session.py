@@ -1,7 +1,6 @@
 from types import SimpleNamespace
 
 import pytest
-
 from tests.test_optimizer import _space
 
 from acautotune.optimization.search import SearchSpaceError
@@ -28,5 +27,6 @@ def test_session_evaluator_applies_only_one_change(monkeypatch):
     assert applied == [neighbor]
 
     distant = simple_space.point({"PRESSURE_LF": 2.0, "SPRING_RATE_LF": 0.0})
-    with pytest.raises(SearchSpaceError, match="one setup parameter"):
-        evaluator(distant)
+    second = SessionEvaluator(simple_space, applied.append, lambda _point: object())
+    with pytest.raises(SearchSpaceError, match="one experiment"):
+        second(distant)
