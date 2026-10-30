@@ -1782,7 +1782,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             apply_setup=apply,
             drive_session=drive,
             predictor=prior,
-            setup_path=paths.setups_root / args.car / args.track / "autotune-optimal.ini",
+            setup_path=paths.setups_root / args.car / args.track / "autotune-result.ini",
             evidence_path=Path(__file__).resolve().parents[2] / "var" / "optimization" / f"{args.car}__{args.track}.json",
             max_evaluations=args.evaluations,
             max_non_improving_per_stage=args.max_stalled,

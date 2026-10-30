@@ -4101,7 +4101,7 @@ short AI stints from being treated as setup gains.
 
 The `optimize --car ... --track ...` command now connects the staged search to
 the existing Assetto Corsa rig, applies one bridge change per stint, measures
-the resulting telemetry, writes `autotune-optimal.ini` under the user's setups
+the resulting telemetry, writes `autotune-result.ini` under the user's setups
 folder, and records the evidence JSON under `var/optimization/`. With no
 validated lower bounds it reports `best_measured`; it does not claim that an
 untested setup cannot be faster.
