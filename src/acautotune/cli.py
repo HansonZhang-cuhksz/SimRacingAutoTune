@@ -1784,7 +1784,9 @@ def cmd_optimize(args: argparse.Namespace) -> int:
         rig.close()
     console.print(f"[green]written[/] {artifact.setup_path}")
     console.print(f"evidence: {artifact.evidence_path}")
-    console.print(f"certificate: {artifact.run.certificate.status}")
+    certificate = artifact.run.certificate
+    console.print(f"certificate: {certificate.status}")
+    console.print(f"certificate reason: {certificate.reason}")
     return 0
 
 

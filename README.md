@@ -69,6 +69,7 @@ acautotune atlas --car bmw_z4_gt3 --at magione          # what this car has been
 acautotune verify --file <log> --car bmw_z4_gt3        # check a prescription against the session that followed it
 acautotune drive --car bmw_z4_gt3 --track magione      # the car driven by the game's own autopilot
 acautotune tune --car bmw_z4_gt3 --track magione       # drive, measure, change one thing, drive again
+acautotune optimize --car bmw_z4_gt3 --track magione   # staged global setup search
 acautotune chat --file <log> --car bmw_z4_gt3          # talk about the car with the assistant
 ```
 
@@ -100,6 +101,15 @@ value, so that the setting is the only thing that differs. It says which value w
 fastest and whether that is a result: the difference has to clear the scatter of the
 sweep's own points, and a sweep whose points scatter by more than the gap reports
 that it found nothing.
+
+`optimize` builds the car's finite setup space from its own declarations, uses the
+vehicle model and measured laps to rank one-change experiments, and writes
+`autotune-result.ini` plus an evidence file under `var/optimization/`. It reports
+`best_measured` unless `--sensitivity-file` supplies a validated JSON envelope with
+matching `car_id`, `track_id`, `driver: "project_reference_ai"`, and one sensitivity
+in seconds per physical unit for every declared parameter. Only that envelope path
+can produce `certified_epsilon_optimal`; the certificate is conditional on the
+envelope's independent validation.
 
 `drive`, `tune` and `sweep` need the game running and the telemetry bridge
 installed, and they refuse to start a stint when the installed bridge is not the
