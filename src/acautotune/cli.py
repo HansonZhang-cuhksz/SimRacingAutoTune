@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import json
 import sys
 import time
 from dataclasses import dataclass
@@ -1652,7 +1651,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     from .ac.acd import AcdError
     from .ac.cars import CarDataError
     from .optimization.bayesian import GaussianResidualPredictor
-    from .optimization.bounds import lipschitz_region_bounds
+    from .optimization.bounds import lipschitz_region_bounds, load_validated_sensitivity_envelope
     from .optimization.predictor import PhysicsPrior
     from .optimization.pricing import make_pricer
     from .optimization.reference import ReferenceError, measure_reference
@@ -1695,36 +1694,16 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     if args.sensitivity_file:
         sensitivity_path = Path(args.sensitivity_file)
         try:
-            sensitivity_data = json.loads(sensitivity_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as error:
-            console.print(f"[red]cannot read sensitivity envelope: {error}[/]")
-            return 1
-        if not isinstance(sensitivity_data, dict):
-            console.print("[red]the sensitivity envelope must be a JSON object[/]")
-            return 1
-        if sensitivity_data.get("validated") is not True:
-            console.print(
-                "[red]the sensitivity envelope must declare validated=true; "
-                "an unvalidated prior cannot support a certificate[/]"
+            sensitivities = load_validated_sensitivity_envelope(
+                sensitivity_path,
+                car_id=args.car,
+                track_id=args.track,
+                driver="project_reference_ai",
             )
+        except SearchSpaceError as error:
+            console.print(f"[red]{error}[/]")
             return 1
-        for name, expected in (
-            ("car_id", args.car),
-            ("track_id", args.track),
-            ("driver", "project_reference_ai"),
-        ):
-            if sensitivity_data.get(name) != expected:
-                console.print(
-                    f"[red]the sensitivity envelope must name {name}={expected!r}[/]"
-                )
-                return 1
-        sensitivities = sensitivity_data.get("sensitivities")
-        if not isinstance(sensitivities, dict):
-            console.print(
-                "[red]the sensitivity envelope must contain a sensitivities object "
-                "mapping every declared parameter to seconds per physical unit[/]"
-            )
-            return 1
+
         def regions(measurements):
             return lipschitz_region_bounds(
                 space,

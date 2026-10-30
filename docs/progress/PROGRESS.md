@@ -4133,6 +4133,10 @@ stage, along with every physical restore transition. A result can therefore be
 audited for the one-change path that produced it rather than only for its final
 setup and lap measurements.
 
+Envelope parsing is now a tested library boundary. It rejects malformed JSON,
+unvalidated documents, mismatched car/track/driver identities, and non-numeric
+sensitivity values before the live command acquires the game rig.
+
 
 
 

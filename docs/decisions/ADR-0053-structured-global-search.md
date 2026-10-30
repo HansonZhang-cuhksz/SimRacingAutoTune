@@ -63,6 +63,8 @@ provider covers all remaining grid points in one conservative region without
 materialising their Cartesian product. The validation declaration is a run
 assumption recorded in the evidence file; it is not inferred from a filename
 or from the optimizer's proposal model.
+The loader performs these checks before the game is taken over, so a malformed
+or mismatched document cannot start a driving run.
 
 ## Consequences
 

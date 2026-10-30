@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -5,7 +6,10 @@ from tests.test_optimizer import _space
 
 from acautotune.ac.cars import CarSpec, SetupParameter
 from acautotune.ac.setups import SetupValues
-from acautotune.optimization.bounds import lipschitz_region_bounds
+from acautotune.optimization.bounds import (
+    lipschitz_region_bounds,
+    load_validated_sensitivity_envelope,
+)
 from acautotune.optimization.search import Measurement, SearchSpace, SearchSpaceError
 
 
@@ -55,6 +59,55 @@ def test_lipschitz_bounds_refuse_non_numeric_sensitivity():
             space,
             (Measurement(space.baseline, 70.0, 0.1, 8, 0.99),),
             {"PRESSURE_LF": "unknown", "SPRING_RATE_LF": 2.0},
+        )
+
+
+def test_sensitivity_loader_checks_identity_and_numeric_values(tmp_path: Path):
+    path = tmp_path / "envelope.json"
+    path.write_text(
+        json.dumps(
+            {
+                "validated": True,
+                "car_id": "test_car",
+                "track_id": "test_track",
+                "driver": "project_reference_ai",
+                "sensitivities": {"PRESSURE_LF": 2.0, "SPRING_RATE_LF": 3.0},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    sensitivities = load_validated_sensitivity_envelope(
+        path,
+        car_id="test_car",
+        track_id="test_track",
+        driver="project_reference_ai",
+    )
+
+    assert sensitivities == {"PRESSURE_LF": 2.0, "SPRING_RATE_LF": 3.0}
+
+
+def test_sensitivity_loader_refuses_a_different_track(tmp_path: Path):
+    path = tmp_path / "envelope.json"
+    path.write_text(
+        json.dumps(
+            {
+                "validated": True,
+                "car_id": "test_car",
+                "track_id": "other_track",
+                "driver": "project_reference_ai",
+                "sensitivities": {"PRESSURE_LF": 2.0, "SPRING_RATE_LF": 3.0},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(SearchSpaceError, match="track_id='test_track'"):
+        load_validated_sensitivity_envelope(
+            path,
+            car_id="test_car",
+            track_id="test_track",
+            driver="project_reference_ai",
         )
 
 

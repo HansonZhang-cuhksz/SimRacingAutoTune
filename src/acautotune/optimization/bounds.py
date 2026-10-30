@@ -1,9 +1,56 @@
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Mapping
+from pathlib import Path
 
 from .search import Measurement, RegionBound, SearchSpace, SearchSpaceError
+
+
+def _normalise_sensitivities(values: Mapping[str, float]) -> dict[str, float]:
+    try:
+        normalised = {}
+        for key, value in values.items():
+            if not isinstance(key, str) or isinstance(value, bool):
+                raise TypeError
+            normalised[key.upper()] = float(value)
+        return normalised
+    except (AttributeError, TypeError, ValueError) as error:
+        raise SearchSpaceError(
+            "Lipschitz sensitivities must use string parameter names and numeric values"
+        ) from error
+
+
+def load_validated_sensitivity_envelope(
+    path: Path,
+    *,
+    car_id: str,
+    track_id: str,
+    driver: str,
+) -> dict[str, float]:
+    """Read and identify-check a sensitivity envelope for one optimization run."""
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise SearchSpaceError(f"cannot read sensitivity envelope: {error}") from error
+    if not isinstance(document, dict):
+        raise SearchSpaceError("the sensitivity envelope must be a JSON object")
+    if document.get("validated") is not True:
+        raise SearchSpaceError(
+            "the sensitivity envelope must declare validated=true; "
+            "an unvalidated prior cannot support a certificate"
+        )
+    for name, expected in (("car_id", car_id), ("track_id", track_id), ("driver", driver)):
+        if document.get(name) != expected:
+            raise SearchSpaceError(f"the sensitivity envelope must name {name}={expected!r}")
+    sensitivities = document.get("sensitivities")
+    if not isinstance(sensitivities, dict):
+        raise SearchSpaceError(
+            "the sensitivity envelope must contain a sensitivities object "
+            "mapping every declared parameter to seconds per physical unit"
+        )
+    return _normalise_sensitivities(sensitivities)
 
 
 def lipschitz_region_bounds(
@@ -22,14 +69,7 @@ def lipschitz_region_bounds(
     """
     if noise_radius_s < 0.0 or not math.isfinite(noise_radius_s):
         raise SearchSpaceError("the noise radius must be finite and non-negative")
-    try:
-        sensitivities = {
-            key.upper(): float(value) for key, value in sensitivities_s_per_unit.items()
-        }
-    except (AttributeError, TypeError, ValueError) as error:
-        raise SearchSpaceError(
-            "Lipschitz sensitivities must use string parameter names and numeric values"
-        ) from error
+    sensitivities = _normalise_sensitivities(sensitivities_s_per_unit)
     if set(sensitivities) != set(space.keys):
         raise SearchSpaceError("a Lipschitz envelope must name every car parameter")
     if any(value < 0.0 or not math.isfinite(value) for value in sensitivities.values()):
