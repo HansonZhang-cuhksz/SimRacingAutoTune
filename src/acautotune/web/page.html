@@ -61,7 +61,7 @@
     <div class="row">
       <div><label for="car">Car</label><select id="car"></select></div>
       <div><label for="track">Track</label><select id="track"></select></div>
-      <div><label for="parameter">Adjustment</label><select id="parameter"></select></div>
+      <div class="status">All declared adjustments</div>
       <div><label for="laps">Laps / value</label>
         <select id="laps"><option>4</option><option selected>8</option><option>12</option></select></div>
       <button id="optimize">Find optimal setup</button>
@@ -111,7 +111,7 @@ async function loadCars() {
   $("car").innerHTML = cars.map(c => `<option>${c}</option>`).join("");
   const {tracks} = await getJSON("/api/tracks");
   $("track").innerHTML = tracks.map(t => `<option>${t}</option>`).join("");
-  await loadParameters(); await loadProfiles();
+  await loadProfiles();
 }
 
 async function loadParameters() {
@@ -142,13 +142,13 @@ window.delProfile = async name => {
   await loadProfiles();
 };
 
-$("car").onchange = async () => { await loadParameters(); await loadProfiles(); };
+$("car").onchange = loadProfiles;
 $("track").onchange = loadProfiles;
 
 $("optimize").onclick = async () => {
   const r = await postJSON("/api/optimize", {
     car:$("car").value, track:$("track").value,
-    parameter:$("parameter").value, laps:+$("laps").value});
+    laps:+$("laps").value});
   if (r.error) addMsg("mechanic", r.error);
 };
 
@@ -187,7 +187,7 @@ async function poll() {
     if (s.run.error) { res.className = "status err"; res.textContent = s.run.error; }
     else if (s.run.done && s.run.best_s != null) {
       res.className = "status ok";
-      res.textContent = `best ${s.run.best_s.toFixed(3)} s (log ${s.run.log})`;
+      res.textContent = `result ${s.run.best_s.toFixed(3)} s (artifact ${s.run.log})`;
     } else res.textContent = "";
   } else card.style.display = "none";
   // show anything the worker has said that the page has not shown yet

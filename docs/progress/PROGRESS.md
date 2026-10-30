@@ -4137,6 +4137,10 @@ Envelope parsing is now a tested library boundary. It rejects malformed JSON,
 unvalidated documents, mismatched car/track/driver identities, and non-numeric
 sensitivity values before the live command acquires the game rig.
 
+The GUI's `Find optimal setup` action now invokes the same staged all-parameter
+optimizer as the command line. It no longer runs the older one-adjustment sweep;
+the page reports the result and certificate status from the shared evidence JSON.
+
 
 
 

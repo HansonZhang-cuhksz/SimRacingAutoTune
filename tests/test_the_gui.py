@@ -169,6 +169,25 @@ def test_the_optimize_refuses_a_second_run_while_one_is_live(client, monkeypatch
     assert "already in progress" in body["error"]
 
 
+def test_the_optimize_starts_the_global_search_without_a_parameter(client, monkeypatch) -> None:
+    calls = []
+
+    def start(state, paths, car, track, laps):
+        calls.append((state, paths, car, track, laps))
+
+    monkeypatch.setattr(server.worker, "start_global_optimize", start)
+    code, body = _post(
+        client,
+        "/api/optimize",
+        {"car": "bmw_z4_gt3", "track": "magione", "laps": 8},
+    )
+
+    assert code == 200
+    assert body == {"started": True}
+    assert len(calls) == 1
+    assert calls[0][2:] == ("bmw_z4_gt3", "magione", 8)
+
+
 def test_the_sweep_values_bracket_the_value_the_car_runs() -> None:
     """The one-click optimizer drives the value the car is on and one step
     either side, which brackets a minimum when one is there."""

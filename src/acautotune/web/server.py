@@ -6,9 +6,9 @@ alive while a stint runs or a model thinks.
 
 Nothing here decides anything the program does not already decide. The cars
 and tracks are the game's own, the profiles are the driver's own files, the
-optimizer is the loop's own sweep, and the chat is the program's own
-conversation. This is the same program the command line is, reached a
-different way.
+optimizer is the command-line staged global search, and the chat is the
+program's own conversation. This is the same program the command line is,
+reached a different way.
 """
 
 from __future__ import annotations
@@ -116,14 +116,11 @@ class _Handler(BaseHTTPRequestHandler):
                 return
         car = str(body.get("car", ""))
         track = str(body.get("track", ""))
-        parameter = str(body.get("parameter", ""))
         laps = int(body.get("laps", 8) or 8)
-        if not car or not track or not parameter:
-            self._send_json({"error": "car, track and parameter are needed"}, 400)
+        if not car or not track:
+            self._send_json({"error": "car and track are needed"}, 400)
             return
-        worker.start_sweep(
-            self.state, _paths(), car, track, parameter, laps
-        )
+        worker.start_global_optimize(self.state, _paths(), car, track, laps)
         self._send_json({"started": True})
 
     def _start_chat(self, body: dict) -> None:

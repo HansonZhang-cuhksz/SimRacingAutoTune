@@ -53,6 +53,83 @@ def start_sweep(
     thread.start()
 
 
+def start_global_optimize(state: PageState, paths, car_id: str, track_id: str, laps: int) -> None:
+    """Run the staged all-parameter optimizer on a worker thread."""
+    thread = threading.Thread(
+        target=_run_global_optimize,
+        args=(state, paths, car_id, track_id, laps),
+        daemon=True,
+    )
+    thread.start()
+
+
+def _run_global_optimize(
+    state: PageState, paths, car_id: str, track_id: str, laps: int
+) -> None:
+    """Invoke the command-line optimizer with the web server's discovered paths."""
+    import json
+    from argparse import Namespace
+
+    with locked():
+        state.run = type(state.run)(
+            running=True,
+            car=car_id,
+            track=track_id,
+            parameter="all declared adjustments",
+            laps=laps,
+            stage="starting global search",
+        )
+    try:
+        from acautotune.cli import cmd_optimize
+
+        with locked():
+            state.run.stage = "global search: vehicle prior and adaptive model"
+        args = Namespace(
+            install=str(paths.install_root),
+            documents=str(paths.documents_root),
+            content_manager=(
+                str(paths.content_manager) if paths.content_manager is not None else None
+            ),
+            car=car_id,
+            track=track_id,
+            layout="",
+            laps=laps,
+            evaluations=24,
+            max_stalled=2,
+            prior_radius=1.0,
+            model_radius=0.25,
+            epsilon=0.0,
+            sensitivity_file=None,
+            bound_noise=0.0,
+            wait=300.0,
+            car_index=0,
+            launch=True,
+        )
+        result = cmd_optimize(args)
+        if result != 0:
+            raise RuntimeError("the global optimizer did not produce a setup")
+        evidence_path = (
+            Path(__file__).resolve().parents[2]
+            / "var"
+            / "optimization"
+            / f"{car_id}__{track_id}.json"
+        )
+        evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+        incumbent = evidence.get("incumbent", {})
+        certificate = evidence.get("certificate", {})
+        with locked():
+            state.run.best_s = incumbent.get("mean_lap_s")
+            state.run.log = str(evidence_path)
+            state.run.stage = f"done: {certificate.get('status', 'best_measured')}"
+    except Exception as error:
+        with locked():
+            state.run.error = str(error)
+    finally:
+        with locked():
+            state.run.running = False
+            state.run.done = True
+
+
 def _run_sweep(
     state: PageState, paths, car_id: str, track_id: str, parameter: str, laps: int
 ) -> None:
