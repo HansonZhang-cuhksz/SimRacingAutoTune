@@ -10,6 +10,7 @@ from acautotune.optimization.bounds import (
 )
 from acautotune.optimization.envelope import (
     build_envelope,
+    certifiable_epsilon,
     estimate_sensitivities,
     lower_bound_at,
     measurements_from_sweep,
@@ -396,3 +397,30 @@ def test_merging_measurement_sets_keeps_the_first_of_a_duplicated_setup():
 
     assert merged == (first, other)
     assert len(notes) == 1
+
+
+def test_the_certifiable_epsilon_is_the_incumbents_worst_against_the_bound():
+    space = _space()
+    measurements = _five_points(space)
+    document = build_envelope(
+        space,
+        measurements,
+        track_id="test_track",
+        driver="project_reference_ai",
+    )
+
+    epsilon = certifiable_epsilon(
+        space, measurements, document["sensitivities"]
+    )
+
+    # The incumbent is the fastest measured setup, (1.0, 0.0) at 70.3 s with
+    # a 0.05 s radius; the strongest promise about the unmeasured grid comes
+    # from the (1, 1) anchor at 70.75 - 1.8 = 68.95 s. The gap is the
+    # smallest epsilon a run holding this envelope could claim.
+    assert epsilon == pytest.approx(70.35 - 68.95)
+
+
+def test_certifiable_epsilon_needs_measurements():
+    space = _space()
+
+    assert certifiable_epsilon(space, (), {"PRESSURE_LF": 0.1, "SPRING_RATE_LF": 0.1}) is None

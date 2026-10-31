@@ -4262,6 +4262,48 @@ and why.
   certificate chain no longer needs anything the project cannot produce
   itself.
 
+### The one-click optimize now certifies when the evidence allows
+
+The GUI's `Find optimal setup` builds the sensitivity envelope from the
+evidence on disk before the car turns a wheel, and hands it to the run when
+it validates — that is the difference between a run that reports
+`best_measured` and one that can claim `certified_epsilon_optimal`. The
+envelope has to exist before the run because the run holds it while it
+drives: it is built from earlier runs and the recorded sweeps, and this
+run's own evidence joins the pile afterwards, so the certificate grows with
+every run even though each run certifies on what came before it. A run
+whose envelope build is refused goes ahead without one and measures the
+fastest setup it tries, claiming nothing about the ones it did not.
+
+### Changed by this work
+
+- `src/acautotune/web/worker.py`: `_build_the_envelope` invokes the same
+  `envelope` command the driver can run by hand and only a fresh, validated
+  result is passed to `optimize --sensitivity-file` — a stale file from an
+  older evidence pile is never picked up by accident.
+- `tests/test_the_gui_envelope.py` is new: the validated envelope is handed
+  to the run with the driver's identity on it, and a refused build means
+  the run goes without.
+
+### The envelope command now says what the evidence could already certify
+
+`acautotune envelope` closes with the number the whole chain exists for:
+the smallest epsilon a run holding this envelope could claim against the
+measured evidence on disk. One region bound covers the whole unmeasured
+grid, so the certificate hangs on one gap — the incumbent's slowest
+plausible lap against the bound's promise about the untested — and that gap
+is the answer. A driver who has just finished a day of sweeps can see,
+before asking the game for anything, whether the evidence already closes
+the question or where the next stint would have to dig.
+
+### Changed by this work
+
+- `src/acautotune/optimization/envelope.py`: `certifiable_epsilon` prices
+  the gap; `acautotune envelope` prints it beside the sensitivities.
+- `tests/test_optimization_envelope.py` gains the gap test, written on the
+  five-point fixture whose arithmetic is exact, and the no-measurements
+  case.
+
 
 
 

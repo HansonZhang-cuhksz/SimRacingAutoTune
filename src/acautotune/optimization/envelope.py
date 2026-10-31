@@ -410,3 +410,47 @@ def merge_measurements(
                 continue
             kept[measurement.point] = measurement
     return tuple(kept.values()), tuple(notes)
+
+
+def certifiable_epsilon(
+    space: SearchSpace,
+    measurements: Iterable[Measurement],
+    sensitivities: Mapping[str, float],
+    *,
+    noise_radius_s: float = 0.0,
+) -> float | None:
+    """The smallest epsilon the measured evidence can already certify.
+
+    With the envelope pricing every unmeasured setup, one region bound covers
+    the whole remaining grid, so the certificate hangs on one number: the
+    gap between the incumbent's slowest plausible lap and the bound's promise
+    about the untested. That gap *is* the smallest epsilon a run holding this
+    envelope could claim. None when there is nothing measured to certify.
+    """
+    from .bounds import lipschitz_region_bounds
+    from .search import certify
+
+    found = tuple(measurements)
+    if not found:
+        return None
+    for measurement in found:
+        space.validate(measurement.point)
+    regions = lipschitz_region_bounds(
+        space, found, sensitivities, noise_radius_s=noise_radius_s
+    )
+    confidence = min(measurement.confidence for measurement in found)
+    certificate = certify(
+        space,
+        found,
+        regions,
+        epsilon_s=0.0,
+        confidence=confidence,
+    )
+    if certificate.certified:
+        return 0.0
+    if certificate.remaining_lower_bound_s is None:
+        return None
+    gap = (
+        certificate.incumbent_upper_s - certificate.remaining_lower_bound_s
+    )
+    return max(0.0, gap)

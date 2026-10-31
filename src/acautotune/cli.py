@@ -1804,6 +1804,7 @@ def cmd_envelope(args: argparse.Namespace) -> int:
     """
     from .optimization.envelope import (
         build_envelope,
+        certifiable_epsilon,
         measurements_from_sweep,
         merge_measurements,
         read_evidence_measurements,
@@ -1915,6 +1916,19 @@ def cmd_envelope(args: argparse.Namespace) -> int:
     )
     for key in space.keys:
         console.print(f"  {key}: {document['sensitivities'][key]:.6g} s per unit")
+    epsilon = certifiable_epsilon(
+        space,
+        measurements,
+        document["sensitivities"],
+        noise_radius_s=args.bound_noise,
+    )
+    if epsilon is not None:
+        console.print(
+            f"[bold]a run holding this envelope certifies the measured setups to "
+            f"epsilon {epsilon:.3f} s[/]"
+        )
+    else:
+        console.print("[dim]nothing measured to certify against yet[/]")
     for note in notes:
         console.print(f"  [yellow]{note}[/]")
     console.print(
