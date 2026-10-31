@@ -4255,12 +4255,25 @@ and why.
 
 ### Next
 
-- The stock-Assetto-Corsa-AI identity remains the open item in the
-  certificate path.
+- The stock-Assetto-Corsa-AI identity is settled later this day by
+  `ADR-0056`: the certificate's driver is the project's reference AI.
 - A live run: drive the sweeps that price the declared parameters, then
   `acautotune envelope`, then `optimize --sensitivity-file` — the
   certificate chain no longer needs anything the project cannot produce
   itself.
+
+### The one open identity question is settled
+
+"Default AI driver" had two readings, and ADR-0053 left the choice open.
+ADR-0056 settles it. The reading the project adopts: by default, an AI
+drives — and the AI is the game's own autopilot on the player's car, the
+reference driver every result already names. The other reading — the
+stock AI opponents — is declined with its reasons on record: their setup
+is not ours to change without writes R8 forbids, their telemetry does not
+exist in the bridge, and the protocol would answer a different question.
+The certificate path's one remaining item is empirical: measured laps
+dense enough for the envelope to validate, which needs the game and the
+owner's consent.
 
 ### The one-click optimize now certifies when the evidence allows
 
