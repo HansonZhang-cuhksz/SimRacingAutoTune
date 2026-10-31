@@ -1,7 +1,7 @@
 import pytest
 
-from acautotune.optimization.telemetry import measurement_from_session
 from acautotune.optimization.search import SearchSpaceError, SetupPoint
+from acautotune.optimization.telemetry import measurement_from_session
 
 
 def test_session_measurement_requires_four_steady_laps(monkeypatch):

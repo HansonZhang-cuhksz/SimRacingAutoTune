@@ -6,7 +6,6 @@ from ..diagnosis.pace import standard_error, steady_laps
 from ..telemetry.features import SessionAnalysis
 from .search import Measurement, SearchSpaceError, SetupPoint
 
-
 MIN_STEADY_LAPS = 4
 SIGNIFICANCE_RADIUS = 2.0
 
