@@ -1802,7 +1802,12 @@ def cmd_envelope(args: argparse.Namespace) -> int:
     refute the estimate against every measurement in turn, and writes the
     envelope document only when nothing refutes it.
     """
-    from .optimization.envelope import build_envelope, read_evidence_measurements
+    from .optimization.envelope import (
+        build_envelope,
+        measurements_from_sweep,
+        merge_measurements,
+        read_evidence_measurements,
+    )
     from .optimization.search import SearchSpace, SearchSpaceError
 
     paths = _paths(args)
@@ -1833,10 +1838,10 @@ def cmd_envelope(args: argparse.Namespace) -> int:
             return 1
         evidence_paths = [default]
 
-    measurements = []
+    evidence_measurements = []
     try:
         for evidence_path in evidence_paths:
-            measurements.extend(
+            evidence_measurements.extend(
                 read_evidence_measurements(
                     evidence_path,
                     space=space,
@@ -1849,10 +1854,43 @@ def cmd_envelope(args: argparse.Namespace) -> int:
         console.print(f"[red]{error}[/]")
         return 1
 
+    # Sweeps are the dense evidence per adjustment: several values with
+    # everything else held still. The ones this car and track hold in the
+    # atlas are rebuilt into full setups and judged by the same gate as the
+    # optimize evidence.
+    notes: list[str] = []
+    sweep_measurements = []
+    if not args.no_sweeps:
+        from .diagnosis.atlas import Atlas
+
+        atlas_path = (
+            Path(__file__).resolve().parents[2]
+            / "var"
+            / "atlas"
+            / f"{args.car}__{args.track}.json"
+        )
+        atlas = Atlas.load(atlas_path)
+        for sweep in atlas.sweeps:
+            if (
+                sweep.car_id.casefold() != args.car.casefold()
+                or sweep.track_id.casefold() != args.track.casefold()
+            ):
+                continue
+            found, sweep_notes = measurements_from_sweep(
+                space, sweep, driver=args.driver
+            )
+            sweep_measurements.extend(found)
+            notes.extend(sweep_notes)
+
+    measurements, merge_notes = merge_measurements(
+        tuple(evidence_measurements), tuple(sweep_measurements)
+    )
+    notes.extend(merge_notes)
+
     try:
         document = build_envelope(
             space,
-            tuple(measurements),
+            measurements,
             track_id=args.track,
             driver=args.driver,
             noise_radius_s=args.bound_noise,
@@ -1871,8 +1909,14 @@ def cmd_envelope(args: argparse.Namespace) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
     console.print(f"[green]written[/] {out}")
+    console.print(
+        f"[dim]evidence: {len(evidence_measurements)} measured setups from the "
+        f"evidence files, {len(sweep_measurements)} rebuilt from sweeps[/]"
+    )
     for key in space.keys:
         console.print(f"  {key}: {document['sensitivities'][key]:.6g} s per unit")
+    for note in notes:
+        console.print(f"  [yellow]{note}[/]")
     console.print(
         "[dim]the envelope survived every held-out check in this evidence; that "
         "is an empirical gate, not a proof for untested setups[/]"
@@ -2375,6 +2419,7 @@ def cmd_sweep(args: argparse.Namespace) -> int:
     channel.write_drive(True)
 
     points: list[Point] = []
+    stored_by_value: dict[float, dict[str, float]] = {}
     session_control = SessionControl()
     notes: list[str] = []
     best_log: Path | None = None
@@ -2433,6 +2478,15 @@ def cmd_sweep(args: argparse.Namespace) -> int:
                     f"{key} was not in the setup after it was set; the sweep cannot "
                     "ask the car for a value it does not have"
                 )
+            # The stored values the car was asked for, kept beside the point so
+            # the point can be rebuilt into the setup that was in the car. The
+            # envelope generator prices full setup points, and a record that
+            # cannot say what the other parameters held is not evidence.
+            stored_by_value[value] = {key: stored}
+            if partner is not None:
+                partner_stored = changed.get(partner.key)
+                if partner_stored is not None:
+                    stored_by_value[value][partner.key] = partner_stored
             answer = ask_for_the_setup_change(key, stored, index)
             if answer is None:
                 notes.append(
@@ -2615,10 +2669,13 @@ def cmd_sweep(args: argparse.Namespace) -> int:
                     steady_laps=point.steady_laps,
                     pressures=point.pressures,
                     pressures_samples=point.pressures_samples,
+                    stored=stored_by_value.get(point.value, {}),
                 )
                 for point in sweep.points
             ),
             notes=sweep.notes,
+            base=dict(base.values),
+            driver="project_reference_ai",
         )
     )
     console.print(f"[dim]recorded in {atlas_path}[/]")
@@ -4989,6 +5046,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=0.0,
         help="additional lap-time noise allowance the envelope is validated with",
+    )
+    envelope_cmd.add_argument(
+        "--no-sweeps",
+        action="store_true",
+        help="use only the optimization evidence; do not rebuild measured setups "
+        "from the sweeps this car and track hold in the atlas",
     )
     envelope_cmd.set_defaults(func=cmd_envelope)
 

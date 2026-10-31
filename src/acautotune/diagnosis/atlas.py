@@ -173,6 +173,11 @@ class Swept:
     steady_laps: tuple[float, ...] = ()
     pressures: tuple[tuple[float, float, float, float], ...] = ()
     pressures_samples: int = 0
+    #: The stored setup values this point ran with, for the swept key and its
+    #: axle partner, exactly as the game received them. A record without them
+    #: cannot be rebuilt into the setup that was in the car, so it cannot
+    #: feed the envelope generator.
+    stored: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -188,6 +193,14 @@ class SweepRecord:
     compound: str = ""
     air_temperature_c: float | None = None
     track_temperature_c: float | None = None
+    #: The full setup the sweep started from, in stored values, so every
+    #: point can be rebuilt into the setup that was in the car. Sweeps
+    #: recorded before the field existed carry nothing, and they are not
+    #: evidence for a certificate that prices full setup points.
+    base: dict[str, float] = field(default_factory=dict)
+    #: Who drove. The envelope is built for one named driver, and a sweep
+    #: that does not say who drove it is not evidence for any of them.
+    driver: str = ""
 
     @property
     def timed(self) -> tuple[Swept, ...]:
@@ -818,6 +831,8 @@ def _sweep_from_json(entry: object, path: Path, index: int) -> SweepRecord:
         compound=_optional_text(entry, "compound", path, where, ""),
         air_temperature_c=_optional_number(entry, "air_temperature_c", path, where),
         track_temperature_c=_optional_number(entry, "track_temperature_c", path, where),
+        base=_setup(entry.get("base"), path, where),
+        driver=_optional_text(entry, "driver", path, where, ""),
     )
 
 
@@ -855,6 +870,7 @@ def _swept_from_json(entry: object, path: Path, where: str, index: int) -> Swept
         steady_laps=_numbers(entry, "steady_laps", path, spot),
         pressures=tuple(pressure_rows),
         pressures_samples=0 if pressure_samples is None else int(pressure_samples),
+        stored=_setup(entry.get("stored"), path, spot),
     )
 
 
@@ -877,6 +893,7 @@ def _sweep_to_json(sweep: SweepRecord) -> dict[str, object]:
                 "steady_laps": [_round(lap) for lap in point.steady_laps],
                 "pressures": [[_round(v) for v in row] for row in point.pressures],
                 "pressures_samples": point.pressures_samples,
+                "stored": {key: _round(value) for key, value in point.stored.items()},
             }
             for point in sweep.points
         ],
@@ -884,6 +901,8 @@ def _sweep_to_json(sweep: SweepRecord) -> dict[str, object]:
         "compound": sweep.compound,
         "air_temperature_c": _round(sweep.air_temperature_c),
         "track_temperature_c": _round(sweep.track_temperature_c),
+        "base": {key: _round(value) for key, value in sweep.base.items()},
+        "driver": sweep.driver,
     }
 
 

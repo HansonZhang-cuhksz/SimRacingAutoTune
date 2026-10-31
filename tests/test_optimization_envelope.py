@@ -12,6 +12,8 @@ from acautotune.optimization.envelope import (
     build_envelope,
     estimate_sensitivities,
     lower_bound_at,
+    measurements_from_sweep,
+    merge_measurements,
     read_evidence_measurements,
     validate_envelope,
 )
@@ -144,11 +146,14 @@ def test_a_built_envelope_loads_covers_the_grid_and_certifies(tmp_path: Path):
         driver="project_reference_ai",
     )
     regions = lipschitz_region_bounds(space, measurements, sensitivities)
+    # Full attribution gives every differing axis the whole rise, so the
+    # bound is deliberately weaker than the single-parameter estimate; the
+    # tolerance has to clear that.
     certificate = certify(
         space,
         measurements,
         regions,
-        epsilon_s=0.75,
+        epsilon_s=1.5,
         confidence=0.95,
     )
 
@@ -276,3 +281,118 @@ def test_the_lower_bound_is_the_strongest_anchor_claim():
     from_the_springs = 71.0 - 0.8 * 1.0
     from_the_pressure = 70.6 - 0.1 - 1.1 * 1.0
     assert bound == pytest.approx(max(from_the_springs, from_the_pressure))
+
+
+def test_a_pair_differing_in_two_parameters_gives_each_axis_the_full_rise():
+    space = _space()
+    first = _measured(space, 1.0, 1.0, 70.0, radius=0.0)
+    second = _measured(space, 2.0, 2.0, 71.0, radius=0.0)
+
+    estimates = estimate_sensitivities(space, (first, second))
+
+    assert estimates["PRESSURE_LF"] == pytest.approx(1.0)
+    assert estimates["SPRING_RATE_LF"] == pytest.approx(1.0)
+
+
+def _sweep(base, driver, points):
+    from acautotune.diagnosis.atlas import SweepRecord
+
+    return SweepRecord(
+        car_id="test_car",
+        track_id="test_track",
+        parameter="PRESSURE_LF",
+        measured_at="2026-11-01T00:00:00",
+        points=points,
+        base=base,
+        driver=driver,
+    )
+
+
+def test_a_sweep_rebuilds_into_full_measured_setups():
+    from acautotune.diagnosis.atlas import Swept
+
+    space = _space()
+    record = _sweep(
+        {"PRESSURE_LF": 1.0, "SPRING_RATE_LF": 1.0},
+        "project_reference_ai",
+        (
+            Swept(
+                value=23.0,
+                best_lap_s=71.0,
+                laps=4,
+                stored={"PRESSURE_LF": 2.0},
+                steady_laps=(71.0, 71.1, 71.2, 71.1),
+            ),
+        ),
+    )
+
+    found, notes = measurements_from_sweep(
+        space, record, driver="project_reference_ai"
+    )
+
+    assert notes == ()
+    assert len(found) == 1
+    assert found[0].point == space.point(
+        {"PRESSURE_LF": 2.0, "SPRING_RATE_LF": 1.0}
+    )
+    assert found[0].mean_lap_s == pytest.approx(71.1)
+
+
+def test_a_sweep_with_no_driver_no_base_or_too_few_laps_is_left_out():
+    from acautotune.diagnosis.atlas import Swept
+
+    space = _space()
+    driverless = _sweep(
+        {"PRESSURE_LF": 1.0, "SPRING_RATE_LF": 1.0},
+        "",
+        (),
+    )
+    found, notes = measurements_from_sweep(
+        space, driverless, driver="project_reference_ai"
+    )
+    assert found == ()
+    assert len(notes) == 1
+
+    other_driver = _sweep(
+        {"PRESSURE_LF": 1.0, "SPRING_RATE_LF": 1.0},
+        "someone_else",
+        (),
+    )
+    found, notes = measurements_from_sweep(space, other_driver, driver="project_reference_ai")
+    assert found == ()
+    assert len(notes) == 1
+
+    baseless = _sweep({}, "project_reference_ai", ())
+    found, notes = measurements_from_sweep(
+        space, baseless, driver="project_reference_ai"
+    )
+    assert found == ()
+    assert len(notes) == 1
+
+    sparse = _sweep(
+        {"PRESSURE_LF": 1.0, "SPRING_RATE_LF": 1.0},
+        "project_reference_ai",
+        (
+            Swept(
+                value=23.0,
+                laps=2,
+                stored={"PRESSURE_LF": 2.0},
+                steady_laps=(71.0, 71.2),
+            ),
+        ),
+    )
+    found, notes = measurements_from_sweep(space, sparse, driver="project_reference_ai")
+    assert found == ()
+    assert len(notes) == 1
+
+
+def test_merging_measurement_sets_keeps_the_first_of_a_duplicated_setup():
+    space = _space()
+    first = Measurement(space.baseline, 70.0, 0.1, 8, 0.99)
+    again = Measurement(space.baseline, 70.2, 0.1, 8, 0.99)
+    other = _measured(space, 2.0, 1.0, 70.6, radius=0.1)
+
+    merged, notes = merge_measurements((first, other), (again,))
+
+    assert merged == (first, other)
+    assert len(notes) == 1

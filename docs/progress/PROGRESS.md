@@ -4203,6 +4203,65 @@ setups.
   persisted in a form it can read, and they are the denser evidence per
   parameter.
 
+## 2026-11-01 — P7: sweep evidence feeds the envelope
+
+The envelope generator now reads the controlled experiments too, not only
+what the optimizer happened to measure. A sweep is the denser evidence per
+adjustment — several values with everything else held still — and the atlas
+already kept each point's steady laps. What it did not keep was the setup
+the point ran in: the sweep record gains `base`, the full starting setup in
+stored values, and each point gains `stored`, the values the car was asked
+for, for the swept key and its axle partner. The record also gains the
+driver. Old sweeps read with these fields empty and are skipped with a
+named reason rather than guessed at.
+
+`acautotune envelope` merges the two evidence sources: the optimization
+evidence files first, then the sweeps this car and track hold in the atlas,
+rebuilt into full measured setups (`--no-sweeps` opts out). Duplicate setups
+across the groups keep the first group and every dropped duplicate is
+named.
+
+The estimator's pair rule relaxed to take the evidence in: a pair's rise is
+attributed to every axis the two setups differ in, at each axis's physical
+distance, which keeps the one condition a Lipschitz bound has to meet —
+the weighted reach pays for every measured rise — with room. It is the
+conservative direction on purpose: over-attribution weakens the
+certificate, under-attribution would break it. A parameter whose only
+evidence is axle-coupled sweeps gets an upper bound; one with
+single-parameter optimize evidence keeps its tighter slope.
+
+A rebuilt sweep point is evidence only when it can say what setup it was:
+no stored values, too few steady laps, a missing or mismatched driver, or a
+setup outside the search grid — each is left out with a note saying which
+and why.
+
+`ADR-0055`.
+
+### Landed
+
+- `src/acautotune/diagnosis/atlas.py`: `SweepRecord` gains `base` and
+  `driver`, `Swept` gains `stored`, with readers that default old records
+  to empty and refuse malformed values.
+- `src/acautotune/cli.py`: `sweep` records the base setup, the driver and
+  each point's stored values; `envelope` merges the atlas sweeps for this
+  car and track into the evidence, prints the counts and every note.
+- `src/acautotune/optimization/envelope.py`: `measurements_from_sweep`
+  rebuilds recorded sweeps into full measurements with named skip reasons,
+  `merge_measurements` joins evidence groups keeping the first of each
+  duplicated setup, and the estimator attributes a pair's rise to every
+  differing axis.
+- `tests/test_optimization_envelope.py` gains the tests over two-parameter
+  attribution, the sweep rebuild, the skip reasons, and the merge.
+
+### Next
+
+- The stock-Assetto-Corsa-AI identity remains the open item in the
+  certificate path.
+- A live run: drive the sweeps that price the declared parameters, then
+  `acautotune envelope`, then `optimize --sensitivity-file` — the
+  certificate chain no longer needs anything the project cannot produce
+  itself.
+
 
 
 

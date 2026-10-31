@@ -62,19 +62,25 @@ def estimate_sensitivities(
 ) -> dict[str, float]:
     """Upper-bound each parameter's lap-time sensitivity from measured pairs.
 
-    A pair of setups that differs in exactly one parameter gives one slope
-    candidate: the absolute lap-time difference, inflated by both confidence
-    radii, over the physical distance between the two stored values. The
-    largest candidate wins, scaled by `margin`. The radii are added because a
-    Lipschitz constant must cover the true slope, and the measured difference
-    can fall short of it by the noise on both points. A parameter with no
-    measured pair has no evidence and the estimate refuses rather than
-    inventing a sensitivity for it.
+    A pair of setups gives one rise: the absolute lap-time difference,
+    inflated by both confidence radii. The rise is attributed to every axis
+    the two setups differ in, each at that axis's own physical distance,
+    because a Lipschitz bound is safe only while the weighted reach can pay
+    for every measured rise (``sum(s_i * d_i) >= rise``), and giving the
+    whole rise to each differing axis satisfies that with room. It is the
+    conservative direction: an attribution that is too large weakens the
+    certificate, and one that is too small would break it.
+
+    Swept adjustments move both corners of an axle together, so their pairs
+    differ in two parameters and the full rise lands on each; a parameter
+    whose only evidence is single-parameter optimize stints still gets its
+    own, tighter slope from those pairs. A parameter with no pair at all has
+    no evidence and the estimate refuses rather than inventing a sensitivity
+    for it.
     """
     if margin < 1.0 or not math.isfinite(margin):
         raise SearchSpaceError("the margin must be finite and at least 1")
     found = _checked_measurements(space, measurements)
-    width = len(space.axes)
     estimates: dict[str, float] = {}
     for index, axis in enumerate(space.axes):
         candidates: list[float] = []
@@ -82,12 +88,6 @@ def estimate_sensitivities(
             for second in range(first + 1, len(found)):
                 before, after = found[first], found[second]
                 if before.point.values[index] == after.point.values[index]:
-                    continue
-                if any(
-                    before.point.values[other] != after.point.values[other]
-                    for other in range(width)
-                    if other != index
-                ):
                     continue
                 distance = abs(
                     axis.parameter.to_physical(before.point.values[index])
@@ -103,7 +103,7 @@ def estimate_sensitivities(
                 candidates.append(rise / distance)
         if not candidates:
             raise SearchSpaceError(
-                f"no measured pair differs only in {axis.key}; the sensitivity "
+                f"no measured pair differs in {axis.key}; the sensitivity "
                 "cannot be estimated from this evidence, and none is invented"
             )
         estimates[axis.key] = max(candidates) * margin
@@ -311,3 +311,102 @@ def read_evidence_measurements(
                 f"the evidence holds a malformed measurement: {error}"
             ) from error
     return tuple(found)
+
+
+# A sweep is the densest evidence there is for one adjustment: several values
+# with everything else held still. The atlas keeps each point's steady laps
+# and, for sweeps recorded since the envelope generator existed, the stored
+# values the car ran. Rebuilding a point into a full setup costs that pair of
+# records; without them the point cannot say what the other parameters held,
+# and a setup point that cannot name its own parameters is not evidence.
+
+def measurements_from_sweep(
+    space: SearchSpace,
+    sweep,
+    *,
+    driver: str,
+) -> tuple[tuple[Measurement, ...], tuple[str, ...]]:
+    """Rebuild the measured setups of one recorded sweep.
+
+    A point is left out, with a note saying why, when the record cannot say
+    what setup was in the car, when it has too few steady laps to price, when
+    the driver is not the one this envelope is for, or when the rebuilt setup
+    is not on this run's search grid.
+    """
+    from ..diagnosis.atlas import SweepRecord
+    from ..diagnosis.pace import standard_error
+    from .telemetry import MIN_STEADY_LAPS, SIGNIFICANCE_RADIUS
+
+    if not isinstance(sweep, SweepRecord):
+        raise SearchSpaceError("a sweep record is required")
+    if not sweep.driver:
+        return (), (
+            f"the sweep of {sweep.parameter} from {sweep.measured_at} does not say "
+            "who drove it, so it is not evidence for any driver",
+        )
+    if sweep.driver != driver:
+        return (), (
+            f"the sweep of {sweep.parameter} from {sweep.measured_at} was driven by "
+            f"{sweep.driver}, not {driver}",
+        )
+    if not sweep.base:
+        return (), (
+            f"the sweep of {sweep.parameter} from {sweep.measured_at} does not say "
+            "what setup it started from, so its points cannot be rebuilt",
+        )
+
+    found: list[Measurement] = []
+    notes: list[str] = []
+    for point in sweep.points:
+        label = f"{sweep.parameter} = {point.value:g} of the sweep from {sweep.measured_at}"
+        if not point.stored:
+            notes.append(f"{label} does not say what setup it ran, so it is left out")
+            continue
+        if len(point.steady_laps) < MIN_STEADY_LAPS:
+            notes.append(
+                f"{label} has {len(point.steady_laps)} steady laps, fewer than the "
+                f"{MIN_STEADY_LAPS} a measurement needs, so it is left out"
+            )
+            continue
+        values = {**sweep.base, **point.stored}
+        try:
+            built = space.point(values)
+        except SearchSpaceError as error:
+            notes.append(f"{label} is left out: {error}")
+            continue
+        mean = sum(point.steady_laps) / len(point.steady_laps)
+        radius = SIGNIFICANCE_RADIUS * standard_error(point.steady_laps)
+        found.append(
+            Measurement(
+                built,
+                mean,
+                radius,
+                len(point.steady_laps),
+                0.95,
+            )
+        )
+    return tuple(found), tuple(notes)
+
+
+def merge_measurements(
+    *groups: Iterable[Measurement],
+) -> tuple[tuple[Measurement, ...], tuple[str, ...]]:
+    """Join measurement sets, keeping the first of each duplicated setup.
+
+    The same setup appears in more than one source routinely: a sweep
+    includes the value the car was already on, and an optimize run measures
+    the baseline. The first group wins, and every dropped duplicate is named
+    in a note rather than silently discarded.
+    """
+    kept: dict[SetupPoint, Measurement] = {}
+    notes: list[str] = []
+    for group in groups:
+        for measurement in group:
+            if measurement.point in kept:
+                notes.append(
+                    f"{measurement.point.values} was measured more than once; "
+                    "the first measurement is kept"
+                )
+                continue
+            kept[measurement.point] = measurement
+    return tuple(kept.values()), tuple(notes)
