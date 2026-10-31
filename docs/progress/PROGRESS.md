@@ -4327,3 +4327,22 @@ the question or where the next stint would have to dig.
 
 
 
+### The command line gets the page's head start
+
+`optimize --envelope` does from the terminal what the one-click optimize
+does from the page: build the sensitivity envelope from the evidence on
+disk before the car turns a wheel, and certify the run with it when it
+validates. A run whose build is refused goes ahead and reports
+`best_measured`, claiming nothing about the setups it never tried. A
+`--sensitivity-file` named explicitly always wins over the convenience
+build, because a file the driver picked is a choice, not a default.
+
+### Changed by this work
+
+- `src/acautotune/cli.py`: `_envelope_before_the_run` builds the envelope
+  through the same `envelope` command the driver can run by hand; the
+  `optimize` command gains the `--envelope` flag.
+- `tests/test_the_optimize_envelope_flag.py` is new: the flag builds and
+  names the envelope, without it nothing is built, and a refused build
+  means the run goes without.
+

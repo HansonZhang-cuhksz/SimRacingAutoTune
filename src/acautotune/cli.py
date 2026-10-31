@@ -1647,6 +1647,44 @@ def _start_the_game_if_asked(paths: AcPaths, args) -> bool:
     return True
 
 
+def _envelope_before_the_run(args: argparse.Namespace) -> str | None:
+    """Build the sensitivity envelope from the evidence on disk, if asked and if it validates.
+
+    This is the same head start the page gives a run: the envelope prices
+    every setup the run will not drive, and it has to exist before the car
+    turns a wheel because the run holds it while it drives. A build that is
+    refused is not an error here — the run goes ahead and reports
+    best_measured, claiming nothing about the setups it never tried.
+    """
+    if not getattr(args, "envelope", False):
+        return None
+    envelope_args = argparse.Namespace(
+        install=args.install,
+        documents=args.documents,
+        content_manager=args.content_manager,
+        car=args.car,
+        track=args.track,
+        driver="project_reference_ai",
+        evidence=(),
+        out=None,
+        margin=1.0,
+        bound_noise=args.bound_noise,
+        no_sweeps=False,
+    )
+    if cmd_envelope(envelope_args) != 0:
+        console.print(
+            "[dim]no validated envelope could be built; the run will report "
+            "best_measured[/]"
+        )
+        return None
+    return str(
+        Path(__file__).resolve().parents[2]
+        / "var"
+        / "envelopes"
+        / f"{args.car}__{args.track}.json"
+    )
+
+
 def cmd_optimize(args: argparse.Namespace) -> int:
     """Search legal setup changes with the Assetto Corsa autopilot."""
     from .ac.acd import AcdError
@@ -1692,8 +1730,16 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     proposal_model = GaussianResidualPredictor(space, prior)
     regions = ()
     assumptions = ["project reference AI driver", "fixed session conditions"]
-    if args.sensitivity_file:
-        sensitivity_path = Path(args.sensitivity_file)
+    sensitivity_path = args.sensitivity_file
+    if args.envelope and not sensitivity_path:
+        # The same head start the page gives a run: build the envelope from
+        # the evidence on disk, and certify on what came before this run. A
+        # file named explicitly always wins over the convenience build.
+        built = _envelope_before_the_run(args)
+        if built is not None:
+            sensitivity_path = built
+    if sensitivity_path:
+        sensitivity_path = Path(sensitivity_path)
         try:
             sensitivities = load_validated_sensitivity_envelope(
                 sensitivity_path,
@@ -5020,6 +5066,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--sensitivity-file",
         help="JSON envelope with validated=true, matching car_id/track_id/driver, "
         "and sensitivities in seconds per physical unit",
+    )
+    optimize_cmd.add_argument(
+        "--envelope",
+        action="store_true",
+        help="build the sensitivity envelope from the evidence on disk before driving, "
+        "and certify the run with it when it validates; without it the run reports "
+        "best_measured",
     )
     optimize_cmd.add_argument(
         "--bound-noise",
