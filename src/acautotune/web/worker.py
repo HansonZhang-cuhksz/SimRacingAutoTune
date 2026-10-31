@@ -63,6 +63,43 @@ def start_global_optimize(state: PageState, paths, car_id: str, track_id: str, l
     thread.start()
 
 
+def _build_the_envelope(paths, car_id: str, track_id: str) -> Path | None:
+    """Build the sensitivity envelope from the evidence on disk, if it validates.
+
+    The command is the same one the driver can run by hand; it refuses when
+    the evidence is too sparse or refutes the estimate, and this run then
+    goes ahead without a certificate, measuring the fastest setup it tries
+    and not claiming more.
+    """
+    from argparse import Namespace
+
+    from acautotune.cli import cmd_envelope
+
+    args = Namespace(
+        install=str(paths.install_root),
+        documents=str(paths.documents_root),
+        content_manager=(
+            str(paths.content_manager) if paths.content_manager is not None else None
+        ),
+        car=car_id,
+        track=track_id,
+        driver="project_reference_ai",
+        evidence=(),
+        out=None,
+        margin=1.0,
+        bound_noise=0.0,
+        no_sweeps=False,
+    )
+    if cmd_envelope(args) != 0:
+        return None
+    return (
+        Path(__file__).resolve().parents[2]
+        / "var"
+        / "envelopes"
+        / f"{car_id}__{track_id}.json"
+    )
+
+
 def _run_global_optimize(
     state: PageState, paths, car_id: str, track_id: str, laps: int
 ) -> None:
@@ -80,6 +117,17 @@ def _run_global_optimize(
             stage="starting global search",
         )
     try:
+        # The envelope is what upgrades the run's certificate from
+        # best_measured to certified: it prices every setup the run never
+        # drives. It is built from the evidence already on disk -- earlier
+        # runs and the recorded sweeps -- before the car turns a wheel,
+        # because the run has to hold the envelope while it drives. This
+        # run's own evidence joins the pile afterwards, so the certificate
+        # grows with every run even though one run certifies on what came
+        # before it.
+        with locked():
+            state.run.stage = "global search: building the sensitivity envelope"
+        envelope_path = _build_the_envelope(paths, car_id, track_id)
         from acautotune.cli import cmd_optimize
 
         with locked():
@@ -99,7 +147,7 @@ def _run_global_optimize(
             prior_radius=1.0,
             model_radius=0.25,
             epsilon=0.0,
-            sensitivity_file=None,
+            sensitivity_file=str(envelope_path) if envelope_path is not None else None,
             bound_noise=0.0,
             wait=300.0,
             car_index=0,
