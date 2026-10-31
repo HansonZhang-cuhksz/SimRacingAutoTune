@@ -28,8 +28,16 @@ def load_validated_sensitivity_envelope(
     car_id: str,
     track_id: str,
     driver: str,
+    noise_radius_s: float = 0.0,
 ) -> dict[str, float]:
-    """Read and identify-check a sensitivity envelope for one optimization run."""
+    """Read and identify-check a sensitivity envelope for one optimization run.
+
+    `noise_radius_s` is the additional noise allowance this run will subtract
+    from every bound. An envelope validated under a larger allowance cannot be
+    used with a smaller one: the held-out checks that earned its validated
+    flag ran with the larger allowance, and a run that subtracts less noise
+    makes stronger promises than were checked.
+    """
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
@@ -49,6 +57,25 @@ def load_validated_sensitivity_envelope(
         raise SearchSpaceError(
             "the sensitivity envelope must contain a sensitivities object "
             "mapping every declared parameter to seconds per physical unit"
+        )
+    validated_noise = document.get("noise_radius_s", 0.0)
+    try:
+        validated_noise = float(validated_noise)
+    except (TypeError, ValueError) as error:
+        raise SearchSpaceError(
+            "the sensitivity envelope noise radius must be numeric"
+        ) from error
+    if validated_noise < 0.0 or not math.isfinite(validated_noise):
+        raise SearchSpaceError(
+            "the sensitivity envelope noise radius must be finite and non-negative"
+        )
+    if noise_radius_s < 0.0 or not math.isfinite(noise_radius_s):
+        raise SearchSpaceError("the noise radius must be finite and non-negative")
+    if validated_noise > noise_radius_s:
+        raise SearchSpaceError(
+            f"the envelope was validated with a noise allowance of "
+            f"{validated_noise:.3f} s; a run offering {noise_radius_s:.3f} s makes "
+            "stronger promises than were checked"
         )
     return _normalise_sensitivities(sensitivities)
 

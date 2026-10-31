@@ -4142,6 +4142,67 @@ optimizer as the command line. It no longer runs the older one-adjustment sweep;
 the page reports the result, certificate status and certificate reason from the
 shared evidence JSON.
 
+## 2026-11-01 — P7: the envelope now generates itself
+
+The certificate could consume a validated sensitivity envelope but nothing
+produced one; the `certified_epsilon_optimal` outcome was unreachable in
+practice. `acautotune envelope --car ... --track ...` now builds the envelope
+from the measured evidence an optimize run recorded, and the certificate path
+runs end to end inside the project: measured evidence in, envelope out,
+certificate up.
+
+The estimate takes every measured pair of setups that differs in one parameter
+alone and keeps the largest slope, inflated by both confidence radii so the
+noise cannot read as physics, in the car's physical units. A parameter with no
+measured pair gets no invented sensitivity: the command refuses and names the
+parameter.
+
+The gate is refutation, and it is built so an outlier cannot clear itself.
+Every measurement is held out in turn, the sensitivities are re-estimated from
+the anchors it left behind, and the strongest lower bound those anchors give
+it is compared with the fastest lap its own measurement still allows. A bound
+above that refutes the envelope and nothing is written. Evidence too sparse to
+estimate around a held-out point is a refusal, not a skipped check. The
+document that ships carries the all-data estimate, which is a maximum over all
+pairs and can only be at least what every check ran with, so the certificate
+receives a more conservative envelope than the one that survived.
+
+The document records the noise allowance it was validated with, and the loader
+refuses an optimize run whose `--bound-noise` is smaller: a run that subtracts
+less noise than the validation allowed makes stronger promises than were
+checked. The validation is empirical and the document says so on its face — it
+proves consistency with everything measured, not a property of untested
+setups.
+
+`ADR-0054`.
+
+### Landed
+
+- `src/acautotune/optimization/envelope.py`: pair-slope estimation with radius
+  inflation and per-parameter refusal, leave-one-out refutation with
+  per-held-out re-estimation, the document builder, and the evidence reader
+  with car/track/driver identity checks.
+- `src/acautotune/optimization/bounds.py`: the loader checks the envelope's
+  validated noise allowance against the run's.
+- `src/acautotune/cli.py`: the `envelope` command reads the run's evidence
+  JSON (or `--evidence` files), checks identity, and writes
+  `var/envelopes/<car>__<track>.json`; `optimize --sensitivity-file` passes its
+  `--bound-noise` to the loader.
+- `tests/test_optimization_envelope.py` is new: twelve tests over the slope
+  estimate, the margin, the refusal for a parameter without a pair, refutation
+  by a held-out lap, the sparse-evidence refusal, the loader round trip, the
+  end-to-end certified certificate from generated evidence, the noise
+  allowance check, and the evidence reader's identity and grid checks.
+
+### Next
+
+- The stock-Assetto-Corsa-AI identity remains open: an envelope generated
+  from `project_reference_ai` evidence names that driver, and the optimizer
+  under another driver refuses it.
+- The generator reads optimization evidence only; sweep results are not yet
+  persisted in a form it can read, and they are the denser evidence per
+  parameter.
+
 
 
 

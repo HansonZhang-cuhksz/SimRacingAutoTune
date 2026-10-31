@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import json
 import sys
 import time
 from dataclasses import dataclass
@@ -1699,6 +1700,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
                 car_id=args.car,
                 track_id=args.track,
                 driver="project_reference_ai",
+                noise_radius_s=args.bound_noise,
             )
         except SearchSpaceError as error:
             console.print(f"[red]{error}[/]")
@@ -1787,6 +1789,94 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     certificate = artifact.run.certificate
     console.print(f"certificate: {certificate.status}")
     console.print(f"certificate reason: {certificate.reason}")
+    return 0
+
+
+def cmd_envelope(args: argparse.Namespace) -> int:
+    """Build a validated sensitivity envelope from measured optimization evidence.
+
+    The certificate layer needs to know how much one physical unit of each
+    adjustment can be worth before it can say anything about the setups it
+    never drove. This command estimates that from the setups the optimizer
+    already measured — pairs that differ in one parameter only — tries to
+    refute the estimate against every measurement in turn, and writes the
+    envelope document only when nothing refutes it.
+    """
+    from .optimization.envelope import build_envelope, read_evidence_measurements
+    from .optimization.search import SearchSpace, SearchSpaceError
+
+    paths = _paths(args)
+    spec = read_car(paths.install_root, args.car)
+    setup = _fitted_setup(paths, args.car)
+    if setup is None:
+        console.print(f"[red]no fitted setup was found for {args.car}[/]")
+        return 1
+    try:
+        space = SearchSpace.from_car(spec, setup)
+    except SearchSpaceError as error:
+        console.print(f"[red]{error}[/]")
+        return 1
+
+    evidence_paths = [Path(raw) for raw in args.evidence]
+    if not evidence_paths:
+        default = (
+            Path(__file__).resolve().parents[2]
+            / "var"
+            / "optimization"
+            / f"{args.car}__{args.track}.json"
+        )
+        if not default.exists():
+            console.print(
+                f"[red]no evidence file was found at {default}; run optimize first "
+                "or name the evidence with --evidence[/]"
+            )
+            return 1
+        evidence_paths = [default]
+
+    measurements = []
+    try:
+        for evidence_path in evidence_paths:
+            measurements.extend(
+                read_evidence_measurements(
+                    evidence_path,
+                    space=space,
+                    car_id=args.car,
+                    track_id=args.track,
+                    driver=args.driver,
+                )
+            )
+    except SearchSpaceError as error:
+        console.print(f"[red]{error}[/]")
+        return 1
+
+    try:
+        document = build_envelope(
+            space,
+            tuple(measurements),
+            track_id=args.track,
+            driver=args.driver,
+            noise_radius_s=args.bound_noise,
+            margin=args.margin,
+        )
+    except SearchSpaceError as error:
+        console.print(f"[red]{error}[/]")
+        return 1
+
+    out = Path(args.out) if args.out else (
+        Path(__file__).resolve().parents[2]
+        / "var"
+        / "envelopes"
+        / f"{args.car}__{args.track}.json"
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    console.print(f"[green]written[/] {out}")
+    for key in space.keys:
+        console.print(f"  {key}: {document['sensitivities'][key]:.6g} s per unit")
+    console.print(
+        "[dim]the envelope survived every held-out check in this evidence; that "
+        "is an empirical gate, not a proof for untested setups[/]"
+    )
     return 0
 
 
@@ -4870,6 +4960,37 @@ def build_parser() -> argparse.ArgumentParser:
     optimize_cmd.add_argument("--car-index", type=int, default=0)
     optimize_cmd.add_argument("--launch", action="store_true")
     optimize_cmd.set_defaults(func=cmd_optimize)
+
+    envelope_cmd = sub.add_parser(
+        "envelope",
+        help="build a validated sensitivity envelope from measured optimization evidence",
+    )
+    envelope_cmd.add_argument("--car", required=True)
+    envelope_cmd.add_argument("--track", required=True)
+    envelope_cmd.add_argument("--driver", default="project_reference_ai")
+    envelope_cmd.add_argument(
+        "--evidence",
+        nargs="+",
+        default=(),
+        help="optimization evidence JSON files; the run's own evidence file is the default",
+    )
+    envelope_cmd.add_argument(
+        "--out",
+        help="where to write the envelope; var/envelopes/<car>__<track>.json is the default",
+    )
+    envelope_cmd.add_argument(
+        "--margin",
+        type=float,
+        default=1.0,
+        help="a safety multiplier on the estimated sensitivities; below 1 is refused",
+    )
+    envelope_cmd.add_argument(
+        "--bound-noise",
+        type=float,
+        default=0.0,
+        help="additional lap-time noise allowance the envelope is validated with",
+    )
+    envelope_cmd.set_defaults(func=cmd_envelope)
 
     analyse_cmd = sub.add_parser("analyse", help="per-lap features of a telemetry log")
     analyse_cmd.add_argument("--file", required=True, help="the log to read")
