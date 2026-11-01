@@ -33,6 +33,7 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 
 from .acd import AcdArchive
@@ -144,6 +145,24 @@ def derive_stored_scale(parameter: SetupParameter, stored_values: Sequence[float
     if len(working) != 1:
         return None
     return working[0]
+
+
+def scaled(value: float, scale: float) -> float:
+    """A stored value in the unit its declaration describes, exactly.
+
+    The multiplication is done in decimal rather than in binary floating
+    point, because the float round trip is not exact: measured here,
+    `-48 * 0.1` returns `-48.00000000000001` when it is divided back, and a
+    value like that written into a setup file is a value the game reads as
+    something else. The factor is always a whole power of ten, which decimal
+    represents exactly, so the conversion is exact in both directions.
+    """
+    return float(Decimal(str(value)) * Decimal(str(scale)))
+
+
+def unscaled(value: float, scale: float) -> float:
+    """A value in the declared unit, back in the representation the file holds."""
+    return float(Decimal(str(value)) / Decimal(str(scale)))
 
 
 @dataclass(frozen=True)

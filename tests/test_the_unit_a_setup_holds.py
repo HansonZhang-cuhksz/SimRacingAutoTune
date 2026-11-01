@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from acautotune.ac.cars import SetupParameter, derive_stored_scale
+from acautotune.ac.cars import SetupParameter, derive_stored_scale, scaled, unscaled
 
 
 def _camber() -> SetupParameter:
@@ -86,3 +86,18 @@ def test_one_legal_value_and_one_illegal_value_derives_nothing():
 
 def test_no_values_derives_nothing():
     assert derive_stored_scale(_camber(), []) is None
+
+
+def test_the_conversion_is_exact_for_every_value_a_camber_can_hold():
+    """The float round trip is not exact: `-48 * 0.1` divided back gives
+    `-48.00000000000001`, and a value like that written into a setup file is
+    a different value to the game. The conversion is done in decimal."""
+    for stored in range(-50, 0):
+        declared = scaled(float(stored), 0.1)
+        assert declared == pytest.approx(stored / 10.0)
+        assert unscaled(declared, 0.1) == stored
+
+
+def test_the_conversion_holds_for_a_hundredth_scale_too():
+    for stored in range(-500, 0):
+        assert unscaled(scaled(float(stored), 0.01), 0.01) == stored
