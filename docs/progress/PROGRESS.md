@@ -4590,6 +4590,54 @@ byte-for-byte when the run raises.
   return.
 - `tests/test_starting_a_session_file.py` is new.
 
+### The live runs, and the four things only they could find
+
+The owner authorised a live search and then asked the question that unblocked
+it: Content Manager is a third-party program too, so how does it start a
+session? It writes `cfg/race.ini` and launches `acs.exe`. Nothing about that
+is privileged, and `R8`'s prohibition on writing the Documents folder was
+this project's own rule rather than a technical limit. It was amended
+(`ADR-0063`) and the session start was implemented.
+
+Getting from "the command runs" to "the car is measuring" cost four faults,
+none of which any test could see, and each is now fixed with the check that
+would have caught it:
+
+1. **The session was a server join.** `[REMOTE] ACTIVE=1` with
+   `SERVER_IP=101.34.216.148` made Drive connect to `Cadillac-JS` and fail
+   with `handshake failed`. The session file now always clears that flag.
+2. **`invalid race configuration`, from `require_track`.** The file was
+   written by `configparser`, which emits `TRACK = magione`; the game's
+   reader does not trim, so the track's name was ` magione`. The file is now
+   written as `KEY=value` with CRLF, in the game's own shape.
+3. **The measurement gate refused the first stint.** `--laps 4` produced two
+   steady laps: the first is the run out of the pits, and one lap the game
+   did not count. The command now refuses a stint shorter than seven laps,
+   before it drives anything, and names the reason.
+4. **A killed run would have taken the owner's session file.** `atexit` does
+   not run on a hard kill, so the original is also copied to
+   `var/session/race.ini.original` before anything is written.
+
+With those in place the run drove: stint 1 measured five steady laps at
+72.018, 71.864, 71.782, 71.771 and 71.809 s — a mean of 71.849 s with a
+scatter of a quarter of a second, which is the baseline every later stint is
+compared with.
+
+### Changed by this work
+
+- `src/acautotune/reference/session_config.py`, `ADR-0063`, and `R8` in
+  `AGENTS.md`: the session file taken over and given back, with a copy kept
+  against a killed run.
+- `src/acautotune/cli.py`: the lap-count refusal, and `search_domain` and
+  `grid_size` recorded in the evidence so a claim about a subset can be
+  audited as data.
+- `scripts/show_evidence.py` is new: reads an evidence file and prints every
+  measured setup, the derived sensitivities and the certificate.
+- `tests/test_starting_a_session_file.py`: thirteen tests over the session
+  file, including the byte-exact give-back, the killed-run copy, and the
+  `KEY=value` shape.
+- `docs/RUNNING_A_LIVE_SEARCH.md`: the runbook now records all four faults.
+
 ### The one open identity question is settled
 
 "Default AI driver" had two readings, and ADR-0053 left the choice open.
