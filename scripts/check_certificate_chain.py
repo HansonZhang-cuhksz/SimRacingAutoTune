@@ -273,11 +273,12 @@ def main() -> int:
     if epsilon > spread:
         print(
             f"the certificate is loose: epsilon {epsilon:.3f} s against a grid whose whole "
-            f"spread is {spread:.3f} s. That is the envelope's conservatism speaking — it "
-            f"prices the far, unmeasured corners of the grid at the full attributed reach "
-            f"on every axis at once. The claim is true and weak; a tighter epsilon wants "
-            f"measurements nearer those corners, which is the search's next budget, not a "
-            f"loophole in the certificate."
+            f"spread is {spread:.3f} s. One Lipschitz constant per axis must price the "
+            f"steepest region of the law everywhere, so the claim is true everywhere "
+            f"and tight nowhere far from the measurements. What buys tightness is "
+            f"region-wise bounds, not more of the same evidence — that is the "
+            f"branch-and-bound shape the plan already names, and the subject of "
+            f"scripts/check_certificate_tightness.py."
         )
     else:
         print(f"the certificate is tight: epsilon {epsilon:.3f} s against a spread of {spread:.3f} s")

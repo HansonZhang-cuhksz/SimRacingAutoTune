@@ -284,15 +284,18 @@ def test_the_lower_bound_is_the_strongest_anchor_claim():
     assert bound == pytest.approx(max(from_the_springs, from_the_pressure))
 
 
-def test_a_pair_differing_in_two_parameters_gives_each_axis_the_full_rise():
+def test_a_pair_differing_in_two_parameters_gives_each_axis_an_equal_share():
     space = _space()
     first = _measured(space, 1.0, 1.0, 70.0, radius=0.0)
     second = _measured(space, 2.0, 2.0, 71.0, radius=0.0)
 
     estimates = estimate_sensitivities(space, (first, second))
 
-    assert estimates["PRESSURE_LF"] == pytest.approx(1.0)
-    assert estimates["SPRING_RATE_LF"] == pytest.approx(1.0)
+    # The rise is shared between the two differing axes: each carries half
+    # the reach, which is the least attribution that still pays for the
+    # pair (share * d summed over both axes equals the rise).
+    assert estimates["PRESSURE_LF"] == pytest.approx(0.5)
+    assert estimates["SPRING_RATE_LF"] == pytest.approx(0.5)
 
 
 def _sweep(base, driver, points):
@@ -413,11 +416,12 @@ def test_the_certifiable_epsilon_is_the_incumbents_worst_against_the_bound():
         space, measurements, document["sensitivities"]
     )
 
-    # The incumbent is the fastest measured setup, (1.0, 0.0) at 70.3 s with
-    # a 0.05 s radius; the strongest promise about the unmeasured grid comes
-    # from the (1, 1) anchor at 70.75 - 1.8 = 68.95 s. The gap is the
-    # smallest epsilon a run holding this envelope could claim.
-    assert epsilon == pytest.approx(70.35 - 68.95)
+    # The gap is the incumbent's slowest plausible lap against the strongest
+    # promise the evidence makes about everything it did not measure.
+    incumbent = min(measurements, key=lambda measurement: measurement.mean_lap_s)
+    regions = lipschitz_region_bounds(space, measurements, document["sensitivities"])
+    strongest_promise = max(region.lower_bound_s for region in regions)
+    assert epsilon == pytest.approx(incumbent.upper_s - strongest_promise)
 
 
 def test_certifiable_epsilon_needs_measurements():

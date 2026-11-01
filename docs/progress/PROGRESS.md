@@ -4289,6 +4289,7 @@ loophole.
   non-zero on any overclaim, missed optimum, unrefuted lie, or grid-sized
   budget.
 
+
 ### The one open identity question is settled
 
 "Default AI driver" had two readings, and ADR-0053 left the choice open.
@@ -4373,3 +4374,50 @@ build, because a file the driver picked is a choice, not a default.
   names the envelope, without it nothing is built, and a refused build
   means the run goes without.
 
+### How tight a certificate a budget buys, measured on the same law
+
+`scripts/check_certificate_tightness.py` probes the question a driver asks
+before spending an evening on the game: how many stints before the
+certificate is worth having? Two probes, three findings. First, the greedy
+search stops at the same thirteen setups whatever the budget — once the
+stages stop improving, leftover budget goes unspent, so tightness cannot
+be bought by raising the budget alone. Second, coverage does not tighten a
+global certificate: measuring the far corners reveals where the law is
+steepest, one Lipschitz constant per axis must price that region
+everywhere, and the pressure constant doubles (0.158 to 0.319 s per psi)
+as the corners come in — the certificate loosens while becoming more
+honest. The tighter-looking epsilon before coverage was interpolating
+near the optimum, which is where the leave-one-out gate looks; the gate
+validates interpolation, and the out-of-sample promise stays an
+assumption, exactly as ADR-0054 says on the document's face.
+
+The study also caught an estimator defect and fixed it. Full attribution
+(ADR-0055) gave every differing axis the whole rise, so one distant pair
+inflated every axis it touched. Equal sharing gives each differing axis
+the same absolute reach, `rise / |D|`, which meets the bound's safety
+condition exactly — the least attribution that still pays for every
+measured pair. Mixed-evidence certificates get less conservative;
+single-parameter evidence is unchanged, since one differing axis takes
+the whole share anyway. `ADR-0057`.
+
+The third finding names the next slice of P7: what tightens a certificate
+is region-wise bounds — one constant per region of the grid, the
+branch-and-bound shape ADR-0053 already names. The single-region envelope
+is the honest floor: valid everywhere, tight nowhere far from the
+measurements.
+
+### Changed by this work
+
+- `scripts/check_certificate_tightness.py` is new: the budget probe and
+  the coverage ladder on the seeded law, reporting epsilon per evidence
+  level and the three findings.
+- `src/acautotune/optimization/envelope.py`: the estimator shares each
+  pair's rise equally among its differing axes.
+- `scripts/check_certificate_chain.py` reports the loose-certificate
+  explanation accurately: tightness wants region-wise bounds, not more of
+  the same evidence.
+- `docs/decisions/ADR-0057-equal-share-attribution.md` records the
+  amendment, the study's findings, and the refutation gate's limit.
+- `tests/test_optimization_envelope.py`: the equal-share test replaces the
+  full-rise one, and the epsilon test derives its expectation from the
+  region bound instead of hand arithmetic.

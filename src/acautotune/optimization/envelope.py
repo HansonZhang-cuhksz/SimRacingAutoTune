@@ -63,50 +63,60 @@ def estimate_sensitivities(
     """Upper-bound each parameter's lap-time sensitivity from measured pairs.
 
     A pair of setups gives one rise: the absolute lap-time difference,
-    inflated by both confidence radii. The rise is attributed to every axis
-    the two setups differ in, each at that axis's own physical distance,
-    because a Lipschitz bound is safe only while the weighted reach can pay
-    for every measured rise (``sum(s_i * d_i) >= rise``), and giving the
-    whole rise to each differing axis satisfies that with room. It is the
-    conservative direction: an attribution that is too large weakens the
-    certificate, and one that is too small would break it.
+    inflated by both confidence radii. The rise is shared equally among the
+    axes the two setups differ in — each differing axis is assigned the same
+    absolute reach, ``rise / |D|`` over its own physical distance — because
+    a Lipschitz bound is safe while the weighted reach can pay for every
+    measured rise (``sum(s_i * d_i) >= rise`` per pair), and equal sharing
+    meets that condition exactly. Giving every axis the whole rise also
+    meets it, but the tightness study (`scripts/check_certificate_tightness.py`)
+    showed the price: one distant pair inflates every axis it touches, and
+    coverage then loosens the certificate instead of tightening it. Equal
+    sharing is the least conservative attribution that stays safe, and the
+    leave-one-out refutation remains as the empirical backstop.
 
     Swept adjustments move both corners of an axle together, so their pairs
-    differ in two parameters and the full rise lands on each; a parameter
-    whose only evidence is single-parameter optimize stints still gets its
-    own, tighter slope from those pairs. A parameter with no pair at all has
-    no evidence and the estimate refuses rather than inventing a sensitivity
-    for it.
+    differ in two parameters and each corner carries half the rise. A
+    parameter with no pair at all has no evidence and the estimate refuses
+    rather than inventing a sensitivity for it.
     """
     if margin < 1.0 or not math.isfinite(margin):
         raise SearchSpaceError("the margin must be finite and at least 1")
     found = _checked_measurements(space, measurements)
-    estimates: dict[str, float] = {}
-    for index, axis in enumerate(space.axes):
-        candidates: list[float] = []
-        for first in range(len(found)):
-            for second in range(first + 1, len(found)):
-                before, after = found[first], found[second]
-                if before.point.values[index] == after.point.values[index]:
-                    continue
+    candidates: dict[str, list[float]] = {axis.key: [] for axis in space.axes}
+    for first in range(len(found)):
+        for second in range(first + 1, len(found)):
+            before, after = found[first], found[second]
+            differing = [
+                index
+                for index, axis in enumerate(space.axes)
+                if before.point.values[index] != after.point.values[index]
+            ]
+            if not differing:
+                continue
+            rise = (
+                abs(before.mean_lap_s - after.mean_lap_s)
+                + before.radius_s
+                + after.radius_s
+            )
+            share = rise / len(differing)
+            for index in differing:
+                axis = space.axes[index]
                 distance = abs(
                     axis.parameter.to_physical(before.point.values[index])
                     - axis.parameter.to_physical(after.point.values[index])
                 )
                 if distance <= 0.0:
                     continue
-                rise = (
-                    abs(before.mean_lap_s - after.mean_lap_s)
-                    + before.radius_s
-                    + after.radius_s
-                )
-                candidates.append(rise / distance)
-        if not candidates:
+                candidates[axis.key].append(share / distance)
+    estimates: dict[str, float] = {}
+    for axis in space.axes:
+        if not candidates[axis.key]:
             raise SearchSpaceError(
                 f"no measured pair differs in {axis.key}; the sensitivity "
                 "cannot be estimated from this evidence, and none is invented"
             )
-        estimates[axis.key] = max(candidates) * margin
+        estimates[axis.key] = max(candidates[axis.key]) * margin
     return estimates
 
 
