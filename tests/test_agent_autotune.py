@@ -217,9 +217,10 @@ def test_the_program_drives_and_the_model_prescribes(session, tmp_path) -> None:
         on_event=lambda name, payload: events.append((name, payload)),
     )
 
-    # Baseline, then the stint that measures the change: two drives, one restart.
+    # Baseline, then the stint that measures the change: two drives, and no
+    # restart -- the session carries on and the stint measures its own laps.
     assert rig.drives == 2
-    assert rig.restarts == 1
+    assert rig.restarts == 0
     assert result.stints == 2
     assert result.report.startswith("the report")
     assert [change["key"] for change in result.changes] == ["PRESSURE_LF"]
@@ -386,6 +387,55 @@ def test_the_run_writes_what_it_measured(session, tmp_path) -> None:
     assert written["stints"][1]["change"]["key"] == "PRESSURE_LF"
     assert written["stints"][0]["values"]["PRESSURE_LF"] != 24.0
     assert written["report"] == "done"
+
+
+def test_a_change_is_measured_by_the_laps_that_began_after_it(session, tmp_path) -> None:
+    """The lap in progress when the change lands is a lap of both setups.
+
+    The log grows while the stint drives, as it does in the game: the first
+    half is written before the change and the second half after it. What the
+    stint measures is the second half, and the lap that straddles the change
+    is left out.
+    """
+    from acautotune.telemetry.features import analyse
+    from acautotune.telemetry.ingest import read_log
+
+    toolkit = _toolkit(session)
+    spec, paths, rig = session
+    log = read_log(FULL_LOG)
+    laps = analyse(log).valid_laps
+    chosen = laps[2:8]
+    header = ",".join(log.columns)
+
+    def rows_of(first: int, last: int) -> list[str]:
+        lines = []
+        for row in range(chosen[first].start_row, chosen[last].end_row + 1):
+            values = log.rows[row]
+            lines.append(
+                ",".join("" if value is None else repr(value) for value in values)
+            )
+        return lines
+
+    live = tmp_path / "telemetry" / "ac-20261101-130000.csv"
+    live.parent.mkdir(parents=True, exist_ok=True)
+    live.write_text(
+        "\n".join([header, *rows_of(0, 2)]) + "\n", encoding="utf-8", newline="\n"
+    )
+
+    # The change lands here, with three laps already in the log.
+    assert "changed" in toolkit.set_parameter("PRESSURE_LF", 24.0)
+    mark = toolkit._from_row
+    assert mark > 0
+
+    # The stint drives on: the rest of the laps are written.
+    with live.open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write("\n".join(rows_of(3, 5)) + "\n")
+
+    measured = toolkit._measure(live)
+    # The three laps before the change are not measured, and the lap that
+    # straddles the change is not either.
+    assert measured["counted_laps"] <= 2
+    assert measured["counted_laps"] >= 1
 
 
 def test_the_model_cannot_drive_its_own_stint_in_the_automatic_run(

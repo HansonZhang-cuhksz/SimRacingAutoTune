@@ -49,10 +49,31 @@ class LiveLaps:
     moved: bool = False
     #: How many rows have been read from the session that is running.
     rows: int = 0
+    #: The lap count the watcher had when it started reading, and how many
+    #: lap times it had then. What came before is not this stint's.
+    _start_count: int = 0
+    _start_times: int = 0
+    _fresh: bool = True
     _names: list[str] = field(default_factory=list, repr=False)
     _offset: int = 0
     _partial: bytes = b""
     _last_count: float | None = field(default=None, repr=False)
+
+    @property
+    def laps(self) -> int:
+        """The laps counted since this watcher started reading.
+
+        The game's own lap number counts the laps of the session, which is
+        not the same thing: a stint that continues a session the run before
+        it left open would count that session's laps as its own. What a stint
+        has to know is how many laps it drove.
+        """
+        return max(0, self.count - self._start_count)
+
+    @property
+    def lap_times_ms(self) -> list[int]:
+        """The lap times counted since this watcher started reading."""
+        return self.times_ms[self._start_times :]
 
     def newest(self) -> Path | None:
         """The file the bridge is writing now."""
@@ -77,6 +98,9 @@ class LiveLaps:
             self.speed_kmh = None
             self.moved = False
             self.rows = 0
+            self._start_count = 0
+            self._start_times = 0
+            self._fresh = True
 
         try:
             with path.open("rb") as handle:
@@ -94,6 +118,12 @@ class LiveLaps:
 
         for line in lines:
             self._read_line(line)
+        if self._fresh:
+            # The first read has taken in everything that was written before
+            # this watcher started; what comes after is the session's own.
+            self._fresh = False
+            self._start_count = self.count
+            self._start_times = len(self.times_ms)
         return self.count
 
     def _read_line(self, line: bytes) -> None:

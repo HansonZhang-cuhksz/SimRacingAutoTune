@@ -3,7 +3,6 @@ from __future__ import annotations
 import dataclasses
 import html
 import re
-import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -111,6 +110,11 @@ class Toolkit:
     #: When the session was taken, and the log that was newest then: what
     #: tells a log of this session from a log of the run before it.
     _log_at_start: Path | None = field(default=None, init=False)
+    #: The row of the log from which laps count. A lap that began before it
+    #: is a lap of what the car was before.
+    _from_row: int = field(default=0, init=False)
+    #: The log the mark was taken in.
+    _from_log: Path | None = field(default=None, init=False)
 
     # -- the surface the model sees --------------------------------------
 
@@ -252,6 +256,10 @@ class Toolkit:
             "stored_value": value,
             "physical_value": parameter.to_physical(value),
         }
+        # The mark of the measurement: the lap that is in progress now is a
+        # lap of both setups, so the laps that count are the ones that begin
+        # after this.
+        self._from_row = self._rows_now()
         return {"changed": wanted, **self._last_change, "answer": answer}
 
     def restore(self, key: str, value: float) -> dict[str, Any]:
@@ -326,11 +334,17 @@ class Toolkit:
     def run_stint(self, laps: int | None = None) -> dict[str, Any]:
         """Drive a stint and measure it: lap times and what the car did.
 
-        When a change is waiting to be measured the session is restarted
-        first, so the laps counted belong to this setup and not the one
-        before. The result carries the lap times the game's own counter
-        accepted, the steady laps the measurement gate kept, and the
-        symptoms the behaviour shows, and it settles the waiting change.
+        The session is not started again. A stint measures the laps it drove
+        -- the ones that began after the stint began, and after a change the
+        ones that began after the change -- and the session carries on. That
+        is the only way it can be done here: the game's own restart request
+        is not taken by the game, measured on this machine on 2026-11-01,
+        so a run that waited for the session to start again waited for
+        something that did not happen.
+
+        The result carries the lap times the game's own counter accepted, the
+        steady laps the measurement gate kept, and the symptoms the
+        behaviour shows, and it settles the waiting change.
         """
         if not self._launched:
             return {"error": "there is no session yet; call launch_session first"}
@@ -341,16 +355,11 @@ class Toolkit:
                 "told apart from the driver"
             }
         changed = self._pending is not None
-        earlier = (
-            self._previous_log
-            if self._previous_log is not None
-            else self._an_earlier_log()
-        )
-        if changed or earlier is not None:
-            self.rig.restart()
-            time.sleep(RESTART_SETTLE_S)
+        if not changed:
+            # A baseline stint measures the laps that begin now.
+            self._from_row = self._rows_now()
         try:
-            report = self.rig.drive(count, _telemetry_folder(), earlier)
+            report = self.rig.drive(count, _telemetry_folder(), None)
         except DriveError as error:
             return {"error": f"the stint could not be driven: {error}"}
         log = report.log if report.log is not None else _newest_log()
@@ -365,6 +374,31 @@ class Toolkit:
             self._pending = None
             self._last_change = {}
         return result
+
+    def _rows_now(self) -> int:
+        """How many rows the log holds right now.
+
+        This is the mark a measurement starts from: a lap that began before
+        the mark is a lap of what the car was before, and a lap that began
+        after it is a lap of what the car is now. The mark belongs to the
+        log it was taken in.
+        """
+        newest = _newest_log()
+        if newest is None:
+            self._from_log = None
+            return 0
+        self._from_log = newest
+        try:
+            with newest.open("rb") as handle:
+                rows = 0
+                while True:
+                    chunk = handle.read(1 << 20)
+                    if not chunk:
+                        break
+                    rows += chunk.count(b"\n")
+        except OSError:
+            return 0
+        return max(0, rows - 1)
 
     def _an_earlier_log(self) -> Path | None:
         """The log of an earlier session, when the running session has not
@@ -437,15 +471,27 @@ class Toolkit:
         )
 
     def _measure(self, log: Path) -> dict[str, Any]:
-        """One measured stint: lap times, and the behaviour behind them."""
+        """One measured stint: lap times, and the behaviour behind them.
+
+        Only the laps that belong to the stint are measured: the ones that
+        began after the stint began, and after a change the ones that began
+        after the change. The lap that was in progress when the change landed
+        is a lap of both, and it is left out.
+
+        The mark belongs to the log it was taken in: a session that wrote a
+        new log has its own laps, and the mark does not reach into it.
+        """
         telemetry = read_log(log)
         analysis = analyse(telemetry)
-        selection = select_laps(analysis)
+        from_row = self._from_row if self._from_log == log else 0
+        stint_laps = tuple(lap for lap in analysis.laps if lap.start_row >= from_row)
+        stint = dataclasses.replace(analysis, laps=stint_laps)
+        selection = select_laps(stint)
         corners = self._corners()
         symptoms: list[dict[str, Any]] = []
         if corners:
-            balance = measure_balance(telemetry, analysis, corners, self.spec.damper_zones)
-            diagnosis = diagnose(balance, analysis)
+            balance = measure_balance(telemetry, stint, corners, self.spec.damper_zones)
+            diagnosis = diagnose(balance, stint)
             symptoms = [dataclasses.asdict(symptom) for symptom in diagnosis.symptoms]
             reason = diagnosis.reason
         else:
@@ -455,8 +501,8 @@ class Toolkit:
             )
         return {
             "log": str(log),
-            "counted_laps": len(analysis.valid_laps),
-            "lap_times_s": [round(lap.lap_time_s, 3) for lap in analysis.valid_laps],
+            "counted_laps": len(stint.valid_laps),
+            "lap_times_s": [round(lap.lap_time_s, 3) for lap in stint.valid_laps],
             "steady_laps_s": [round(lap.lap_time_s, 3) for lap in selection.laps],
             "best_lap_s": selection.best_lap_s,
             "pace_variation": round(selection.pace_variation, 4),

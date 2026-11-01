@@ -461,7 +461,7 @@ def drive_the_laps(
                 restart()
             time.sleep(poll_s)
             continue
-        if watcher.count >= laps:
+        if watcher.laps >= laps:
             break
 
         now = time.monotonic()
@@ -484,8 +484,8 @@ def drive_the_laps(
             moved = True
         if watcher.speed_kmh is not None and watcher.speed_kmh > MOVING_KMH:
             moved_at = now
-        if watcher.count > counted:
-            counted = watcher.count
+        if watcher.laps > counted:
+            counted = watcher.laps
             last_progress = now
 
         if (
@@ -540,7 +540,7 @@ def drive_the_laps(
             )
         time.sleep(poll_s)
 
-    report.laps = watcher.times_ms[-laps:]
+    report.laps = watcher.lap_times_ms[-laps:]
     report.best_ms = min(report.laps) if report.laps else 0
     report.connected = True
     report.stopped = True

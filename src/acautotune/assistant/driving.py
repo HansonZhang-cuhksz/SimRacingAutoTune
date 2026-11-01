@@ -105,11 +105,13 @@ def wait_for_the_laps(rig, telemetry_folder: Path, laps: int, timeout_s: float) 
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         watcher.read()
-        if watcher.count >= laps:
+        if watcher.laps >= laps:
             return DriveOutcome(
                 log=watcher.path,
-                laps=len(watcher.times_ms),
-                best_s=min(watcher.times_ms) / 1000.0 if watcher.times_ms else None,
+                laps=len(watcher.lap_times_ms),
+                best_s=(
+                    min(watcher.lap_times_ms) / 1000.0 if watcher.lap_times_ms else None
+                ),
             )
         time.sleep(0.5)
-    return DriveOutcome(log=watcher.path, laps=watcher.count)
+    return DriveOutcome(log=watcher.path, laps=watcher.laps)

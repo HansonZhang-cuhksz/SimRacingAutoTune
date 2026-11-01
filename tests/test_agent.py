@@ -503,7 +503,9 @@ def test_a_stint_is_measured_and_settles_the_change(z4, tmp_path) -> None:
 
     out = toolkit.run_stint(laps=6)
 
-    assert rig.restarts == 1  # the session restarts so the laps are this setup's
+    # The session is not started again: the game's own restart request is not
+    # taken by the game, so a stint measures the laps it drove instead.
+    assert rig.restarts == 0
     assert out["counted_laps"] >= MIN_STINT_LAPS
     assert len(out["lap_times_s"]) == out["counted_laps"]
     assert out["best_lap_s"] is not None
