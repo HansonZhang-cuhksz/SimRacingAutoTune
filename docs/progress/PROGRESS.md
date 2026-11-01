@@ -4550,6 +4550,46 @@ What already tightens without any of this: per-box *anchoring* — each box
 is priced from its strongest anchor rather than from the whole grid's
 worst case — which is in place (`ADR-0058`, `ADR-0060`).
 
+### The tool starts its own session now
+
+The owner asked the right question about the blocked live run: Content
+Manager is a third-party program too, and it starts any session with any
+car and track. It does that by writing `cfg/race.ini` and launching
+`acs.exe`. Nothing about it is privileged, so neither is this tool.
+
+The obstacle was `R8`, which said the tool reads the Documents folder and
+does not modify it, and the session was therefore left to the owner as one
+press. A requirement change was asked for and made: `R8` now permits one
+additional write — the game's session file, taken over to start a session
+the tool was asked to start, after the original bytes are read, and given
+back byte-for-byte when the process ends, including after a failure.
+
+`reference/session_config.py` writes the session: it takes the file the
+game itself produced, replaces only the session's identity (car, track,
+layout, mode, duration, lap invalidation, remote flag) and keeps the game's
+own keys, because a minimal edit to a file the game already accepts is
+safer than a file written from nothing. `[REMOTE] ACTIVE` is set to `0` on
+every session it writes — that one key is the difference between a local
+session and the server join that failed the first attempt.
+
+`optimize --launch` holds the file for the whole run, because the game
+reads it when the session opens rather than at launch, and `atexit`
+carries the undo. Ten tests cover it, including the file coming back
+byte-for-byte when the run raises.
+
+`ADR-0063`, and `R8` in `AGENTS.md` is amended.
+
+### Changed by this work
+
+- `src/acautotune/reference/session_config.py` is new: `SessionRequest`,
+  `render`, and `SessionOverride`, which reads bytes and restores them.
+- `src/acautotune/cli.py`: `_take_the_session_over` and
+  `_give_the_session_back`, called from the launch path, with the file
+  held until the process ends.
+- `AGENTS.md`: `R8` amended to permit the session file and require its
+  return.
+- `tests/test_starting_a_session_file.py` is new.
+
 ### The one open identity question is settled
 
 "Default AI driver" had two readings, and ADR-0053 left the choice open.

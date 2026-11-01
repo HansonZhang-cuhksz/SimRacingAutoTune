@@ -1625,6 +1625,12 @@ def _start_the_game_if_asked(paths: AcPaths, args) -> bool:
 
     A game that is already up is left alone: the program presses Drive in it
     rather than starting a second instance, which the game closes at once.
+
+    When the game is started from here, the session file is taken over first,
+    so the session that opens is the car and track the run asked for. That is
+    the same two steps Content Manager takes, and it is what makes `--launch`
+    a session rather than a resume: without it, Drive opens whatever session
+    the file last described, which on this machine is a multiplayer server.
     """
     if not getattr(args, "launch", False):
         return True
@@ -1632,6 +1638,7 @@ def _start_the_game_if_asked(paths: AcPaths, args) -> bool:
     from .reference.csp import public_state
     from .reference.game import GameError, start_game
     from .reference.screen import the_game_window
+    from .reference.session_config import SessionFileError
 
     index = getattr(args, "car_index", 0)
     if public_state(index) is not None or the_game_window() is not None:
@@ -1640,11 +1647,60 @@ def _start_the_game_if_asked(paths: AcPaths, args) -> bool:
 
     console.print("starting the game")
     try:
+        _take_the_session_over(paths, args)
         start_game(paths.install_root)
-    except GameError as error:
+    except (GameError, SessionFileError) as error:
+        _give_the_session_back()
         console.print(f"[red]{error}[/]")
         return False
     return True
+
+
+#: The session file this process has taken over, if it has.
+_TAKEN_OVER = None
+
+
+def _take_the_session_over(paths: AcPaths, args) -> None:
+    """Point the game's session file at this run's car and track.
+
+    The file is held until the process ends rather than given back after the
+    launch: the game reads it when the session opens, which is the press
+    after the window appears. `atexit` carries the undo, so a run that raises
+    still gives the owner's file back.
+    """
+    import atexit
+
+    from .reference.session_config import SessionOverride, SessionRequest
+
+    global _TAKEN_OVER
+    car = getattr(args, "car", None)
+    track = getattr(args, "track", None)
+    if not car or not track or _TAKEN_OVER is not None:
+        return
+    override = SessionOverride(
+        paths.documents_root,
+        SessionRequest(
+            car_id=car,
+            track_id=track,
+            layout=getattr(args, "layout", "") or "",
+        ),
+    )
+    override.__enter__()
+    _TAKEN_OVER = override
+    atexit.register(_give_the_session_back)
+    console.print(
+        f"[dim]the session file now describes {car} at {track}; it is given back "
+        "when the run ends[/]"
+    )
+
+
+def _give_the_session_back() -> None:
+    """Write the game's own session file back, if this process took it over."""
+    global _TAKEN_OVER
+    if _TAKEN_OVER is None:
+        return
+    override, _TAKEN_OVER = _TAKEN_OVER, None
+    override.__exit__(None, None, None)
 
 
 def _declared_parameters(raw: str) -> tuple[str, ...] | None:

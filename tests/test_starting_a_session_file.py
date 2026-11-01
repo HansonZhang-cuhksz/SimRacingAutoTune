@@ -1,0 +1,151 @@
+"""Starting a session with a chosen car and track.
+
+The game opens whatever session `cfg/race.ini` describes, which is what
+Content Manager writes before launching it. These tests hold the module to
+that: the session's identity is replaced, the game's own keys are kept, the
+multiplayer flag is cleared, and the owner's file is given back exactly.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from acautotune.reference.session_config import (
+    SessionFileError,
+    SessionOverride,
+    SessionRequest,
+    render,
+    session_path,
+)
+
+#: The shape the game itself wrote on the machine this was built on, with the
+#: multiplayer flag set: pressing Drive there joins a server.
+REAL = """[RACE]
+TRACK=miami_f1
+CONFIG_TRACK=layout_f1_2026
+MODEL=cadillac_ct5v_blackwing_c
+MODEL_CONFIG=
+CARS=1
+AI_LEVEL=100
+FIXED_SETUP=0
+PENALTIES=1
+SKIN=4
+RACE_LAPS=20
+
+[SESSION_0]
+NAME=Nothing
+TYPE=1
+DURATION_MINUTES=0
+
+[REMOTE]
+ACTIVE=1
+SERVER_IP=101.34.216.148
+SERVER_PORT=9601
+SERVER_NAME=Cadillac-JS
+
+[CAR_0]
+SETUP=
+SKIN=4
+MODEL=-
+"""
+
+
+def _request(**overrides) -> SessionRequest:
+    base = dict(car_id="bmw_z4_gt3", track_id="magione", layout="")
+    base.update(overrides)
+    return SessionRequest(**base)
+
+
+def _parsed(text: str) -> dict[str, dict[str, str]]:
+    import configparser
+
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    parser.optionxform = str
+    parser.read_string(text)
+    return {section: dict(parser[section]) for section in parser.sections()}
+
+
+def test_the_session_names_the_car_and_track_it_was_asked_for():
+    found = _parsed(render(REAL, _request()))
+
+    assert found["RACE"]["TRACK"] == "magione"
+    assert found["RACE"]["MODEL"] == "bmw_z4_gt3"
+    assert found["RACE"]["CONFIG_TRACK"] == ""
+
+
+def test_a_local_session_clears_the_multiplayer_flag():
+    """The reason this module exists: the file on this machine pointed Drive
+    at a server, so the session it opened was never the car's own."""
+    found = _parsed(render(REAL, _request()))
+
+    assert found["REMOTE"]["ACTIVE"] == "0"
+    # The address is left where the game put it; only the flag decides.
+    assert found["REMOTE"]["SERVER_IP"] == "101.34.216.148"
+
+
+def test_the_games_own_keys_are_kept():
+    found = _parsed(render(REAL, _request()))
+
+    assert found["RACE"]["AI_LEVEL"] == "100"
+    assert found["RACE"]["RACE_LAPS"] == "20"
+    assert found["CAR_0"]["SETUP"] == ""
+
+
+def test_the_session_is_one_practice_stint_with_nothing_to_invalidate_a_lap():
+    found = _parsed(render(REAL, _request()))
+
+    assert found["SESSION_0"]["TYPE"] == "1"
+    assert found["SESSION_0"]["NAME"] == "Practice"
+    assert int(found["SESSION_0"]["DURATION_MINUTES"]) >= 1
+    assert found["LAP_INVALIDATOR"]["ALLOWED_TYRES_OUT"] == "-1"
+
+
+def test_a_file_without_a_race_section_is_refused_not_overwritten():
+    with pytest.raises(SessionFileError, match=r"no \[RACE\] section"):
+        render("[OTHER]\nA=1\n", _request())
+
+
+def test_a_file_that_is_not_ini_is_refused():
+    with pytest.raises(SessionFileError, match="cannot be read"):
+        render("this is not a session file\n", _request())
+
+
+def test_the_owner_file_comes_back_exactly(tmp_path: Path):
+    root = tmp_path / "documents"
+    path = session_path(root)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(REAL.encode("utf-8"))
+
+    with SessionOverride(root, _request()):
+        assert "bmw_z4_gt3" in path.read_text(encoding="utf-8")
+
+    assert path.read_bytes().decode("utf-8") == REAL
+
+
+def test_the_owner_file_comes_back_when_the_run_raises(tmp_path: Path):
+    root = tmp_path / "documents"
+    path = session_path(root)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(REAL.encode("utf-8"))
+
+    with pytest.raises(RuntimeError, match="the run failed"), SessionOverride(root, _request()):
+        raise RuntimeError("the run failed")
+
+    assert path.read_bytes().decode("utf-8") == REAL
+
+
+def test_a_missing_session_file_is_refused_with_a_reason(tmp_path: Path):
+    with (
+        pytest.raises(SessionFileError, match="no session file"),
+        SessionOverride(tmp_path, _request()),
+    ):
+        raise AssertionError("it must not get this far")
+
+
+def test_a_session_needs_a_car_and_a_track():
+    with pytest.raises(SessionFileError, match="needs a car"):
+        SessionRequest(car_id="", track_id="magione")
+    with pytest.raises(SessionFileError, match="needs a track"):
+        SessionRequest(car_id="bmw_z4_gt3", track_id="")
