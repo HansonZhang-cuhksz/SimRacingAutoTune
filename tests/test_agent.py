@@ -1,0 +1,565 @@
+"""The agentic layer: the model chain, the tool tunnel, the loop.
+
+What is stood in for: the network (an httpx transport the tests hand in), the
+game (a rig whose four calls answer from what the test gives it), and the
+model (a scripted client that answers with set tool calls). What is real:
+the chain's order and its refusal to move on from anything but a timeout,
+the tunnel's validation of every value against the car's own declaration
+and its one-change gate, the loop's stepping and its stop rule, and the
+measurement of a stint from a recorded log, read and diagnosed by the real
+code.
+
+The recorded log and the game install are this machine's own, so the
+stint-measuring tests skip when either is absent, the way the other tests
+that use them do.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+
+from acautotune.agent.client import (
+    DEFAULT_CHAIN,
+    ENV_MODELS,
+    ChatReply,
+    EveryModelTimedOut,
+    NvidiaClient,
+    ToolCall,
+    chain_from_environment,
+)
+from acautotune.agent.loop import AgentError, Step, run
+from acautotune.agent.tools import MIN_STINT_LAPS, Toolkit
+from acautotune.assistant.client import LlmError
+from acautotune.reference.session import DriveReport
+
+ROOT = Path(__file__).resolve().parents[1]
+AC_ROOT = Path(r"C:\SteamLibrary\steamapps\common\assettocorsa")
+FULL_LOG = ROOT / "var" / "telemetry" / "ac-20261027-214411.csv"
+
+HAS_Z4 = (AC_ROOT / "content" / "cars" / "bmw_z4_gt3").is_dir()
+
+#: A key long enough to look like a credential; the network is stood in for,
+#: so the key only has to get past the emptiness check.
+KEY = "nvapi-test-key-0123456789abcdef"
+
+
+def _completion(text: str = "", tool_calls: list | None = None) -> dict:
+    """One OpenAI-shaped answer, as the NVIDIA endpoint would frame it."""
+    message = {"role": "assistant", "content": text}
+    if tool_calls:
+        message["tool_calls"] = tool_calls
+    return {"choices": [{"message": message}]}
+
+
+# -- the chain -------------------------------------------------------------
+
+
+def test_the_chain_names_the_models_the_endpoint_names() -> None:
+    """The four models the owner asked for, as the endpoint's list gives them.
+
+    Pinned because a drift here is silent: a renamed model looks like a
+    timeout to the user, and the chain would slide to a model nobody chose.
+    """
+    assert DEFAULT_CHAIN == (
+        "stepfun-ai/step-5-preview",
+        "deepseek-ai/deepseek-v4.1-flash",
+        "z-ai/glm-5.3-flash",
+        "minimaxai/minimax-m3.1-flash",
+    )
+
+
+def test_a_timeout_moves_the_chain_on() -> None:
+    """The next model answers when the one before it is too slow."""
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen.append(body["model"])
+        if len(seen) == 1:
+            raise httpx.ReadTimeout("the model did not answer in time")
+        return httpx.Response(200, json=_completion("hello from the second model"))
+
+    client = NvidiaClient(api_key=KEY, chain=("slow-model", "quick-model"), transport=httpx.MockTransport(handler))
+    reply = client.complete([{"role": "user", "content": "hi"}])
+
+    assert seen == ["slow-model", "quick-model"]
+    assert reply.model == "quick-model"
+    assert reply.text == "hello from the second model"
+
+
+def test_every_model_timing_out_stops_the_run_with_the_reason() -> None:
+    """All four slow is a stopped run and a plain message, not a quiet slide."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("too slow")
+
+    client = NvidiaClient(
+        api_key=KEY,
+        chain=("model-a", "model-b"),
+        timeout_s=5.0,
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(EveryModelTimedOut) as caught:
+        client.complete([{"role": "user", "content": "hi"}])
+    assert "model-a" in str(caught.value)
+    assert "model-b" in str(caught.value)
+
+
+def test_a_refusal_does_not_move_the_chain_on() -> None:
+    """A server error is the request's own fault; another model gets the same one."""
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen.append(body["model"])
+        return httpx.Response(500, text="internal")
+
+    client = NvidiaClient(
+        api_key=KEY,
+        chain=("first", "second"),
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(LlmError, match="500"):
+        client.complete([{"role": "user", "content": "hi"}])
+    assert seen == ["first"]
+
+
+def test_no_key_is_stated_not_hidden(monkeypatch) -> None:
+    """Without the key the call says what is missing."""
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    client = NvidiaClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json=_completion()))
+    )
+    with pytest.raises(LlmError, match="NVIDIA_API_KEY"):
+        client.complete([{"role": "user", "content": "hi"}])
+
+
+def test_tool_calls_come_back_parsed() -> None:
+    """An answer that calls tools is handed to the loop as parsed calls."""
+    asked = [
+        {
+            "id": "call_1",
+            "type": "function",
+            "function": {"name": "list_parameters", "arguments": "{}"},
+        }
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        assert body["tool_choice"] == "auto"
+        assert [tool["function"]["name"] for tool in body["tools"]] == ["list_parameters"]
+        return httpx.Response(200, json=_completion("", asked))
+
+    client = NvidiaClient(api_key=KEY, transport=httpx.MockTransport(handler))
+    reply = client.complete(
+        [{"role": "user", "content": "what can be changed"}],
+        tools=[
+            {
+                "type": "function",
+                "function": {"name": "list_parameters", "parameters": {"type": "object"}},
+            }
+        ],
+    )
+    assert reply.tool_calls == (ToolCall(id="call_1", name="list_parameters", arguments={}),)
+    assert reply.message["tool_calls"] == asked
+
+
+def test_arguments_that_are_not_json_are_stated() -> None:
+    """A malformed call is the model's own fault and is said so."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked = [
+            {
+                "id": "call_1",
+                "type": "function",
+                "function": {"name": "set_parameter", "arguments": "not json"},
+            }
+        ]
+        return httpx.Response(200, json=_completion("", asked))
+
+    client = NvidiaClient(api_key=KEY, transport=httpx.MockTransport(handler))
+    with pytest.raises(LlmError, match="not JSON"):
+        client.complete([{"role": "user", "content": "go"}])
+
+
+def test_the_environment_can_override_the_chain(monkeypatch) -> None:
+    monkeypatch.setenv(ENV_MODELS, "one-model, two-model")
+    assert chain_from_environment() == ("one-model", "two-model")
+    monkeypatch.delenv(ENV_MODELS)
+    assert chain_from_environment() == DEFAULT_CHAIN
+
+
+# -- the tunnel ------------------------------------------------------------
+
+
+class FakeRig:
+    """The game stood in for: the four calls answer from what the test holds."""
+
+    def __init__(self, logs: list[Path] | None = None) -> None:
+        self.asks: list[tuple[str, float, int]] = []
+        self.driven: list[tuple[int, Path | None]] = []
+        self.restarts = 0
+        self._logs = iter(logs or [])
+
+    def wait(self, index: int, timeout_s: float) -> object:
+        return object()
+
+    def restart(self) -> None:
+        self.restarts += 1
+
+    def drive(self, laps: int, folder: Path, previous) -> DriveReport:
+        log = next(self._logs)
+        self.driven.append((laps, previous))
+        return DriveReport(laps=list(range(laps)), log=log, connected=True)
+
+    def ask(self, key: str, value: float, request: int) -> dict:
+        self.asks.append((key, value, request))
+        return {"result": "applied", "request": request}
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.fixture
+def z4(tmp_path):
+    """The real Z4's declarations, with the documents folder stood in for."""
+    from acautotune.ac.cars import read_car
+    from acautotune.paths import AcPaths
+
+    spec = read_car(AC_ROOT, "bmw_z4_gt3")
+    paths = AcPaths(install_root=AC_ROOT, documents_root=tmp_path)
+    return spec, paths
+
+
+def _toolkit(z4, rig: FakeRig, **kwargs) -> Toolkit:
+    spec, paths = z4
+    return Toolkit(
+        paths=paths,
+        car_id="bmw_z4_gt3",
+        track_id="magione",
+        rig=rig,
+        spec=spec,
+        **kwargs,
+    )
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_list_parameters_reports_the_stored_representation(z4) -> None:
+    """What the tunnel offers is the car's own declaration, representations
+    included: pressures are physical values, the anti-roll bar is clicks."""
+    toolkit = _toolkit(z4, FakeRig())
+    out = toolkit.list_parameters()
+    keys = {parameter["key"]: parameter for parameter in out["parameters"]}
+    pressure = keys["PRESSURE_LF"]
+    assert pressure["stored_as"] == "physical_value"
+    assert pressure["physical_min"] <= 24.0 <= pressure["physical_max"]
+    bar = keys["ARB_FRONT"]
+    assert bar["stored_as"] == "click_index"
+    assert bar["stored_min"] == 0
+    assert bar["stored_max"] >= 1
+    assert bar["physical_max"] == pytest.approx(
+        bar["physical_min"] + bar["stored_max"] * bar["physical_step"]
+    )
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_set_parameter_sends_the_change_through_the_rig(z4) -> None:
+    """A legal value travels as a numbered request, like every other change."""
+    rig = FakeRig()
+    toolkit = _toolkit(z4, rig)
+    out = toolkit.set_parameter("PRESSURE_LF", 24.0)
+    assert out["changed"] == "PRESSURE_LF"
+    assert rig.asks == [("PRESSURE_LF", 24.0, 1)]
+    assert out["physical_value"] == 24.0
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_one_change_at_a_time_is_the_gate_not_a_suggestion(z4) -> None:
+    """A second change before the stint that measures the first is refused."""
+    rig = FakeRig()
+    toolkit = _toolkit(z4, rig)
+    assert "changed" in toolkit.set_parameter("PRESSURE_LF", 24.0)
+    out = toolkit.set_parameter("PRESSURE_LR", 26.0)
+    assert "error" in out
+    assert "one change at a time" in out["error"]
+    assert len(rig.asks) == 1
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_values_outside_the_declaration_are_refused_not_moved(z4) -> None:
+    """Rule R2 in the tunnel: illegal stored values come back refused."""
+    toolkit = _toolkit(z4, FakeRig())
+    out = toolkit.set_parameter("PRESSURE_LF", 999.0)
+    assert "error" in out
+    assert "not a legal stored value" in out["error"]
+    out = toolkit.set_parameter("ARB_FRONT", 4.5)
+    assert "error" in out
+    assert "whole click" in out["error"]
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_a_name_the_car_does_not_declare_is_refused(z4) -> None:
+    """Rule R11 in the tunnel: the car's own list is the only list there is."""
+    toolkit = _toolkit(z4, FakeRig())
+    out = toolkit.set_parameter("TURBO_BOOST", 1.0)
+    assert "error" in out
+    assert "not an adjustment this car declares" in out["error"]
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_a_value_that_is_not_a_number_is_refused(z4) -> None:
+    toolkit = _toolkit(z4, FakeRig())
+    out = toolkit.set_parameter("PRESSURE_LF", "lots")
+    assert "error" in out
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_a_refused_game_answer_is_the_models_to_read(z4) -> None:
+    """The app in the game saying no comes back to the model, not into a crash."""
+
+    class RefusingRig(FakeRig):
+        def ask(self, key: str, value: float, request: int) -> dict:
+            super().ask(key, value, request)
+            return {"result": "refused", "why": "out of range for the running session"}
+
+    toolkit = _toolkit(z4, RefusingRig())
+    out = toolkit.set_parameter("PRESSURE_LF", 24.0)
+    assert "error" in out
+    assert "refused" in out["error"]
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_run_stint_needs_a_session_first(z4) -> None:
+    toolkit = _toolkit(z4, FakeRig())
+    out = toolkit.run_stint()
+    assert "error" in out
+    assert "launch_session" in out["error"]
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_a_short_stint_is_refused(z4) -> None:
+    toolkit = _toolkit(z4, FakeRig())
+    toolkit._launched = True  # the launch is stood in for, as the rig is
+    out = toolkit.run_stint(laps=MIN_STINT_LAPS - 1)
+    assert "error" in out
+
+
+@pytest.mark.skipif(
+    not HAS_Z4 or not FULL_LOG.is_file(),
+    reason="the recorded log or the game is not on this machine",
+)
+def test_a_stint_is_measured_and_settles_the_change(z4, tmp_path) -> None:
+    """A change, a restart, a stint, and the measurement the run was for.
+
+    The log is a slice of the recorded session, read and diagnosed by the
+    real code, so what the tool reports is what the car did.
+    """
+    from acautotune.telemetry.features import analyse
+    from acautotune.telemetry.ingest import read_log
+
+    log = read_log(FULL_LOG)
+    laps = analyse(log).valid_laps
+    chosen = laps[2:8]
+    lines = [",".join(log.columns)]
+    for row in range(chosen[0].start_row, chosen[-1].end_row + 1):
+        values = log.rows[row]
+        lines.append(",".join("" if value is None else repr(value) for value in values))
+    stint_log = tmp_path / "ac-20261027-220001.csv"
+    stint_log.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+    rig = FakeRig(logs=[stint_log])
+    toolkit = _toolkit(z4, rig)
+    toolkit._launched = True  # the launch is stood in for, as the rig is
+    assert "changed" in toolkit.set_parameter("PRESSURE_LF", 24.0)
+
+    out = toolkit.run_stint(laps=6)
+
+    assert rig.restarts == 1  # the session restarts so the laps are this setup's
+    assert out["counted_laps"] >= MIN_STINT_LAPS
+    assert len(out["lap_times_s"]) == out["counted_laps"]
+    assert out["best_lap_s"] is not None
+    assert out["change_measured"]["key"] == "PRESSURE_LF"
+    # The change is settled: the next one is not refused.
+    assert "changed" in toolkit.set_parameter("PRESSURE_RF", 24.0)
+
+
+# -- the web tools ----------------------------------------------------------
+
+
+def _web_toolkit(handler, z4) -> Toolkit:
+    return _toolkit(
+        z4,
+        FakeRig(),
+        http=httpx.Client(transport=httpx.MockTransport(handler), timeout=5.0),
+    )
+
+
+_DDG_PAGE = """
+<html><body>
+<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fsetup-guide">The <b>setup</b> guide</a>
+<a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fsetup-guide">How springs and dampers interact.</a>
+<a rel="nofollow" class="result__a" href="https://another.example/article">Second article</a>
+</body></html>
+"""
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_web_search_parses_results(z4) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["q"] == "assetto corsa bump stop setup"
+        return httpx.Response(200, text=_DDG_PAGE)
+
+    toolkit = _web_toolkit(handler, z4)
+    out = toolkit.web_search("assetto corsa bump stop setup")
+    assert out["results"][0] == {
+        "title": "The setup guide",
+        "url": "https://example.com/setup-guide",
+        "snippet": "How springs and dampers interact.",
+    }
+    assert out["results"][1]["url"] == "https://another.example/article"
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_web_search_failure_comes_back_said(z4) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, text="busy")
+
+    toolkit = _web_toolkit(handler, z4)
+    out = toolkit.web_search("anything")
+    assert "error" in out
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_web_fetch_strips_html_to_text(z4) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        page = "<html><head><style>.x{}</style></head><body><script>evil()</script><p>Hello <b>world</b></p></body></html>"
+        return httpx.Response(200, headers={"content-type": "text/html"}, text=page)
+
+    toolkit = _web_toolkit(handler, z4)
+    out = toolkit.web_fetch("https://example.com/page")
+    assert out["text"] == "Hello world"
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_web_fetch_refuses_what_is_not_a_web_page(z4) -> None:
+    toolkit = _web_toolkit(
+        lambda request: httpx.Response(200, text=""), z4
+    )
+    out = toolkit.web_fetch("file:///C:/secret.txt")
+    assert "error" in out
+    assert "http" in out["error"]
+
+
+# -- the loop ---------------------------------------------------------------
+
+
+class ScriptedClient:
+    """The model stood in for: answers with the replies it was given."""
+
+    def __init__(self, replies: list) -> None:
+        self.replies = list(replies)
+        self.tool_lists: list[list] = []
+
+    def complete(self, messages, tools=None):
+        self.tool_lists.append(tools)
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+def _call(name: str, arguments: dict, call_id: str = "call_1") -> ChatReply:
+    raw = [
+        {
+            "id": call_id,
+            "type": "function",
+            "function": {"name": name, "arguments": json.dumps(arguments)},
+        }
+    ]
+    return ChatReply(
+        model="scripted",
+        message={"role": "assistant", "content": "", "tool_calls": raw},
+        text="",
+        tool_calls=(ToolCall(id=call_id, name=name, arguments=arguments),),
+    )
+
+
+def _final(text: str) -> ChatReply:
+    return ChatReply(
+        model="scripted",
+        message={"role": "assistant", "content": text},
+        text=text,
+    )
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_the_loop_runs_tools_until_the_report(z4, tmp_path) -> None:
+    """Tool calls execute through the real tunnel; the report ends the run."""
+    toolkit = _toolkit(z4, FakeRig())
+    client = ScriptedClient(
+        [
+            _call("list_parameters", {}),
+            _call("set_parameter", {"key": "PRESSURE_LF", "value": 24.0}),
+            _final("the report: pressures equalised, next the springs"),
+        ]
+    )
+    transcript = tmp_path / "agent.json"
+    steps: list[Step] = []
+
+    report = run("tune the car", toolkit, client, transcript, on_step=steps.append)
+
+    assert report == "the report: pressures equalised, next the springs"
+    assert [step.call.name for step in steps] == ["list_parameters", "set_parameter"]
+    assert "changed" in steps[1].result
+    # The tools the model was offered are the tunnel's own schemas.
+    assert client.tool_lists[0] == toolkit.schemas()
+    # The conversation is on disk where a stopped run can still be read.
+    record = json.loads(transcript.read_text(encoding="utf-8"))
+    assert record["partial"] is False
+    roles = [message["role"] for message in record["messages"]]
+    assert roles.count("tool") == 2
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_a_call_to_a_tool_that_does_not_exist_comes_back_said(z4, tmp_path) -> None:
+    """The tunnel's answer to a reach outside it is read by the model."""
+    toolkit = _toolkit(z4, FakeRig())
+    client = ScriptedClient(
+        [
+            _call("delete_everything", {}),
+            _final("understood, I stay inside the tools"),
+        ]
+    )
+    steps: list[Step] = []
+    report = run("tune the car", toolkit, client, None, on_step=steps.append)
+
+    assert report == "understood, I stay inside the tools"
+    assert "no tool named" in steps[0].result["error"]
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_a_run_that_never_ends_is_stopped(z4, tmp_path) -> None:
+    """The bound is the backstop: no report, no deliverable, the run stops."""
+    toolkit = _toolkit(z4, FakeRig())
+    client = ScriptedClient([_call("list_parameters", {})] * 3)
+    transcript = tmp_path / "agent.json"
+
+    with pytest.raises(AgentError, match="did not finish"):
+        run("tune the car", toolkit, client, transcript, max_steps=3)
+
+    record = json.loads(transcript.read_text(encoding="utf-8"))
+    assert record["partial"] is True
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_a_timed_out_chain_stops_the_run(z4, tmp_path) -> None:
+    from acautotune.agent.client import EveryModelTimedOut
+
+    toolkit = _toolkit(z4, FakeRig())
+    client = ScriptedClient([EveryModelTimedOut("every model timed out")])
+    with pytest.raises(EveryModelTimedOut):
+        run("tune the car", toolkit, client, tmp_path / "agent.json")

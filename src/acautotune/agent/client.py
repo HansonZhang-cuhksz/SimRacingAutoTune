@@ -1,0 +1,215 @@
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from typing import Any
+
+import httpx
+
+from ..assistant.client import LlmError
+
+# The NVIDIA client.
+#
+# The owner's key comes from the environment, and the endpoint is the
+# OpenAI-compatible chat API NVIDIA runs for the models on build.nvidia.com.
+# Four models are asked in the order the owner named them -- step5, then
+# deepseek-v4.1-flash, then glm5.3-flash, then minimax-m3.1-flash -- and the
+# names the endpoint itself uses for those four are what the chain holds,
+# verified against the endpoint's own model list on 2026-11-01.
+#
+# Only a timeout moves the chain on: a model that is slow is one thing, and
+# the next model may answer, but a refusal or a server error is a fact about
+# the request or the key, and asking another model the same broken request
+# hides it. When every model in the chain has timed out, the call raises and
+# the run stops, which is what "pause and raise error" means here.
+
+#: The environment variable holding the NVIDIA key.
+ENV_API_KEY = "NVIDIA_API_KEY"
+#: The environment variable that overrides the model chain, comma separated.
+ENV_MODELS = "ACAUTOTUNE_NVIDIA_MODELS"
+#: The NVIDIA endpoint, OpenAI-compatible.
+BASE_URL = "https://integrate.api.nvidia.com/v1"
+#: How long one model may take before the chain moves on, in seconds.
+TIMEOUT_S = 120.0
+#: The most tokens one answer may carry.
+MAX_TOKENS = 4096
+
+#: The models the owner named, as the endpoint names them.
+DEFAULT_CHAIN = (
+    "stepfun-ai/step-5-preview",
+    "deepseek-ai/deepseek-v4.1-flash",
+    "z-ai/glm-5.3-flash",
+    "minimaxai/minimax-m3.1-flash",
+)
+
+
+class EveryModelTimedOut(LlmError):
+    """Every model in the chain timed out; the run stops."""
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """One tool the model asked for."""
+
+    id: str
+    name: str
+    arguments: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ChatReply:
+    """What one call to the chain gave back.
+
+    `message` is the assistant message the API returned, kept whole so the
+    conversation can be continued exactly as the API shaped it.
+    """
+
+    model: str
+    message: dict[str, Any]
+    text: str
+    tool_calls: tuple[ToolCall, ...] = field(default_factory=tuple)
+
+
+class NvidiaClient:
+    """The chain of NVIDIA models, asked in order until one answers.
+
+    `transport` is where a test stands in for the network: everything else
+    -- the chain order, the downgrade on timeout only, the refusal to move
+    on from any other failure, the shape of what is sent -- is the real
+    client.
+    """
+
+    def __init__(
+        self,
+        api_key: str | None = None,
+        chain: tuple[str, ...] = DEFAULT_CHAIN,
+        timeout_s: float = TIMEOUT_S,
+        max_tokens: int = MAX_TOKENS,
+        temperature: float | None = None,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self._api_key = api_key
+        self._chain = tuple(chain)
+        if not self._chain:
+            raise LlmError("the model chain is empty")
+        self._timeout_s = timeout_s
+        self._max_tokens = max_tokens
+        self._temperature = temperature
+        self._client = httpx.Client(
+            base_url=BASE_URL,
+            timeout=timeout_s,
+            transport=transport,
+        )
+
+    @property
+    def chain(self) -> tuple[str, ...]:
+        """The models in the order they are asked."""
+        return self._chain
+
+    def complete(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+    ) -> ChatReply:
+        """One conversation turn, walking the chain until a model answers."""
+        key = self._api_key if self._api_key is not None else os.environ.get(ENV_API_KEY)
+        if not key:
+            raise LlmError(f"no NVIDIA key: set {ENV_API_KEY}")
+        body: dict[str, Any] = {
+            "messages": list(messages),
+            "max_tokens": self._max_tokens,
+        }
+        if self._temperature is not None:
+            body["temperature"] = self._temperature
+        if tools:
+            body["tools"] = list(tools)
+            body["tool_choice"] = "auto"
+
+        timed_out: list[str] = []
+        for model in self._chain:
+            body["model"] = model
+            try:
+                data = self._post(body, key)
+            except httpx.TimeoutException:
+                timed_out.append(model)
+                continue
+            return _reply_of(data, model)
+        raise EveryModelTimedOut(
+            "every model in the chain timed out after "
+            f"{self._timeout_s:.0f} seconds each: {', '.join(timed_out)}. "
+            "The run is stopped; check the network or the NVIDIA endpoint and run it again."
+        )
+
+    def _post(self, body: dict[str, Any], key: str) -> dict[str, Any]:
+        """One POST, with failures stated rather than carried on from."""
+        try:
+            response = self._client.post(
+                "/chat/completions",
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {key}",
+                },
+                json=body,
+            )
+        except httpx.TimeoutException:
+            raise
+        except httpx.HTTPError as error:
+            raise LlmError(f"the NVIDIA endpoint could not be reached: {error}") from error
+        if response.status_code >= 400:
+            raise LlmError(
+                f"the NVIDIA endpoint answered {response.status_code}: "
+                f"{response.text[:300]}"
+            )
+        try:
+            data = response.json()
+        except ValueError as error:
+            raise LlmError(f"the endpoint's answer was not JSON: {error}") from error
+        if not isinstance(data, dict):
+            raise LlmError("the endpoint's answer was not an object")
+        return data
+
+
+def _reply_of(data: dict[str, Any], model: str) -> ChatReply:
+    """The reply, from one endpoint answer."""
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise LlmError(f"{model} answered with no choices")
+    first = choices[0]
+    if not isinstance(first, dict):
+        raise LlmError(f"{model}'s answer was not readable")
+    message = first.get("message")
+    if not isinstance(message, dict):
+        raise LlmError(f"{model}'s answer carried no message")
+    content = message.get("content")
+    text = content if isinstance(content, str) else ""
+    calls: list[ToolCall] = []
+    for raw in message.get("tool_calls") or ():
+        if not isinstance(raw, dict):
+            raise LlmError(f"{model} asked for a tool call that was not readable")
+        call_id = raw.get("id")
+        function = raw.get("function")
+        if not isinstance(call_id, str) or not isinstance(function, dict):
+            raise LlmError(f"{model} asked for a tool call that was not readable")
+        name = function.get("name")
+        if not isinstance(name, str):
+            raise LlmError(f"{model} asked for a tool call with no name")
+        try:
+            arguments = json.loads(function.get("arguments") or "{}")
+        except (TypeError, ValueError) as error:
+            raise LlmError(
+                f"{model} asked for {name} with arguments that were not JSON: {error}"
+            ) from error
+        if not isinstance(arguments, dict):
+            raise LlmError(f"{model} asked for {name} with arguments that were not an object")
+        calls.append(ToolCall(id=call_id, name=name, arguments=arguments))
+    return ChatReply(model=model, message=message, text=text, tool_calls=tuple(calls))
+
+
+def chain_from_environment(default: tuple[str, ...] = DEFAULT_CHAIN) -> tuple[str, ...]:
+    """The chain, or the owner's override of it when one is set."""
+    raw = os.environ.get(ENV_MODELS)
+    if not raw:
+        return default
+    names = tuple(part.strip() for part in raw.split(",") if part.strip())
+    return names or default

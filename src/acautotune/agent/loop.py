@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .client import NvidiaClient, ToolCall
+from .tools import Toolkit
+
+# The loop the agent runs in.
+#
+# One turn is one call to the chain: the model answers with tool calls or
+# with its report. Tool calls run through the toolkit and their answers go
+# back into the conversation; a report ends the run. The whole conversation
+# is written to a transcript file as it goes, so what the agent did and what
+# it was answered can be read afterwards -- the same reason the optimizer
+# keeps its evidence per stint.
+#
+# The model is never given anything but the tools: no file access, no shell,
+# no way to reach the car except through the tunnel. That is how the rule
+# that it must not modify the program is kept -- it is not a rule the model
+# is asked to follow, it is the shape of what it is given.
+
+#: What the model is told it is and what it must keep. The rules are the
+#: program's own (one change at a time, the tuning order, the declared
+#: representation, the falsifiable prediction), said in the words a race
+#: engineer works by.
+SYSTEM = (
+    "You are the race engineer for one Assetto Corsa car on one track. You tune "
+    "the car by acting through your tools, and only through your tools. You have "
+    "no file access, no shell, and no other way to reach the car or the program.\n"
+    "How the work goes:\n"
+    "1. Begin by reading the car: list_parameters for what the car offers, "
+    "get_current_setup for where it stands, and run_stint for a baseline of lap "
+    "times and behaviour.\n"
+    "2. Change one thing at a time. State your reasoning and what you expect the "
+    "change to do -- which measure will move, and which way -- before you make it. "
+    "A prediction that cannot be wrong cannot be right.\n"
+    "3. Respect the order a race engineer works in: tyre pressures first, then "
+    "springs and ride height, then alignment, then dampers, then aerodynamics. "
+    "Do not touch a later group while an earlier one is unsettled.\n"
+    "4. set_parameter takes the stored value the car declares: a whole click "
+    "index for a click parameter, a physical value inside its range otherwise. "
+    "Illegal values are refused, not adjusted.\n"
+    "5. After a change, run_stint measures it. Judge the change by what the car "
+    "did (the symptoms and lap times the stint returns), and keep it or put it "
+    "back. Then decide the next change.\n"
+    "6. web_search and web_fetch are for information: what an adjustment does, "
+    "what a symptom means, what others learned about this car or track.\n"
+    "7. When the car is as good as your changes can make it, or the run has "
+    "spent its stints, stop calling tools and write the final report: the setup "
+    "you leave the car in, every change you made, what each did, and what you "
+    "would try next."
+)
+
+
+class AgentError(RuntimeError):
+    """Raised when the agent's run cannot complete."""
+
+
+@dataclass(frozen=True)
+class Step:
+    """One executed tool call, for the transcript and the watcher."""
+
+    call: ToolCall
+    result: dict[str, Any]
+
+
+def run(
+    request: str,
+    toolkit: Toolkit,
+    client: NvidiaClient,
+    transcript_path: Path | None = None,
+    max_steps: int = 40,
+    on_step: Callable[[Step], None] | None = None,
+) -> str:
+    """Run the agent until it writes its report, and give the report back.
+
+    `client` is where the model stands or is stood in for: everything else --
+    the tools, the rules they enforce, the transcript -- is the real loop.
+    A run that never ends on its own is stopped, rather than left to spin:
+    the report is the deliverable, and a run without one has none.
+    """
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": SYSTEM},
+        {"role": "user", "content": request},
+    ]
+    for number in range(1, max_steps + 1):
+        reply = client.complete(messages, tools=toolkit.schemas())
+        messages.append(reply.message)
+        if not reply.tool_calls:
+            _write_transcript(transcript_path, messages, model=reply.model, steps=number)
+            return reply.text
+        for call in reply.tool_calls:
+            result = toolkit.call(call.name, call.arguments)
+            step = Step(call=call, result=result)
+            if on_step is not None:
+                on_step(step)
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": call.id,
+                    "content": json.dumps(result),
+                }
+            )
+        _write_transcript(
+            transcript_path, messages, model=reply.model, steps=number, partial=True
+        )
+    raise AgentError(
+        f"the agent did not finish in {max_steps} steps; the transcript is at "
+        f"{transcript_path}, and the run is stopped rather than left to spin"
+    )
+
+
+def _write_transcript(
+    path: Path | None,
+    messages: list[dict[str, Any]],
+    model: str,
+    steps: int,
+    partial: bool = False,
+) -> None:
+    """The conversation so far, where a stopped run can still be read."""
+    if path is None:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record = {
+        "model": model,
+        "steps": steps,
+        "partial": partial,
+        "messages": messages,
+    }
+    path.write_text(json.dumps(record, indent=1), encoding="utf-8")

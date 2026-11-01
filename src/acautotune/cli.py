@@ -21,7 +21,7 @@ from pathlib import Path
 from rich.console import Console
 from rich.table import Table
 
-from .ac.cars import classify_cars, corner_sibling, list_cars_with_physics, read_car
+from .ac.cars import CarDataError, classify_cars, corner_sibling, list_cars_with_physics, read_car
 from .ac.setups import (
     describe_change,
     differences,
@@ -4357,6 +4357,73 @@ def _drive_and_measure_again(
     return fresh
 
 
+def cmd_agent(args: argparse.Namespace) -> int:
+    """The agentic tuning run: a model acts on the car through the tools.
+
+    The model is given the seven tools and nothing else: no file access, no
+    shell, no way to reach the car except through the tunnel, which is how
+    the rule that it must not touch the program is kept -- the shape of what
+    it is given, not a promise it makes.
+    """
+    from .agent.client import LlmError, NvidiaClient, chain_from_environment
+    from .agent.loop import AgentError, run
+    from .agent.tools import Toolkit
+    from .reference.rig import the_game
+
+    paths = _paths(args)
+    try:
+        spec = read_car(paths.install_root, args.car)
+    except CarDataError as error:
+        console.print(f"[red]{error}[/]")
+        return 1
+    rig = the_game(args.car_index)
+    client = NvidiaClient(chain=chain_from_environment())
+    toolkit = Toolkit(
+        paths=paths,
+        car_id=args.car,
+        track_id=args.track,
+        rig=rig,
+        spec=spec,
+        laps=args.laps,
+        car_index=args.car_index,
+        wait_s=args.wait,
+    )
+    if args.launch and not _start_the_game_if_asked(paths, args):
+        rig.close()
+        return 1
+    transcript = (
+        Path(__file__).resolve().parents[2]
+        / "var"
+        / "agent"
+        / f"{args.car}__{args.track}.json"
+    )
+    goal = args.goal or (
+        f"Tune the {args.car} at {args.track}: drive stints of {args.laps} laps, "
+        "change one thing at a time in the order a race engineer works, keep what "
+        "the measurements support, and leave the car in the best setup you found."
+    )
+
+    def watch(step) -> None:
+        state = "error" if "error" in step.result else "ok"
+        console.print(
+            f"[dim]tool[/] {step.call.name}({json.dumps(step.call.arguments)}) -> {state}"
+        )
+
+    try:
+        report = run(goal, toolkit, client, transcript, args.max_steps, watch)
+    except (LlmError, AgentError) as error:
+        console.print(f"[red]{error}[/]")
+        return 1
+    finally:
+        rig.close()
+        _give_the_session_back()
+    console.print()
+    console.print(report)
+    console.print()
+    console.print(f"[dim]the transcript of the run is at {transcript}[/]")
+    return 0
+
+
 def cmd_chat(args: argparse.Namespace) -> int:
     """Talk about the car with the assistant.
 
@@ -5311,6 +5378,46 @@ def build_parser() -> argparse.ArgumentParser:
         "whole search by itself",
     )
     tune_cmd.set_defaults(func=cmd_tune)
+
+    agent_cmd = sub.add_parser(
+        "agent",
+        help="let an agent tune the car through the program's tools",
+    )
+    agent_cmd.add_argument("--car", required=True, help="the car to tune")
+    agent_cmd.add_argument("--track", required=True, help="the track to tune on")
+    agent_cmd.add_argument("--layout", default="", help="the layout, when the track has several")
+    agent_cmd.add_argument(
+        "--laps",
+        type=int,
+        default=8,
+        help="how many laps each stint drives; four are the least the diagnosis can use",
+    )
+    agent_cmd.add_argument(
+        "--max-steps",
+        type=int,
+        default=40,
+        help="how many turns the agent gets before the run is stopped",
+    )
+    agent_cmd.add_argument(
+        "--goal",
+        default="",
+        help="what the agent should achieve, in the driver's own words",
+    )
+    agent_cmd.add_argument(
+        "--wait",
+        type=float,
+        default=300.0,
+        help="how long to wait for the session to start, in seconds",
+    )
+    agent_cmd.add_argument(
+        "--car-index", type=int, default=0, help="the car's index in the session"
+    )
+    agent_cmd.add_argument(
+        "--launch",
+        action="store_true",
+        help="start the game first, so the agent's session is the one it was asked for",
+    )
+    agent_cmd.set_defaults(func=cmd_agent)
 
     optimize_cmd = sub.add_parser(
         "optimize", help="search legal setup changes with the Assetto Corsa autopilot"

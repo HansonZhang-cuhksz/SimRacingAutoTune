@@ -4914,3 +4914,40 @@ measurements.
 - `tests/test_optimization_envelope.py`: the equal-share test replaces the
   full-rise one, and the epsilon test derives its expectation from the
   region bound instead of hand arithmetic.
+
+## 2026-11-01 -- the agentic tuning run
+
+The owner set the terms for an agent that tunes the car from his words: the
+model comes from his NVIDIA key, with a downgrade chain of four
+(step5, deepseek-v4.1-flash, glm5.3-flash, minimax-m3.1-flash) and a raised
+error when all four time out; the agent may read every declared parameter,
+search and fetch the web, change parameters, start the game, and read the
+car's behaviour and lap times back; and it may touch the car only through
+the tunnel the program provides, never the program itself.
+
+What was built is `src/acautotune/agent/` (`ADR-0067`). The client walks the
+chain on timeouts only — anything else stops at the model that said it —
+and the four names are the endpoint's own names for the models the owner
+named, pinned in a test. The tunnel is seven tools and nothing else:
+`list_parameters`, `get_current_setup`, `set_parameter`,
+`launch_session`, `run_stint`, `web_search`, `web_fetch`. Values are
+validated against the car's own declaration before they travel the
+request-numbered channel (R1, R2); a second change before the stint that
+measures the first is refused (R3); the stint is measured exactly as
+`diagnose` measures it. The model is never handed a file path or a shell —
+the way it cannot modify the program is that nothing in its reach can.
+The loop turns until the model writes its report, stops a run that has not
+ended after forty turns, and keeps the whole conversation at
+`var/agent/<car>__<track>.json`. The entry point is `acautotune agent
+--car <car> --track <track> [--launch] [--goal "..."]`.
+
+What is stood in for in the tests: the network (an httpx transport), the
+game (a rig answering from a recorded session's slices), and the model (a
+scripted client). What is real: the chain's order and refusals, the
+tunnel's validation and its gate, the loop, and the measurement of a stint
+from the recorded log.
+
+Not done, and said so: the agent proposes and judges its own changes; it
+does not extend the rule book, so the symptom set stays as finite as it
+was. The agent's run is an engineer with stints, not a certificate over
+the setup space.
