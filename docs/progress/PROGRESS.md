@@ -4686,6 +4686,60 @@ Two of the three cases are settled by that survey and one is not:
 
 - `var/probe_units_all.py` (scratch, ignored): the survey above.
 
+### Camber becomes searchable, and the unit rule the real car required
+
+The unit anomaly recorded above has a rule and now has code. A parameter
+whose saved values all fall outside their declaration is adopted with the
+whole power of ten that reconciles them, and the declaration is read in the
+file's unit — so `CAMBER_LF` declares `−50..−5` tenths instead of `−5..−0.5`
+degrees, and the adjustment is searched like any other.
+
+On the Z4 GT3, that turns four unusable adjustments into a domain:
+
+```
+CAMBER domain: 4 axes, scale 0.1 each, 2 742 336 candidate setups
+baseline read back: LF/RF -27, LR/RR -13   (-2.7 degrees front, -1.3 rear)
+```
+
+The real car changed the rule three times, and each change is recorded in
+`ADR-0064`:
+
+- **Exactly one factor was too strict.** `CAMBER_LR = -13` against
+  `-3..0.5` fits after dividing by ten, a hundred or a thousand, because
+  that range spans zero, so a rule demanding a single answer refuses a car
+  whose unit is not in doubt. The smallest correction wins instead.
+- **The single value is not the evidence; the family is.**
+  `derive_stored_scale` is asked for all four cambers, and one factor has to
+  reconcile every one of them.
+- **The declared step does not divide the file's values.** Whole-degree
+  steps land on `-50, -40, ...` and never on `-27`, so an adopted parameter
+  is searched at the file's own granularity, one unit.
+
+And one defect caught before any write path existed: the float round trip
+through a tenths scale is not exact. `-48 × 0.1 ÷ 0.1` returns
+`-48.00000000000001`, and that written into a setup file is a different
+value to the game. Seven of the fifty values a camber can hold fail it. The
+conversion is done in `Decimal`, which represents whole powers of ten
+exactly, and two tests check every value in the tenths and hundredths
+ranges.
+
+The fast dampers still get nothing: no power of ten reconciles them, and a
+whole-car search still stops there with that reason. The `setups` command
+now says as much beside each out-of-range value — which factor explains it,
+or that none does.
+
+### Changed by this work
+
+- `src/acautotune/ac/cars.py`: `derive_stored_scale`, `scaled`, `unscaled`,
+  and `STORED_SCALES`.
+- `src/acautotune/optimization/search.py`: a parameter in a finer unit is
+  adopted, with its scale recorded on the axis and its grid stepped by one
+  file unit.
+- `src/acautotune/cli.py`: the `setups` report names the factor, or says
+  that none fits.
+- `tests/test_the_unit_a_setup_holds.py` and
+  `tests/test_a_parameter_in_a_finer_unit.py` are new.
+
 ### The one open identity question is settled
 
 "Default AI driver" had two readings, and ADR-0053 left the choice open.
