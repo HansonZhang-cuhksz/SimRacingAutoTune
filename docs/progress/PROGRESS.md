@@ -4740,6 +4740,49 @@ or that none does.
 - `tests/test_the_unit_a_setup_holds.py` and
   `tests/test_a_parameter_in_a_finer_unit.py` are new.
 
+### The run that threw away forty minutes, and the three fixes it earned
+
+The live run measured five stints and then stopped on a sixth that produced
+three steady laps instead of four — one lap the game declined to count. The
+gate refused it, the refusal was fatal, and because the evidence was written
+only at the end, **every measurement went with it**: no evidence file, no
+certificate, an hour of driving discarded.
+
+Three things were wrong and each is now fixed with the test its failure
+demands:
+
+1. **A missing measurement is not a fault in the run.** The refusal is now
+   `UnmeasurableSession`, which the optimizer records in `skipped` and steps
+   over: the change stays in the car, the attempt counts as one that taught
+   the search nothing, and the run carries on. Only an unmeasurable
+   *baseline* stops it, because then there is nothing to compare against.
+2. **Evidence is written as it is measured.** After every stint the file is
+   rewritten and marked `partial` while the run is going, so a run that
+   stops for any reason leaves what it measured. A run in progress is
+   evidence in progress.
+3. **The session file's copy is the authority.** The game rewrites
+   `cfg/race.ini` when a session ends — after the process that asked for it
+   has gone — so the run's byte-exact restore was overwritten by the game
+   with our own Magione session. The copy at `var/session/race.ini.original`
+   is written once and never replaced, and every take-over restores it
+   before reading, which repairs whatever the last run or the game left. The
+   owner's file was restored by hand after the failure and is theirs again.
+
+The runbook now carries the command that survives contact with the game:
+`--laps 8 --evaluations 6 --envelope --launch`. Eight laps leave a lap of
+margin over the gate, and the command refuses fewer than seven before it
+drives anything.
+
+### Changed by this work
+
+- `src/acautotune/optimization/telemetry.py`, `optimizer.py`,
+  `run.py`: the skip, the `skipped` record, and the per-stint evidence.
+- `src/acautotune/reference/session_config.py`: the copy as the authority.
+- `tests/test_a_stint_that_cannot_be_measured.py` is new;
+  `tests/test_optimization_run.py` and `tests/test_starting_a_session_file.py`
+  gain the runs that would have caught all three.
+- `docs/RUNNING_A_LIVE_SEARCH.md`: the working command.
+
 ### The one open identity question is settled
 
 "Default AI driver" had two readings, and ADR-0053 left the choice open.
