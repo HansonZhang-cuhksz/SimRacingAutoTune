@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -8,7 +7,13 @@ import httpx
 
 from ..paths import AcPaths
 from ..telemetry import bridge
-from .client import BASE_URL, DEFAULT_CHAIN, ENV_API_KEY, chain_from_environment
+from .client import (
+    BASE_URL,
+    DEFAULT_CHAIN,
+    ENV_API_KEY,
+    chain_from_environment,
+    key_from_the_machine,
+)
 
 # What the run needs before it spends an hour.
 #
@@ -52,7 +57,7 @@ def check(paths: AcPaths, car_id: str, client: httpx.Client | None = None) -> li
 
 
 def _key() -> Finding:
-    key = os.environ.get(ENV_API_KEY, "")
+    key = key_from_the_machine()
     if not key:
         return Finding(
             what="the NVIDIA key",
@@ -79,7 +84,7 @@ def _endpoint(client: httpx.Client | None) -> Finding:
     learn that one of the four models has been renamed before the run starts
     sliding down the chain for a reason nobody can see.
     """
-    key = os.environ.get(ENV_API_KEY, "")
+    key = key_from_the_machine()
     if not key:
         # Without a key there is nothing to ask the endpoint, and a request
         # with an empty half is not a reachability test: it would report the

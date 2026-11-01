@@ -129,13 +129,43 @@ def test_a_refusal_does_not_move_the_chain_on() -> None:
 
 
 def test_no_key_is_stated_not_hidden(monkeypatch) -> None:
-    """Without the key the call says what is missing."""
+    """Without the key the call says what is missing.
+
+    The key is looked for in the environment and in the machine's own
+    settings, so the test has to take both away rather than assume the
+    machine has neither.
+    """
     monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    monkeypatch.setattr("acautotune.agent.client.key_from_the_machine", lambda: "")
     client = NvidiaClient(
         transport=httpx.MockTransport(lambda request: httpx.Response(200, json=_completion()))
     )
     with pytest.raises(LlmError, match="NVIDIA_API_KEY"):
         client.complete([{"role": "user", "content": "hi"}])
+
+
+def test_the_key_is_read_from_the_machine_when_the_shell_has_none(monkeypatch) -> None:
+    """A key set in the system's own settings is a key the program can use.
+
+    The process that starts the program may have been running before the key
+    was set, and Windows does not hand a running process what was set after
+    it started. The machine's own environment block is read for that.
+    """
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    monkeypatch.setattr(
+        "acautotune.agent.client.key_from_the_machine", lambda: "nvapi-from-the-machine"
+    )
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("authorization", ""))
+        return httpx.Response(200, json=_completion("answered"))
+
+    client = NvidiaClient(transport=httpx.MockTransport(handler))
+    reply = client.complete([{"role": "user", "content": "hi"}])
+
+    assert reply.text == "answered"
+    assert seen == ["Bearer nvapi-from-the-machine"]
 
 
 def test_tool_calls_come_back_parsed() -> None:

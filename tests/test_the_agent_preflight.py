@@ -50,7 +50,10 @@ def machine(tmp_path, monkeypatch):
 
 
 def test_a_key_that_is_not_set_is_named_with_how_to_set_it(machine, monkeypatch) -> None:
+    # The key is looked for in the environment and in the machine's own
+    # settings, so both are taken away rather than assumed to be empty.
     monkeypatch.delenv(ENV_API_KEY, raising=False)
+    monkeypatch.setattr("acautotune.agent.preflight.key_from_the_machine", lambda: "")
     findings = check(machine, "bmw_z4_gt3", _client())
     key = findings[0]
     assert key.ok is False
@@ -64,6 +67,7 @@ def test_a_key_that_is_not_set_is_named_with_how_to_set_it(machine, monkeypatch)
 
 def test_a_placeholder_key_is_not_a_key(machine, monkeypatch) -> None:
     monkeypatch.setenv(ENV_API_KEY, "short")
+    monkeypatch.setattr("acautotune.agent.preflight.key_from_the_machine", lambda: "short")
     findings = check(machine, "bmw_z4_gt3", _client())
     assert findings[0].ok is False
     assert str(MIN_KEY_LENGTH) in findings[0].detail

@@ -48,6 +48,32 @@ class EveryModelTimedOut(LlmError):
     """Every model in the chain timed out; the run stops."""
 
 
+def key_from_the_machine() -> str:
+    """The NVIDIA key, from wherever the machine keeps it.
+
+    The key is normally set in the machine's own environment, which is where
+    Windows puts what a person sets in the system's settings or with `setx`.
+    A process that was already running when it was set does not inherit it,
+    so the user's own environment block is read as well: otherwise the
+    program would say the key is missing on the very machine that has it.
+    """
+    key = os.environ.get(ENV_API_KEY, "")
+    if key:
+        return key
+    if os.name != "nt":
+        return ""
+    try:
+        import winreg
+    except ImportError:
+        return ""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as handle:
+            value, _kind = winreg.QueryValueEx(handle, ENV_API_KEY)
+    except OSError:
+        return ""
+    return str(value) if value else ""
+
+
 @dataclass(frozen=True)
 class ToolCall:
     """One tool the model asked for."""
@@ -113,7 +139,7 @@ class NvidiaClient:
         tools: list[dict[str, Any]] | None = None,
     ) -> ChatReply:
         """One conversation turn, walking the chain until a model answers."""
-        key = self._api_key if self._api_key is not None else os.environ.get(ENV_API_KEY)
+        key = self._api_key if self._api_key is not None else key_from_the_machine()
         if not key:
             raise LlmError(f"no NVIDIA key: set {ENV_API_KEY}")
         body: dict[str, Any] = {
