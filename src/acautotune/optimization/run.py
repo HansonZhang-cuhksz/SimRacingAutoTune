@@ -77,7 +77,20 @@ def optimize(
         explore_unmeasured=explore_unmeasured,
         on_measured=remember,
     )
-    run = optimizer.run(regions)
+    try:
+        run = optimizer.run(regions)
+    except Exception:
+        # A run that stops part way must still leave the best setup it
+        # measured, both as a file and as the evidence to explain it. Leaving
+        # the car wherever the last stint happened to be is how a saved setup
+        # ended up at one corner's maximum pressure after an aborted run.
+        if seen:
+            best = min(seen, key=lambda measurement: measurement.mean_lap_s)
+            write_setup(setup_path, space.setup_for(best.point))
+            _write_evidence(
+                evidence_path, seen, space, setup_path, metadata or {}, partial=True
+            )
+        raise
     write_setup(setup_path, space.setup_for(run.incumbent.point))
     evidence_path.write_text(
         json.dumps(_evidence(run, space, setup_path, metadata or {}), indent=2) + "\n",

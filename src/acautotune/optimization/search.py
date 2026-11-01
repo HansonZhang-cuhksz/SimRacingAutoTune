@@ -5,7 +5,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from ..ac.cars import CarSpec, SetupParameter, derive_stored_scale
+from ..ac.cars import CarSpec, SetupParameter, corner_sibling, derive_stored_scale
 from ..ac.setups import SetupValues
 from ..diagnosis.playbook import order_key
 
@@ -23,7 +23,16 @@ class SetupPoint:
 
 @dataclass(frozen=True)
 class ParameterAxis:
-    """One car-declared parameter and the stored values the search may try."""
+    """One setting the search may move, and the values it may take.
+
+    `members` names the car's own parameters the axis moves together, and is
+    empty for a single parameter. Where the premise holds — the two pressures
+    on one axle are one setting, as are the springs and the dampers, which is
+    why the sweep already moves both corners at once — the axle is one axis,
+    not two. A run then explores the front and rear settings, never a car
+    with one soft front corner and one stiff: that asymmetry is ruled out by
+    the premise, not a setup worth a stint of the car's time.
+    """
 
     parameter: SetupParameter
     stored_values: tuple[float, ...]
@@ -31,6 +40,7 @@ class ParameterAxis:
     #: car writes a finer unit than its `setup.ini` says (`ADR-0064`). 1.0 for
     #: every parameter whose file already agrees with its declaration.
     scale: float = 1.0
+    members: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.stored_values:
@@ -44,7 +54,7 @@ class ParameterAxis:
 
     @property
     def key(self) -> str:
-        """The car-declared setup key."""
+        """The name the axis is known by — a parameter key or a group name."""
         return self.parameter.key
 
     @property
@@ -160,6 +170,7 @@ class SearchSpace:
             ordered = [parameter for parameter in ordered if parameter.key in domain]
         axes: list[ParameterAxis] = []
         baseline_values: list[float] = []
+        entries: dict[str, tuple[SetupParameter, float, float]] = {}
         # A family — CAMBER_LF, CAMBER_RF and the rest — is written in one
         # unit, and the family is what settles it. One value alone is often
         # ambiguous: a range that includes zero stays inside it however far
@@ -206,19 +217,72 @@ class SearchSpace:
                     maximum=parameter.maximum / scale,
                     step=1.0,
                 )
+            entries[parameter.key] = (parameter, stored, scale)
+
+        # The axle premise: on the stages where a corner's setting is the
+        # axle's setting — pressures, springs, dampers — the two corners move
+        # as one axis, as the sweep already does. Alignment stays per corner:
+        # a car can run different cambers left and right, and the premise
+        # says nothing about them. A group forms only when the premise
+        # actually holds: both corners present, the declarations equal, and
+        # the fitted values equal. A car set asymmetric — one front corner
+        # softer than the other — keeps its per-corner axes and says why.
+        coupled_stages = frozenset({1, 2, 4})
+        grouped: set[str] = set()
+        for parameter in ordered:
+            if parameter.key in grouped:
+                continue
+            processed, stored, scale = entries[parameter.key]
+            sibling = corner_sibling(parameter.key)
+            members: tuple[str, ...] = ()
+            grid_source = processed
+            if (
+                order_key(parameter.key) in coupled_stages
+                and sibling is not None
+                and sibling in entries
+                and sibling not in grouped
+            ):
+                sibling_parameter, sibling_stored, sibling_scale = entries[sibling]
+                declaration = (
+                    processed.minimum,
+                    processed.maximum,
+                    processed.step,
+                    processed.show_clicks,
+                )
+                sibling_declaration = (
+                    sibling_parameter.minimum,
+                    sibling_parameter.maximum,
+                    sibling_parameter.step,
+                    sibling_parameter.show_clicks,
+                )
+                if declaration == sibling_declaration and (stored, scale) == (
+                    sibling_stored,
+                    sibling_scale,
+                ):
+                    token = parameter.key.rsplit("_", 1)[-1]
+                    axle = "FRONT" if token in ("LF", "RF") else "REAR"
+                    group_key = f"{parameter.key.rsplit('_', 1)[0]}_{axle}"
+                    parameter = replace(processed, key=group_key, name=group_key)
+                    members = (grid_source.key, sibling)
+                    grouped.add(sibling)
+            else:
+                parameter = processed
             chosen = (
-                overrides[parameter.key]
-                if parameter.key in overrides
-                else _declared_grid(parameter)
+                overrides[grid_source.key]
+                if grid_source.key in overrides
+                else _declared_grid(grid_source)
             )
             if not chosen:
-                raise SearchSpaceError(f"{parameter.key} has no search values")
-            if stored not in chosen:
+                raise SearchSpaceError(f"{grid_source.key} has no search values")
+            if entries[grid_source.key][1] not in chosen:
                 raise SearchSpaceError(
-                    f"the fitted {parameter.key} value {stored} is not in this search grid"
+                    f"the fitted {grid_source.key} value {entries[grid_source.key][1]} "
+                    "is not in this search grid"
                 )
-            axes.append(ParameterAxis(parameter, tuple(sorted(set(chosen))), scale))
-            baseline_values.append(stored)
+            axes.append(
+                ParameterAxis(parameter, tuple(sorted(set(chosen))), entries[grid_source.key][2], members)
+            )
+            baseline_values.append(entries[grid_source.key][1])
 
         return cls(
             car_id=spec.car_id,
@@ -273,13 +337,15 @@ class SearchSpace:
     def setup_for(self, point: SetupPoint) -> SetupValues:
         """Apply a point to the fitted setup without losing its file metadata."""
         self.validate(point)
-        changes = {
-            axis.key: value
-            for axis, value, baseline in zip(
-                self.axes, point.values, self.baseline.values, strict=True
-            )
-            if value != baseline
-        }
+        changes = {}
+        for axis, value, baseline in zip(
+            self.axes, point.values, self.baseline.values, strict=True
+        ):
+            if value != baseline:
+                # A grouped axis moves every member together; a single one
+                # moves itself.
+                for key in axis.members or (axis.key,):
+                    changes[key] = value
         return self.baseline_setup.with_values(changes)
 
     def single_change(self, before: SetupPoint, after: SetupPoint) -> SingleChange:

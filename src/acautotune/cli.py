@@ -1902,10 +1902,16 @@ def cmd_optimize(args: argparse.Namespace) -> int:
         def apply(point):
             nonlocal request, physical
             change = space.single_change(physical, point)
-            request += 1
-            answer = rig.ask(change.parameter, change.after_stored, request)
-            if answer is None or answer.get("result") not in {"applied", "ok"}:
-                raise SearchSpaceError(f"the game refused {change.parameter} = {change.after_stored}")
+            # A grouped axle is one setting, but the game writes one
+            # parameter at a time: both corners are asked, in order, before
+            # the stint that measures them. Each ask is a request of its own.
+            axis = space.axis(change.parameter)
+            keys = axis.members or (change.parameter,)
+            for key in keys:
+                request += 1
+                answer = rig.ask(key, change.after_stored, request)
+                if answer is None or answer.get("result") not in {"applied", "ok"}:
+                    raise SearchSpaceError(f"the game refused {key} = {change.after_stored}")
             physical = point
 
         def drive(point):
