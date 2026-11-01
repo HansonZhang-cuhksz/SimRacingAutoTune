@@ -137,10 +137,26 @@ def test_the_owner_file_comes_back_exactly(tmp_path: Path):
     path.parent.mkdir(parents=True)
     path.write_bytes(REAL.encode("utf-8"))
 
-    with SessionOverride(root, _request()):
+    with SessionOverride(root, _request(), backup_dir=tmp_path / "backup"):
         assert "bmw_z4_gt3" in path.read_text(encoding="utf-8")
 
     assert path.read_bytes().decode("utf-8") == REAL
+
+
+def test_a_copy_of_the_owners_file_survives_a_run_that_is_killed(tmp_path: Path):
+    """`atexit` does not run when the process is killed outright, so the
+    original is also kept on disk before anything is written."""
+    root = tmp_path / "documents"
+    path = session_path(root)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(REAL.encode("utf-8"))
+    backup = tmp_path / "backup"
+
+    with SessionOverride(root, _request(), backup_dir=backup):
+        assert (backup / "race.ini.original").read_bytes().decode("utf-8") == REAL
+        # A killed run leaves the taken-over file behind; the copy is what
+        # makes that recoverable.
+    assert (backup / "race.ini.original").read_bytes().decode("utf-8") == REAL
 
 
 def test_the_owner_file_comes_back_when_the_run_raises(tmp_path: Path):

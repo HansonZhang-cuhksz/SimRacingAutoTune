@@ -69,6 +69,11 @@ def session_path(documents_root: Path) -> Path:
     return Path(documents_root) / SESSION_FILE
 
 
+def _default_backup_dir() -> Path:
+    """Where the copy of the owner's session file is kept."""
+    return Path(__file__).resolve().parents[3] / "var" / "session"
+
+
 def render(existing: str, request: SessionRequest) -> str:
     """The session file to write, from the one the game left behind.
 
@@ -166,10 +171,13 @@ class SessionOverride:
     the owner's session pointed at a car they did not choose.
     """
 
-    def __init__(self, documents_root: Path, request: SessionRequest) -> None:
+    def __init__(
+        self, documents_root: Path, request: SessionRequest, backup_dir: Path | None = None
+    ) -> None:
         self.path = session_path(documents_root)
         self.request = request
-        self._original: str | None = None
+        self.backup = (backup_dir or _default_backup_dir()) / "race.ini.original"
+        self._original: bytes | None = None
         self._wrote = False
 
     def __enter__(self) -> Path:
@@ -183,6 +191,17 @@ class SessionOverride:
         except OSError as error:
             raise SessionFileError(
                 f"the game's session file cannot be read: {error}"
+            ) from None
+        # The copy on disk is what survives a run that is killed outright:
+        # `atexit` does not run then, and without this the owner's session
+        # would be gone rather than merely mispointed.
+        try:
+            self.backup.parent.mkdir(parents=True, exist_ok=True)
+            self.backup.write_bytes(self._original)
+        except OSError as error:
+            raise SessionFileError(
+                f"the session file cannot be backed up to {self.backup} ({error}), so "
+                "it is not taken over"
             ) from None
         text = render(self._original.decode("utf-8", "surrogateescape"), self.request)
         try:
