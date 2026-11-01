@@ -179,6 +179,14 @@ def autotune(
         verdict = _judge(record, incumbent, toolkit, current, on_event)
         if verdict["kept"]:
             incumbent = record
+        _write_evidence(
+            evidence_path,
+            toolkit=toolkit,
+            records=records,
+            incumbent=incumbent,
+            changes=changes,
+            report="",
+        )
         messages.append(
             {
                 "role": "user",
@@ -218,15 +226,14 @@ def autotune(
         / "autotune-result.ini"
     )
     write_setup(path, SetupValues(values=dict(incumbent.values)))
-    if evidence_path is not None:
-        _write_evidence(
-            evidence_path,
-            toolkit=toolkit,
-            records=records,
-            incumbent=incumbent,
-            changes=changes,
-            report=report,
-        )
+    _write_evidence(
+        evidence_path,
+        toolkit=toolkit,
+        records=records,
+        incumbent=incumbent,
+        changes=changes,
+        report=report,
+    )
     return AutotuneResult(
         report=report,
         stints=len(records),
@@ -441,7 +448,7 @@ def _values_of(setup: dict[str, Any]) -> dict[str, float] | None:
 
 
 def _write_evidence(
-    path: Path,
+    path: Path | None,
     *,
     toolkit: Toolkit,
     records: list[StintRecord],
@@ -449,7 +456,14 @@ def _write_evidence(
     changes: list[dict[str, Any]],
     report: str,
 ) -> None:
-    """What the run measured, where a later run or a person can read it."""
+    """What the run measured, where a later run or a person can read it.
+
+    Written after every stint, not only at the end: a run of six stints is an
+    hour of driving, and a run that is stopped half way through has still
+    measured something.
+    """
+    if path is None:
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps(
