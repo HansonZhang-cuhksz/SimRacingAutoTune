@@ -5026,3 +5026,48 @@ down the chain for a reason nobody can see.
 Run on this machine, it reports the bridge at version 0.12.0 installed and
 current, 60 setup values read from `last.ini`, and the key missing -- which
 is the one thing the owner has to supply.
+
+## 2026-11-01 -- the first live agent run
+
+The owner said the program could be tested on its own from now on, and that a
+real-game test was no longer blocked. The first live run found five things
+reading the code would not have found (`ADR-0069`).
+
+The game's own restart request is not taken: the run asked for the session to
+start again between stints and the game kept the one it was in. So a stint
+now measures the laps that began after it began, and after a change the ones
+that began after the change; the session carries on, and the lap in progress
+when a change lands is left out. The watcher counts the laps since it started
+reading, so a stint that continues a session another run left open does not
+count that session's laps as its own.
+
+The session file must not go back while the game is still reading it: a run
+that gave it back before the game had read it left the game joining the
+owner's multiplayer session and failing its handshake. The file is held for
+as long as the game may read it, and a game the program started is closed
+before the file goes back.
+
+The chain's models were measured against the owner's NVIDIA endpoint with the
+key in the user's own environment block: a real agent turn took deepseek 295
+s for one tool call, glm 302 s for no tool call at all, and minimax 76 s for
+three. So the budget for a turn is 600 s, a model that did not answer is
+asked last rather than never, a reply with neither words nor a tool call is
+not an answer, and the key is read from the machine's own settings.
+
+And the mechanism worked, with nobody driving:
+
+```
+stint 1 counted 8 laps, best 72.036 s
+tool set_parameter({"key": "PRESSURE_LF", "value": 26}) -> ok
+  change PRESSURE_LF: 16.0 -> 26.0
+stint 2 counted 8 laps, best 72.789 s
+  put back: stint 2 is not better than stint 1; PRESSURE_LF is put back to 16.0
+```
+
+The agent read the car, researched it, prescribed one change, the change was
+applied to the car through the channel, the stint measured it, and the change
+was slower -- so it was put back and the model was told why.
+
+The evidence of a run is now written after every stint, not at the end: six
+stints is an hour of driving, and a run stopped half way through has still
+measured something.
