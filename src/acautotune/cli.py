@@ -1794,6 +1794,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
         load_validated_sensitivity_envelope,
         tightest_region_bounds,
     )
+    from .optimization.guided import DiagnosisGuidedPredictor
     from .optimization.predictor import PhysicsPrior
     from .optimization.pricing import make_pricer
     from .optimization.reference import ReferenceError, measure_reference
@@ -1843,7 +1844,9 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             f"so ask for at least {LEAST_LAPS_PER_STINT}[/]"
         )
         return 2
-    proposal_model = GaussianResidualPredictor(space, prior)
+    proposal_model = DiagnosisGuidedPredictor(
+        space, GaussianResidualPredictor(space, prior)
+    )
     regions = ()
     assumptions = ["project reference AI driver", "fixed session conditions"]
     if not args.parameters:
@@ -1891,6 +1894,12 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     request = 0
     physical = space.baseline
     previous_log = None
+    #: What each measured setup did, as the car's own behaviour measured it,
+    #: and the signature the rule predicted for the change that got there.
+    #: Together they let a change be judged by the car rather than by the
+    #: clock.
+    behaviour: dict = {}
+    predicted: dict = {}
     try:
         channel.write_drive(True)
         # A request a previous run left in the file is one the app has not
@@ -1926,6 +1935,20 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             previous_log = log
             telemetry = read_log(log)
             analysis = analyse(telemetry)
+            # What the car's behaviour says the next change should be. The
+            # rule book is asked in the same terms `diagnose` uses, and its
+            # answer steers the next proposal; the laps still decide whether
+            # the change worked, unless the behaviour has already said it did
+            # not.
+            behaviour[point], predicted[point] = _steer_the_search(
+                proposal_model,
+                spec,
+                setup,
+                telemetry,
+                analysis,
+                paths,
+                args.track,
+            )
             if point == space.baseline and prior.pricer is None and vehicle is not None:
                 try:
                     reference = measure_reference(telemetry, args.car, args.track)
@@ -1939,6 +1962,33 @@ def cmd_optimize(args: argparse.Namespace) -> int:
                 except (ReferenceError, ValueError) as error:
                     console.print(f"[yellow]vehicle physics prior unavailable: {error}[/]")
             return analysis
+
+        def judge(before, after):
+            """Whether a change helped, by what the car did rather than the clock.
+
+            The rule that was followed said which measures would move and
+            which way. If one of them moved the other way, the change is
+            refused however fast the lap was; if they moved as predicted it is
+            kept even when the stopwatch has not caught up yet. When the
+            measures cannot tell, the lap time decides as it always did.
+            """
+            from .diagnosis.verify import verify
+
+            signature = predicted.get(after, ())
+            was = behaviour.get(before)
+            now = behaviour.get(after)
+            if not signature or was is None or now is None:
+                return "unclear"
+            verdict = verify(was, now, signature)
+            if verdict.falsified:
+                console.print(
+                    f"  [yellow]the change is refused: {verdict.reason}[/]"
+                )
+                return "worse"
+            if verdict.confirmed:
+                console.print(f"  [green]the change did what the rule said: {verdict.reason}[/]")
+                return "better"
+            return "unclear"
 
         artifact = optimize(
             space,
@@ -1957,6 +2007,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             # the bootstrap deadlocks -- no envelope means no exploration,
             # and no exploration means evidence too sparse to validate one.
             explore_unmeasured=bool(args.envelope or sensitivity_path),
+            judge=judge,
             metadata={
                 "track_id": args.track,
                 "driver": "project_reference_ai",
@@ -2125,6 +2176,66 @@ def cmd_envelope(args: argparse.Namespace) -> int:
         "is an empirical gate, not a proof for untested setups[/]"
     )
     return 0
+
+
+def _steer_the_search(
+    proposal_model,
+    spec,
+    setup,
+    telemetry,
+    analysis,
+    paths: AcPaths,
+    track_id: str,
+) -> tuple:
+    """Ask the rule book what the car's behaviour says, and steer by it.
+
+    This is the difference between a search that reads the car and one that
+    only reads the stopwatch. The session is measured exactly as `diagnose`
+    measures it, the rule book names the mechanism and the change, and that
+    change is what the next stint tries first.
+
+    The return value is the report this session was measured into and the
+    signature the rule predicted for the next change, so the change can
+    afterwards be judged by what the car did rather than only by its lap
+    time.
+
+    A diagnosis that cannot be made — too few laps, or pace that does not
+    vary — leaves the search as it was, and the reason is printed where a
+    driver can see it rather than being swallowed.
+    """
+    from .diagnosis.classify import diagnose
+    from .diagnosis.playbook import plan
+    from .optimization.guided import indication_from_plan
+    from .telemetry.balance import measure as measure_balance
+
+    corners = _corners(paths.install_root, track_id)
+    if not corners:
+        console.print(
+            "[dim]no corner names for this track, so the car's behaviour cannot be "
+            "read; the search carries on by lap time alone[/]"
+        )
+        return None, ()
+    report = measure_balance(telemetry, analysis, corners, spec.damper_zones)
+    diagnosis = diagnose(report, analysis)
+    if diagnosis.symptom is None:
+        console.print(f"[dim]the car is not saying anything to change: {diagnosis.reason}[/]")
+        return report, ()
+    found = plan(spec, setup, diagnosis)
+    indication = indication_from_plan(found, diagnosis.symptom.symptom_class)
+    if indication is None:
+        console.print(
+            f"[dim]{diagnosis.symptom.symptom_class}: the rule book has nothing this car "
+            "can change, so the search carries on by lap time[/]"
+        )
+        return report, ()
+    arrow = "more" if indication.direction > 0 else "less"
+    console.print(
+        f"[bold]{diagnosis.symptom.symptom_class}[/] -> {indication.parameter} "
+        f"{arrow} ({indication.rule_id}); it is tried next"
+    )
+    proposal_model.guide(indication)
+    signature = tuple(getattr(found.candidate, "signature", ()) or ())
+    return report, signature
 
 
 def cmd_tune(args: argparse.Namespace) -> int:

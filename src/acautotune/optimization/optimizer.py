@@ -57,6 +57,12 @@ class OptimizationRun:
     #: kept because a run that silently drove three laps and moved on is not
     #: the same as a run that drove nothing.
     skipped: tuple[str, ...] = ()
+    #: The setup to hand the driver. It is the one the car's behaviour
+    #: preferred when a judge was supplied, because a quicker lap with worse
+    #: behaviour is the driver or the conditions rather than the setup; with
+    #: no judge it is the quickest measured setup, and ``incumbent`` is the
+    #: same thing.
+    chosen: Measurement | None = None
 
     @property
     def evaluated_count(self) -> int:
@@ -151,6 +157,7 @@ class StructuredOptimizer:
         assumptions: Iterable[str] = (),
         explore_unmeasured: bool = False,
         on_measured=None,
+        judge=None,
     ) -> None:
         if max_evaluations < 1:
             raise SearchSpaceError("the search budget must include the baseline")
@@ -170,6 +177,10 @@ class StructuredOptimizer:
         self.assumptions = tuple(assumptions)
         self.explore_unmeasured = explore_unmeasured
         self.on_measured = on_measured
+        #: Decides whether a change made the car better by what the car did,
+        #: not by the stopwatch. It returns "better", "worse" or "unclear";
+        #: unclear falls back to the lap time, and None means lap time only.
+        self.judge = judge
 
     def _next_proposal(
         self,
@@ -278,7 +289,27 @@ class StructuredOptimizer:
                 if self.on_measured is not None:
                     self.on_measured(measured)
 
-                if measured.mean_lap_s < current_measurement.mean_lap_s:
+                verdict = (
+                    self.judge(current, measured.point)
+                    if self.judge is not None
+                    else "unclear"
+                )
+                if verdict == "worse":
+                    # The car did what the rule said it would not. That is a
+                    # falsified hypothesis, and it is refused whatever the
+                    # stopwatch says: a lap time that improved while the
+                    # behaviour went the wrong way is a lap the driver or the
+                    # conditions produced, not the setup.
+                    stalled += 1
+                    if stalled >= self.max_non_improving_per_stage:
+                        break
+                    continue
+                improved = (
+                    verdict == "better"
+                    if verdict != "unclear"
+                    else measured.mean_lap_s < current_measurement.mean_lap_s
+                )
+                if improved:
                     current = measured.point
                     current_measurement = measured
                     stalled = 0
@@ -356,4 +387,8 @@ class StructuredOptimizer:
             incumbent=incumbent,
             certificate=certificate,
             skipped=tuple(skipped),
+            # What the driver is handed: the setup the car's behaviour
+            # preferred, which is the incumbent when nothing judged the
+            # changes by behaviour.
+            chosen=current_measurement,
         )

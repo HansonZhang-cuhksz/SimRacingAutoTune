@@ -36,6 +36,7 @@ def optimize(
     assumptions: Iterable[str] = (),
     metadata: dict[str, object] | None = None,
     explore_unmeasured: bool | None = None,
+    judge=None,
 ) -> OptimizationArtifact:
     # Coverage buys two different things, and only one of them needs bounds.
     # With a bound provider it tightens this run's certificate; without one
@@ -76,6 +77,7 @@ def optimize(
         # bootstrap run, to gather what an envelope will be built from.
         explore_unmeasured=explore_unmeasured,
         on_measured=remember,
+        judge=judge,
     )
     try:
         run = optimizer.run(regions)
@@ -91,7 +93,13 @@ def optimize(
                 evidence_path, seen, space, setup_path, metadata or {}, partial=True
             )
         raise
-    write_setup(setup_path, space.setup_for(run.incumbent.point))
+    # The setup the driver is given is the one the car's behaviour preferred
+    # when a judge was supplied, and the quickest measured setup otherwise.
+    # The certificate is a statement about lap time and stays on the lap-time
+    # incumbent, so the two never argue: one says what to drive, the other
+    # says what the evidence supports.
+    handed = run.chosen or run.incumbent
+    write_setup(setup_path, space.setup_for(handed.point))
     evidence_path.write_text(
         json.dumps(_evidence(run, space, setup_path, metadata or {}), indent=2) + "\n",
         encoding="utf-8",
@@ -134,6 +142,8 @@ def _evidence(
         "partial": False,
         "setup_path": str(setup_path),
         "incumbent": _measurement(run.incumbent),
+        "chosen": _measurement(run.chosen) if run.chosen is not None else None,
+        "skipped": list(run.skipped),
         "measurements": [_measurement(measurement) for measurement in run.measurements],
         "proposals": [
             {
