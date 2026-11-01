@@ -21,6 +21,7 @@ def _args(**overrides):
         content_manager=None,
         car="bmw_z4_gt3",
         track="magione",
+        parameters="",
         bound_noise=0.0,
         envelope=True,
     )

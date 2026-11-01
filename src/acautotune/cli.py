@@ -1647,6 +1647,20 @@ def _start_the_game_if_asked(paths: AcPaths, args) -> bool:
     return True
 
 
+def _declared_parameters(raw: str) -> tuple[str, ...] | None:
+    """The search domain a run was asked for, or None for the whole car.
+
+    A real car declares fifty parameters and no evening of stints certifies
+    a claim over all of them, so a run names the domain it will move. An
+    empty string means the whole car, which is what the desk checks use and
+    what a small synthetic car can afford.
+    """
+    if raw is None:
+        return None
+    names = tuple(part.strip().upper() for part in raw.split(",") if part.strip())
+    return names or None
+
+
 def _envelope_before_the_run(args: argparse.Namespace) -> str | None:
     """Build the sensitivity envelope from the evidence on disk, if asked and if it validates.
 
@@ -1664,6 +1678,7 @@ def _envelope_before_the_run(args: argparse.Namespace) -> str | None:
         content_manager=args.content_manager,
         car=args.car,
         track=args.track,
+        parameters=args.parameters,
         driver="project_reference_ai",
         evidence=(),
         out=None,
@@ -1712,7 +1727,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
         console.print("[red]no fitted setup was found for this car[/]")
         return 1
     try:
-        space = SearchSpace.from_car(spec, setup)
+        space = SearchSpace.from_car(spec, setup, keys=_declared_parameters(args.parameters))
     except SearchSpaceError as error:
         console.print(f"[red]{error}[/]")
         return 1
@@ -1733,6 +1748,14 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     proposal_model = GaussianResidualPredictor(space, prior)
     regions = ()
     assumptions = ["project reference AI driver", "fixed session conditions"]
+    if not args.parameters:
+        assumptions.append("search domain: every parameter the car declares")
+    else:
+        # A claim about a subset must never read as a claim about the car.
+        assumptions.append(
+            f"search domain: {len(space.keys)} named parameters "
+            f"({', '.join(space.keys)}); the others were not searched"
+        )
     sensitivity_path = args.sensitivity_file
     if args.envelope and not sensitivity_path:
         # The same head start the page gives a run: build the envelope from
@@ -1872,7 +1895,7 @@ def cmd_envelope(args: argparse.Namespace) -> int:
         console.print(f"[red]no fitted setup was found for {args.car}[/]")
         return 1
     try:
-        space = SearchSpace.from_car(spec, setup)
+        space = SearchSpace.from_car(spec, setup, keys=_declared_parameters(args.parameters))
     except SearchSpaceError as error:
         console.print(f"[red]{error}[/]")
         return 1
@@ -5049,6 +5072,13 @@ def build_parser() -> argparse.ArgumentParser:
     optimize_cmd.add_argument("--car", required=True)
     optimize_cmd.add_argument("--track", required=True)
     optimize_cmd.add_argument("--layout", default="")
+    optimize_cmd.add_argument(
+        "--parameters",
+        default="",
+        help="the search domain: comma-separated adjustments the run may move; "
+        "the whole car is the default, and a certificate over a named domain is "
+        "recorded as an assumption rather than read as a claim about the car",
+    )
     optimize_cmd.add_argument("--laps", type=int, default=8)
     optimize_cmd.add_argument("--evaluations", type=int, default=24)
     optimize_cmd.add_argument("--max-stalled", type=int, default=2)
@@ -5101,6 +5131,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     envelope_cmd.add_argument("--car", required=True)
     envelope_cmd.add_argument("--track", required=True)
+    envelope_cmd.add_argument(
+        "--parameters",
+        default="",
+        help="the same search domain the run used; an envelope must be built over "
+        "the domain it will be applied to",
+    )
     envelope_cmd.add_argument("--driver", default="project_reference_ai")
     envelope_cmd.add_argument(
         "--evidence",

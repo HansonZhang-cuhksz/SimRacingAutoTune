@@ -113,6 +113,7 @@ class SearchSpace:
         spec: CarSpec,
         setup: SetupValues,
         values: Mapping[str, Iterable[float]] | None = None,
+        keys: Iterable[str] | None = None,
     ) -> SearchSpace:
         """Build the domain from the car's declarations and a fitted setup.
 
@@ -120,6 +121,14 @@ class SearchSpace:
         This is how a caller supplies a measured finite grid for a physical
         parameter whose useful range is narrower than the declaration. Every
         supplied value is still checked against the car before it is accepted.
+
+        `keys`, when supplied, is the search domain: the declared parameters
+        the run will move. A real car declares fifty of them, and a
+        certificate over all fifty is not reachable from any evening of
+        stints — nor is it how a race engineer works. Naming the domain is
+        the caller's decision, and the certificate records it as an
+        assumption, so a claim about a subset never reads as a claim about
+        the whole car. A parameter the car does not declare is refused.
         """
         overrides = {key.upper(): tuple(float(value) for value in found) for key, found in (values or {}).items()}
         unknown = sorted(set(overrides) - set(spec.parameters))
@@ -127,10 +136,24 @@ class SearchSpace:
             raise SearchSpaceError(
                 f"the search values name parameters the car does not declare: {', '.join(unknown)}"
             )
+        domain: frozenset[str] | None = None
+        if keys is not None:
+            wanted = {key.upper() for key in keys}
+            undeclared = sorted(wanted - set(spec.parameters))
+            if undeclared:
+                raise SearchSpaceError(
+                    f"the search domain names parameters the car does not declare: "
+                    f"{', '.join(undeclared)}"
+                )
+            if not wanted:
+                raise SearchSpaceError("the search domain is empty; name at least one parameter")
+            domain = frozenset(wanted)
 
         ordered = sorted(
             spec.parameters.values(), key=lambda parameter: (order_key(parameter.key), parameter.key)
         )
+        if domain is not None:
+            ordered = [parameter for parameter in ordered if parameter.key in domain]
         axes: list[ParameterAxis] = []
         baseline_values: list[float] = []
         for parameter in ordered:
