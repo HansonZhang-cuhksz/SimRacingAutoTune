@@ -165,7 +165,7 @@ def test_the_owner_file_comes_back_when_the_run_raises(tmp_path: Path):
     path.parent.mkdir(parents=True)
     path.write_bytes(REAL.encode("utf-8"))
 
-    with pytest.raises(RuntimeError, match="the run failed"), SessionOverride(root, _request()):
+    with pytest.raises(RuntimeError, match="the run failed"), SessionOverride(root, _request(), backup_dir=tmp_path / "backup"):
         raise RuntimeError("the run failed")
 
     assert path.read_bytes().decode("utf-8") == REAL
@@ -174,9 +174,37 @@ def test_the_owner_file_comes_back_when_the_run_raises(tmp_path: Path):
 def test_a_missing_session_file_is_refused_with_a_reason(tmp_path: Path):
     with (
         pytest.raises(SessionFileError, match="no session file"),
-        SessionOverride(tmp_path, _request()),
+        SessionOverride(tmp_path, _request(), backup_dir=tmp_path / "backup"),
     ):
         raise AssertionError("it must not get this far")
+
+
+def test_the_backup_is_the_authority_when_the_game_writes_over_the_restore(
+    tmp_path: Path,
+):
+    """The game rewrites the session file when a session ends, after the
+    process that asked for it has gone. Measured here: a finished run's
+    restore was followed by the game writing our session back over it, so the
+    next take-over must repair from the copy rather than trust the file."""
+    root = tmp_path / "documents"
+    path = session_path(root)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(REAL.encode("utf-8"))
+    backup = tmp_path / "backup"
+
+    with SessionOverride(root, _request(), backup_dir=backup):
+        pass
+    # The game rewrites the file with our session after the run has restored it.
+    path.write_bytes(render(REAL, _request()).encode("utf-8"))
+
+    with SessionOverride(root, _request(track_id="imola"), backup_dir=backup):
+        # The take-over repaired the file from the copy before reading it, so
+        # what it now holds is the requested session and not a blend of ours.
+        written = path.read_text(encoding="utf-8")
+        assert "TRACK=imola" in written
+
+    assert path.read_bytes().decode("utf-8") == REAL
+    assert (backup / "race.ini.original").read_bytes().decode("utf-8") == REAL
 
 
 def test_a_session_needs_a_car_and_a_track():
