@@ -42,6 +42,17 @@ console = Console()
 #: How long the car is given to settle after the session is restarted.
 RESTART_SETTLE_S = 3.0
 
+#: The steady laps the measurement gate needs before a stint is evidence
+#: (`optimization.telemetry`).
+MIN_LAPS_ASKED_FOR = 6
+
+#: The least laps a stint may ask for. The gate needs four steady laps; the
+#: first lap of a stint is the run out of the pits and is not one of them, and
+#: a lap the game does not count is another. Measured on this machine: a
+#: four-lap stint provided two steady laps, so a four-lap run stopped after
+#: driving its first stint.
+LEAST_LAPS_PER_STINT = MIN_LAPS_ASKED_FOR + 1
+
 #: How long the program waits for a session before it drives the game's menu to
 #: Drive. A session that is already running appears at once, and the game takes
 #: a few seconds to show its menu.
@@ -1770,6 +1781,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     from .optimization.reference import ReferenceError, measure_reference
     from .optimization.run import optimize
     from .optimization.search import SearchSpace, SearchSpaceError
+    from .optimization.telemetry import MIN_STEADY_LAPS
     from .optimization.vehicle import read_vehicle
     from .reference import channel
     from .reference.session import DriveError
@@ -1801,6 +1813,18 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     except ValueError as error:
         console.print(f"[red]{error}[/]")
         return 1
+    # The measurement gate needs four steady laps, and a stint's first lap is
+    # the run out of the pits, which is not one of them. Asking for exactly
+    # four therefore measures two or three and the run stops after the first
+    # stint has already been driven -- measured on this machine.
+    if args.laps < LEAST_LAPS_PER_STINT:
+        console.print(
+            f"[red]a stint of {args.laps} laps cannot be measured: the gate needs "
+            f"{MIN_STEADY_LAPS} steady laps, the first lap is the run out of the pits "
+            f"and is not one of them, and a lap the game does not count is another, "
+            f"so ask for at least {LEAST_LAPS_PER_STINT}[/]"
+        )
+        return 2
     proposal_model = GaussianResidualPredictor(space, prior)
     regions = ()
     assumptions = ["project reference AI driver", "fixed session conditions"]
