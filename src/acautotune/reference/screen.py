@@ -35,6 +35,7 @@ _kernel32 = ctypes.windll.kernel32
 # 32-bit integer and would be the wrong handle on a 64-bit screen, which
 # reads as a window that cannot be found rather than as a type mistake.
 _user32.GetForegroundWindow.restype = wintypes.HWND
+_user32.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
 _user32.GetWindowThreadProcessId.argtypes = (
     wintypes.HWND,
     ctypes.POINTER(wintypes.DWORD),
@@ -73,6 +74,9 @@ GAME_EXECUTABLES = ("acs.exe", "assettocorsa.exe")
 
 #: The title the game's own window carries, without spaces or punctuation.
 GAME_TITLE = "assettocorsa"
+
+#: The message that asks a window to close.
+WM_CLOSE = 0x0010
 
 #: The programs that are never the game, whatever their titles say.
 NOT_THE_GAME = ("content manager.exe",)
@@ -339,6 +343,31 @@ def the_game_window() -> tuple[int, int, int, int] | None:
         rect.right - rect.left,
         rect.bottom - rect.top,
     )
+
+
+def close_the_game_window(timeout_s: float = 30.0) -> bool:
+    """Ask the game to close, and say whether it went.
+
+    The game is asked the way a person asks it: the window is sent the close
+    message, so the game saves what it saves and leaves as it leaves. It is
+    used for the one case where the program started the game itself and the
+    game has not opened a session: the session file has to go back to its
+    owner, and a game sitting at its menu would read that file the moment
+    somebody pressed Drive.
+    """
+    import time
+
+    handles = game_windows()
+    if not handles:
+        return True
+    for hwnd in handles:
+        _user32.PostMessageW(wintypes.HWND(hwnd), WM_CLOSE, 0, 0)
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if not game_windows():
+            return True
+        time.sleep(0.5)
+    return not game_windows()
 
 
 def _raise_one(hwnd: int) -> None:

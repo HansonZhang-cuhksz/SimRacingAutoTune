@@ -4,6 +4,7 @@ import dataclasses
 import html
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -93,6 +94,12 @@ class Toolkit:
     #: program drives them, and the model prescribes; a stint the model
     #: drove as well would be a stint it did not prescribe for.
     drives_itself: bool = True
+    #: How the session is waited for. The caller supplies it, because starting
+    #: a session is the game's own dance -- the program finds the game's
+    #: window, brings it forward and drives its menu to Drive -- and that
+    #: belongs to the entry point, not to the tunnel. Without one, the tunnel
+    #: waits for a session that is already running.
+    wait_for_session: Callable[[], object] | None = None
     http: httpx.Client | None = None
     #: The request number the channel counts by, and the change waiting to
     #: be measured, if there is one.
@@ -103,6 +110,16 @@ class Toolkit:
     _launched: bool = field(default=False, init=False)
 
     # -- the surface the model sees --------------------------------------
+
+    @property
+    def session_opened(self) -> bool:
+        """Whether a session has been opened for this car and track.
+
+        The caller needs to know: a game left sitting at its menu, with the
+        owner's session file back in place, would join the owner's multiplayer
+        session the moment Drive was pressed.
+        """
+        return self._launched
 
     def schemas(self) -> list[dict[str, Any]]:
         """The tools as the model's API describes them.
@@ -290,7 +307,10 @@ class Toolkit:
         # follows at its start.
         channel.clear_setup_request()
         try:
-            self.rig.wait(self.car_index, self.wait_s)
+            if self.wait_for_session is not None:
+                self.wait_for_session()
+            else:
+                self.rig.wait(self.wait_s, "")
         except DriveError as error:
             return {"error": str(error)}
         self._launched = True

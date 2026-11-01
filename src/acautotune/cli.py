@@ -1682,6 +1682,8 @@ def _start_the_game_if_asked(paths: AcPaths, args) -> bool:
         _give_the_session_back()
         console.print(f"[red]{error}[/]")
         return False
+    global _STARTED_THE_GAME
+    _STARTED_THE_GAME = True
     return True
 
 
@@ -1723,6 +1725,23 @@ def _take_the_session_over(paths: AcPaths, args) -> None:
     )
 
 
+#: Whether this process started the game itself, as against finding one
+#: already up.
+#:
+#: It matters at the end of a run. The session file has to go back to its
+#: owner, and the owner's file describes the multiplayer session they last
+#: played -- so a game left sitting at its menu would join that server the
+#: moment somebody pressed Drive, which is what happened here: the game was
+#: started by a run that gave the file back before the game had read it, and
+#: the game then opened the owner's server and failed its handshake.
+#:
+#: So a game this process started is closed before the file is given back,
+#: unless a session opened -- a game with a session open has already read the
+#: file and will write its own when the session ends. A game the owner
+#: started is never closed: it is theirs.
+_STARTED_THE_GAME = False
+
+
 def _give_the_session_back() -> None:
     """Write the game's own session file back, if this process took it over."""
     global _TAKEN_OVER
@@ -1730,6 +1749,47 @@ def _give_the_session_back() -> None:
         return
     override, _TAKEN_OVER = _TAKEN_OVER, None
     override.__exit__(None, None, None)
+
+
+def _a_session_opened(paths: AcPaths, args: argparse.Namespace) -> bool:
+    """Whether a session is running for this car right now.
+
+    The patch publishes the cars of a running session, so a session that is
+    up says so. What this is for: the session file has to go back to its
+    owner, and a game sitting at its menu with the owner's file back in
+    place would join the owner's multiplayer session the moment Drive was
+    pressed -- the handshake failure this machine produced.
+    """
+    from .reference.csp import public_state
+
+    try:
+        return public_state(getattr(args, "car_index", 0)) is not None
+    except Exception:
+        return False
+
+
+def _close_the_game_this_process_started() -> None:
+    """Close the game, when this process was the one that started it.
+
+    The session file is about to go back to its owner, and the owner's file
+    describes a multiplayer session. A game left at its menu would open it
+    the moment Drive was pressed, and the owner would see a handshake
+    failure that has nothing to do with the run. Closing the game this
+    process started leaves the machine as the run found it.
+    """
+    global _STARTED_THE_GAME
+    if not _STARTED_THE_GAME:
+        return
+    _STARTED_THE_GAME = False
+    from .reference.screen import close_the_game_window
+
+    if close_the_game_window():
+        console.print("[dim]the game this run started has been closed[/]")
+    else:
+        console.print(
+            "[yellow]the game this run started did not close; it may read the "
+            "owner's session file when it is used[/]"
+        )
 
 
 def _declared_parameters(raw: str) -> tuple[str, ...] | None:
@@ -2039,6 +2099,9 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     finally:
         channel.write_drive(False)
         rig.close()
+        if not _a_session_opened(paths, args):
+            _close_the_game_this_process_started()
+        _give_the_session_back()
     console.print(f"[green]written[/] {artifact.setup_path}")
     console.print(f"evidence: {artifact.evidence_path}")
     certificate = artifact.run.certificate
@@ -4389,6 +4452,12 @@ def cmd_agent(args: argparse.Namespace) -> int:
         laps=args.laps,
         car_index=args.car_index,
         wait_s=args.wait,
+        # Starting a session is the game's own dance -- the program finds the
+        # game's window, brings it forward and drives its menu to Drive --
+        # so the entry point supplies it and the tunnel asks for it.
+        wait_for_session=lambda: _wait_for_the_session(
+            rig.wait, paths, args.wait, args.car_index
+        ),
     )
     if args.launch and not _start_the_game_if_asked(paths, args):
         rig.close()
@@ -4420,6 +4489,8 @@ def cmd_agent(args: argparse.Namespace) -> int:
             return 1
         finally:
             rig.close()
+            if not toolkit.session_opened:
+                _close_the_game_this_process_started()
             _give_the_session_back()
         console.print()
         console.print(report)
@@ -4472,6 +4543,8 @@ def cmd_agent(args: argparse.Namespace) -> int:
         return 1
     finally:
         rig.close()
+        if not toolkit.session_opened:
+            _close_the_game_this_process_started()
         _give_the_session_back()
     console.print()
     console.print(result.report)
@@ -4549,6 +4622,9 @@ def _agent_repl(paths: AcPaths, args: argparse.Namespace) -> int:
         laps=args.laps,
         car_index=args.car_index,
         wait_s=args.wait,
+        wait_for_session=lambda: _wait_for_the_session(
+            rig.wait, paths, args.wait, args.car_index
+        ),
     )
     if args.launch and not _start_the_game_if_asked(paths, args):
         rig.close()
@@ -4587,6 +4663,8 @@ def _agent_repl(paths: AcPaths, args: argparse.Namespace) -> int:
             console.print(f"[bold]mechanic:[/] {reply}")
     finally:
         rig.close()
+        if not toolkit.session_opened:
+            _close_the_game_this_process_started()
         _give_the_session_back()
 
 
