@@ -39,15 +39,19 @@ fails with `Failed to connect: handshake failed`.
 conda run -n ACAutoTune python -m acautotune optimize `
   --car bmw_z4_gt3 --track magione `
   --parameters PRESSURE_LF,PRESSURE_RF,PRESSURE_LR,PRESSURE_RR `
-  --laps 7 --evaluations 8 --envelope --launch
+  --laps 8 --evaluations 6 --envelope --launch
 ```
 
-`--laps 7`, not 4: the measurement gate needs four steady laps, the first
+`--laps 8`, not 4: the measurement gate needs four steady laps, the first
 lap of a stint is the run out of the pits and is not one of them, and a lap
 the game does not count is another. A four-lap stint measured two steady
-laps on this machine and the run stopped after driving it. The command now
-refuses a stint shorter than seven laps rather than discovering that
-afterwards.
+laps on this machine and the run stopped after driving it; a seven-lap stint
+once produced three. Eight gives a lap of margin, and the command refuses
+anything shorter than seven before it drives.
+
+Evidence is written after **every** stint, marked `partial` while the run is
+going, so a run that stops for any reason still leaves what it measured. An
+unmeasurable stint is recorded and skipped rather than ending the run.
 
 `--launch` starts the game and the session: the tool writes the game's
 session file for this car and track, clears the multiplayer flag, starts
