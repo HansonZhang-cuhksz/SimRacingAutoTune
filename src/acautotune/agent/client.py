@@ -52,6 +52,10 @@ PROBE_TIMEOUT_S = 90.0
 #: The most tokens one answer may carry.
 MAX_TOKENS = 4096
 
+#: The statuses that mean the endpoint gave up on the model rather than
+#: refusing the request.
+GATEWAY_TIMEOUTS = (502, 503, 504)
+
 #: The models the owner named, as the endpoint names them.
 DEFAULT_CHAIN = (
     "stepfun-ai/step-5-preview",
@@ -290,6 +294,14 @@ class NvidiaClient:
         except httpx.HTTPError as error:
             raise LlmError(f"the NVIDIA endpoint could not be reached: {error}") from error
         if response.status_code >= 400:
+            if response.status_code in GATEWAY_TIMEOUTS:
+                # The endpoint gave up on the model: measured on this machine
+                # on 2026-11-01, one of the chain's models answered 504 after
+                # 302 seconds. That is a timeout wearing a status code, and
+                # the chain moves on for it.
+                raise httpx.ReadTimeout(
+                    f"the endpoint answered {response.status_code} for this model"
+                )
             raise LlmError(
                 f"the NVIDIA endpoint answered {response.status_code}: "
                 f"{response.text[:300]}"

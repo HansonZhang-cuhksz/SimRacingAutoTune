@@ -504,6 +504,7 @@ class Toolkit:
             "counted_laps": len(stint.valid_laps),
             "lap_times_s": [round(lap.lap_time_s, 3) for lap in stint.valid_laps],
             "steady_laps_s": [round(lap.lap_time_s, 3) for lap in selection.laps],
+            "mean_steady_s": _mean_of(selection.laps),
             "best_lap_s": selection.best_lap_s,
             "pace_variation": round(selection.pace_variation, 4),
             "rejected_laps": [
@@ -512,6 +513,13 @@ class Toolkit:
             "symptoms": symptoms,
             "diagnosis": reason,
         }
+
+
+def _mean_of(laps: tuple) -> float | None:
+    """The mean of the laps, or None when there are none."""
+    if not laps:
+        return None
+    return round(sum(lap.lap_time_s for lap in laps) / len(laps), 3)
 
 
 def _duckduckgo_results(page: str) -> list[dict[str, str]]:

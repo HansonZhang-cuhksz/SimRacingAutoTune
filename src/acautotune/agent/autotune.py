@@ -64,19 +64,30 @@ class StintRecord:
         return self.measurement.get("best_lap_s")
 
     @property
+    def mean_s(self) -> float | None:
+        """The mean of the steady laps, or None when there are none.
+
+        This is what the two stints are compared on, and it is the same
+        measure the optimizer uses: one lap is a number a car, a driver and a
+        track that is rubbering in produced together, and the mean of the
+        steady laps is steadier than the best of them.
+        """
+        return self.measurement.get("mean_steady_s")
+
+    @property
     def symptom_count(self) -> int:
         return len(self.measurement.get("symptoms") or ())
 
     def beats(self, other: StintRecord) -> bool:
         """Whether this stint is the better one to hand over.
 
-        The lap is the scoreboard: a stint whose fastest counted lap is
-        quicker is better. Two stints that cannot be told apart by the clock
-        are separated by what the car said it was doing, which is the same
-        order `optimize` uses when the clock has stopped speaking. A stint
-        with no lap at all is not better than one with a lap.
+        The mean of the steady laps is the scoreboard: a stint whose mean is
+        quicker is better. Two stints the clock cannot tell apart are
+        separated by what the car said it was doing, which is the same order
+        `optimize` uses when the clock has stopped speaking. A stint with no
+        lap at all is not better than one with a lap.
         """
-        mine, theirs = self.best_lap_s, other.best_lap_s
+        mine, theirs = self.mean_s, other.mean_s
         if mine is None:
             return False
         if theirs is None:
@@ -263,6 +274,8 @@ def _judge(
         verdict = {
             "kept": True,
             "why": f"stint {record.number} is the best measured so far",
+            "mean_steady_s": record.mean_s,
+            "previous_mean_steady_s": incumbent.mean_s,
             "best_lap_s": record.best_lap_s,
             "previous_best_lap_s": incumbent.best_lap_s,
         }
@@ -271,6 +284,8 @@ def _judge(
         verdict = {
             "kept": False,
             "why": put_back,
+            "mean_steady_s": record.mean_s,
+            "previous_mean_steady_s": incumbent.mean_s,
             "best_lap_s": record.best_lap_s,
             "previous_best_lap_s": incumbent.best_lap_s,
         }
@@ -336,10 +351,16 @@ def _put_the_best_setup_back(
 
 
 def _best_text(record: StintRecord) -> str:
+    """How the stint is named when the run says which one is the best."""
+    mean = record.mean_s
     best = record.best_lap_s
-    if best is None:
+    if mean is None and best is None:
         return "no lap counted"
-    return f"best lap {best:.3f} s"
+    if mean is None:
+        return f"best lap {best:.3f} s"
+    if best is None:
+        return f"mean {mean:.3f} s"
+    return f"mean {mean:.3f} s, best lap {best:.3f} s"
 
 
 def _report(messages, toolkit, client, on_event) -> tuple[str, str]:
@@ -476,6 +497,7 @@ def _write_evidence(
                         "number": record.number,
                         "change": record.change,
                         "best_lap_s": record.best_lap_s,
+                        "mean_steady_s": record.mean_s,
                         "counted_laps": record.measurement.get("counted_laps"),
                         "lap_times_s": record.measurement.get("lap_times_s"),
                         "symptoms": record.measurement.get("symptoms"),

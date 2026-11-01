@@ -236,6 +236,35 @@ def test_a_probe_that_finds_nobody_is_not_the_end_of_the_run() -> None:
     assert reply.model == "first-model"
 
 
+def test_a_gateway_timeout_moves_the_chain_on() -> None:
+    """A 504 is a timeout wearing a status code.
+
+    Measured on this machine: one of the chain's models answered 504 after
+    302 seconds, which the endpoint's own gateway produced. The chain moves
+    on for it, the way it does for a timeout.
+    """
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        model = body["model"]
+        seen.append(model)
+        if model == "gateway-model":
+            return httpx.Response(504, text="gateway timeout")
+        return httpx.Response(200, json=_completion("answered"))
+
+    client = NvidiaClient(
+        api_key=KEY,
+        chain=("gateway-model", "quick-model"),
+        timeout_s=5.0,
+        probe_timeout_s=5.0,
+        transport=httpx.MockTransport(handler),
+    )
+    reply = client.complete([{"role": "user", "content": "hi"}])
+    assert reply.model == "quick-model"
+    assert "gateway-model" in client.slow
+
+
 def test_a_model_that_answers_with_nothing_is_not_an_answer() -> None:
     """One of the chain's models spends its whole budget thinking and says
     nothing: neither words nor a tool call. That is not an answer, and the

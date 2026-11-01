@@ -4611,7 +4611,8 @@ def _agent_repl(paths: AcPaths, args: argparse.Namespace) -> int:
         return 1
     # The session helpers read --track; the conversation names the track --at.
     args.track = args.at
-    rig = the_game(args.car_index)
+    car_index = getattr(args, "car_index", 0)
+    rig = the_game(car_index)
     client = NvidiaClient(chain=chain_from_environment())
     toolkit = Toolkit(
         paths=paths,
@@ -4620,10 +4621,10 @@ def _agent_repl(paths: AcPaths, args: argparse.Namespace) -> int:
         rig=rig,
         spec=spec,
         laps=args.laps,
-        car_index=args.car_index,
+        car_index=car_index,
         wait_s=args.wait,
         wait_for_session=lambda: _wait_for_the_session(
-            rig.wait, paths, args.wait, args.car_index
+            rig.wait, paths, args.wait, car_index
         ),
     )
     if args.launch and not _start_the_game_if_asked(paths, args):
@@ -5593,6 +5594,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="talk with the agent instead of the assistant: it can read the car, "
         "change it, and drive stints through the program's tools, on the NVIDIA "
         "chain",
+    )
+    chat_cmd.add_argument(
+        "--car-index",
+        type=int,
+        default=0,
+        help="the car's index in the session",
     )
     chat_cmd.set_defaults(func=cmd_chat)
 
