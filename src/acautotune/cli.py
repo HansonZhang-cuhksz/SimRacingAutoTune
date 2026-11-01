@@ -1933,6 +1933,10 @@ def cmd_optimize(args: argparse.Namespace) -> int:
                 "track_id": args.track,
                 "driver": "project_reference_ai",
                 "proposal_model": "vehicle_physics_prior+gaussian_residual",
+                # The domain as data, not only as prose in the assumptions, so
+                # a claim about a subset can be audited mechanically.
+                "search_domain": list(space.keys),
+                "grid_size": space.candidate_count,
             },
         )
     except (SearchSpaceError, DriveError) as error:
