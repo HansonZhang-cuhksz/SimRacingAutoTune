@@ -4262,6 +4262,33 @@ and why.
   certificate chain no longer needs anything the project cannot produce
   itself.
 
+### The certificate chain proves exactly what is near-optimal, checked against ground truth
+
+`scripts/check_certificate_chain.py` runs the whole chain — car-derived
+search space, staged optimizer, envelope generation with its leave-one-out
+refutation, Lipschitz region bounds, certifier — against a lap-time law
+whose optimum is known by enumeration. The game's side of the loop is
+stood in for by the law, seeded and reproducible; everything else is the
+real code under test. On a 256-setup grid it measures 13, generates the
+envelope from those 13, and certifies the incumbent the law says is within
+two thousandths of the optimum. A lying envelope — every sensitivity
+divided by eight — breaks its promise on 9 of the 13 measured setups,
+which is the falsifiability the refutation gate exists for.
+
+The check also reports what an honest first certificate looks like:
+epsilon 3.440 s against a grid whose whole spread is 1.130 s. The claim is
+true and loose, because the envelope prices the far, unmeasured corners at
+the full attributed reach on every axis at once. A tighter epsilon wants
+measurements nearer those corners — the search's next budget, not a
+loophole.
+
+### Changed by this work
+
+- `scripts/check_certificate_chain.py` is new: the desk-level end-to-end
+  demonstration of the certificate chain on known ground truth, exiting
+  non-zero on any overclaim, missed optimum, unrefuted lie, or grid-sized
+  budget.
+
 ### The one open identity question is settled
 
 "Default AI driver" had two readings, and ADR-0053 left the choice open.
