@@ -13,6 +13,25 @@ pressing Drive in the game's own menu joins multiplayer and fails with
 `%USERPROFILE%\Documents\Assetto Corsa\cfg`, which this tool reads and never
 writes (`R8`).
 
+The file says it plainly. `cfg\race.ini` on this machine reads:
+
+```ini
+[RACE]
+TRACK=miami_f1
+CONFIG_TRACK=layout_f1_2026
+MODEL=cadillac_ct5v_blackwing_c
+
+[REMOTE]
+ACTIVE=1
+SERVER_IP=101.34.216.148
+SERVER_PORT=9601
+SERVER_NAME=Cadillac-JS
+```
+
+`[REMOTE] ACTIVE=1` is the line that makes Drive a server join rather than a
+local session. Starting any local session through Content Manager rewrites
+this file, which is why the tool leaves it to you rather than editing it.
+
 So the session is started by hand, once:
 
 1. Open Content Manager.
