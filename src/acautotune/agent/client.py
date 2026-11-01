@@ -43,12 +43,12 @@ BASE_URL = "https://integrate.api.nvidia.com/v1"
 TIMEOUT_S = 300.0
 #: How long the liveness probe may take, in seconds.
 #:
-#: One of the chain's models never answers: the endpoint lists it and then
-#: hangs, which is what a run that waits for it looks like. The probe asks
-#: each model a question too small to think about, and the first that
-#: answers is the one the run uses; the one that hangs is dropped for the
-#: rest of the run instead of costing its whole budget on every turn.
-PROBE_TIMEOUT_S = 45.0
+#: One of the chain's models is slow and variable: measured on this machine
+#: on 2026-11-01, it hung for five minutes on one call and answered in
+#: twenty-two seconds on the next. The probe asks each model a question too
+#: small to think about, and the first that answers is the one the run uses;
+#: a model that was slow is asked last rather than never.
+PROBE_TIMEOUT_S = 90.0
 #: The most tokens one answer may carry.
 MAX_TOKENS = 4096
 
@@ -155,7 +155,7 @@ class NvidiaClient:
         self._max_tokens = max_tokens
         self._temperature = temperature
         #: The models that did not answer, in the order they were found.
-        self._timed_out: list[str] = []
+        self._slow: list[str] = []
         #: The model the probe found, which is asked first from then on.
         self._chosen: str | None = None
         self._client = httpx.Client(
@@ -170,9 +170,9 @@ class NvidiaClient:
         return self._chain
 
     @property
-    def timed_out(self) -> tuple[str, ...]:
+    def slow(self) -> tuple[str, ...]:
         """The models that did not answer, in the order they were found."""
-        return tuple(self._timed_out)
+        return tuple(self._slow)
 
     def complete(
         self,
@@ -201,54 +201,62 @@ class NvidiaClient:
             try:
                 data = self._post(body, key)
             except httpx.TimeoutException:
-                self._timed_out.append(model)
+                if model not in self._slow:
+                    self._slow.append(model)
                 continue
             return _reply_of(data, model)
         raise EveryModelTimedOut(
             "every model in the chain timed out after "
-            f"{self._timeout_s:.0f} seconds each: {', '.join(self._timed_out)}. "
+            f"{self._timeout_s:.0f} seconds each: {', '.join(self._slow)}. "
             "The run is stopped; check the network or the NVIDIA endpoint and run it again."
         )
 
     def _order(self) -> tuple[str, ...]:
         """The chain in the order it is asked: the model that answered first,
-        then the rest, and the ones that hung last."""
-        alive = [model for model in self._chain if model not in self._timed_out]
-        dead = [model for model in self._chain if model in self._timed_out]
-        if self._chosen is not None and self._chosen in alive:
-            alive.remove(self._chosen)
-            alive.insert(0, self._chosen)
-        return tuple(alive + dead)
+        then the rest of the owner's order, and the models that were slow
+        last.
+
+        A model that did not answer is not dropped: measured on this machine
+        on 2026-11-01, the first model in the chain hung for five minutes on
+        one call and answered in twenty-two seconds on the next. So a model
+        that was slow is asked last, not never.
+        """
+        slow = set(self._slow)
+        first = [model for model in self._chain if model == self._chosen]
+        alive = [
+            model
+            for model in self._chain
+            if model not in slow and model not in first
+        ]
+        return tuple(first + alive + [model for model in self._chain if model in slow])
 
     def _choose_a_model(self, key: str) -> None:
         """Find the model that answers, before the real question is asked.
 
-        The endpoint lists a model that never answers. Asked the real
-        question, it takes the whole budget of every turn; asked the smallest
-        question there is, it is found out in a fraction of it, once. The
-        model that answers the probe is the one the run uses; the one that
-        hung is not asked again.
+        The endpoint lists a model that sometimes hangs. Asked the real
+        question, it can take the whole budget of the turn; asked the
+        smallest question there is, it is found out in a fraction of it, once.
+        The model that answers the probe is the one the run uses.
+
+        The probe is an optimisation and not a gate: when no model answers it,
+        the run carries on and asks them all with the full budget, because a
+        model that was slow is slow and not broken.
         """
         probe = {
             "messages": [{"role": "user", "content": "Reply with the word ok."}],
             "max_tokens": 16,
         }
         for model in self._chain:
-            if model in self._timed_out:
+            if model in self._slow:
                 continue
             probe["model"] = model
             try:
                 self._post(probe, key, timeout=self._probe_timeout_s)
             except httpx.TimeoutException:
-                self._timed_out.append(model)
+                self._slow.append(model)
                 continue
             self._chosen = model
             return
-        raise EveryModelTimedOut(
-            "no model in the chain answered within "
-            f"{self._probe_timeout_s:.0f} seconds: {', '.join(self._timed_out)}. "
-            "The run is stopped; check the network or the NVIDIA endpoint and run it again."
-        )
 
     def _post(
         self, body: dict[str, Any], key: str, timeout: float | None = None

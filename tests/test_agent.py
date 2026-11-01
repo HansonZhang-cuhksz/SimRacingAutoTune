@@ -103,6 +103,7 @@ def test_every_model_timing_out_stops_the_run_with_the_reason() -> None:
         api_key=KEY,
         chain=("model-a", "model-b"),
         timeout_s=5.0,
+        probe_timeout_s=5.0,
         transport=httpx.MockTransport(handler),
     )
     with pytest.raises(EveryModelTimedOut) as caught:
@@ -171,20 +172,20 @@ def test_the_key_is_read_from_the_machine_when_the_shell_has_none(monkeypatch) -
     assert seen == ["Bearer nvapi-from-the-machine", "Bearer nvapi-from-the-machine"]
 
 
-def test_a_model_that_never_answers_is_found_out_once_and_dropped() -> None:
-    """The endpoint lists a model that hangs; it must not cost every turn.
+def test_a_model_that_was_slow_is_asked_last_and_not_dropped() -> None:
+    """A model that hung is slow, not broken.
 
-    The probe asks each model a question too small to think about, the one
-    that hangs is dropped for the rest of the run, and the one that answers
-    is the one the run asks.
+    Measured on this machine: the first model in the chain hung for five
+    minutes on one call and answered in twenty-two seconds on the next. So
+    it is asked last, and it is still in the chain.
     """
-    asked: list[tuple[str, int]] = []
+    asked: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         model = body["model"]
-        asked.append((model, len(body["messages"])))
-        if model == "slow-model":
+        asked.append(model)
+        if model == "slow-model" and len(asked) < 3:
             raise httpx.ReadTimeout("the model did not answer in time")
         return httpx.Response(200, json=_completion("answered"))
 
@@ -197,16 +198,42 @@ def test_a_model_that_never_answers_is_found_out_once_and_dropped() -> None:
     )
     reply = client.complete([{"role": "user", "content": "hi"}])
     assert reply.model == "quick-model"
+    assert client.slow == ("slow-model",)
 
-    # The probe asked the slow model first, then the quick one; the real
-    # question went to the quick one only.
-    assert [model for model, _ in asked] == ["slow-model", "quick-model", "quick-model"]
-    assert client.timed_out == ("slow-model",)
-
-    # A second turn does not ask the model that hung again.
+    # The next turn asks the model that answers first, and the slow one is
+    # not in the way.
     asked.clear()
     client.complete([{"role": "user", "content": "again"}])
-    assert [model for model, _ in asked] == ["quick-model"]
+    assert asked == ["quick-model"]
+
+
+def test_a_probe_that_finds_nobody_is_not_the_end_of_the_run() -> None:
+    """The probe is an optimisation; when it finds nothing the run carries on.
+
+    A model that is slow now may answer later, so the run asks them all
+    with the full budget rather than stopping.
+    """
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        model = body["model"]
+        asked.append(model)
+        if body["max_tokens"] == 16:
+            # The probe: no answer.
+            raise httpx.ReadTimeout("no answer")
+        return httpx.Response(200, json=_completion("answered"))
+
+    client = NvidiaClient(
+        api_key=KEY,
+        chain=("first-model", "second-model"),
+        timeout_s=5.0,
+        probe_timeout_s=5.0,
+        transport=httpx.MockTransport(handler),
+    )
+    reply = client.complete([{"role": "user", "content": "hi"}])
+    assert reply.text == "answered"
+    assert reply.model == "first-model"
 
 
 def test_a_model_that_answers_the_probe_is_asked_first_from_then_on() -> None:
@@ -234,7 +261,9 @@ def test_a_model_that_answers_the_probe_is_asked_first_from_then_on() -> None:
     assert asked[:3] == ["first-model", "second-model", "second-model"]
 
 
-def test_no_model_answering_the_probe_stops_the_run() -> None:
+def test_no_model_answering_at_all_stops_the_run() -> None:
+    """When not even the full budget gets an answer, the run stops."""
+
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("no answer")
 
@@ -245,7 +274,7 @@ def test_no_model_answering_the_probe_stops_the_run() -> None:
         probe_timeout_s=5.0,
         transport=httpx.MockTransport(handler),
     )
-    with pytest.raises(EveryModelTimedOut, match="no model in the chain answered"):
+    with pytest.raises(EveryModelTimedOut, match="every model in the chain timed out"):
         client.complete([{"role": "user", "content": "hi"}])
 
 
