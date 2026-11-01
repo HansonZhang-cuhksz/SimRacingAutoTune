@@ -1875,6 +1875,10 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     previous_log = None
     try:
         channel.write_drive(True)
+        # A request a previous run left in the file is one the app has not
+        # seen, so it would be applied when this run's session opens. Cleared
+        # here so the only change in the car is the one this run asks for.
+        channel.clear_setup_request()
         _wait_for_the_session(rig.wait, paths, args.wait, args.car_index)
 
         def apply(point):

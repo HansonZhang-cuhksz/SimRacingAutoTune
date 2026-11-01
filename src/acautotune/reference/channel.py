@@ -126,6 +126,25 @@ def write_setup_request(key: str, value: float, request: int) -> None:
     )
 
 
+def clear_setup_request() -> None:
+    """Take back any setup request a previous run left behind.
+
+    The app applies a request when its number is one it has not seen. A run
+    that was killed with a request written and not yet applied therefore
+    leaves a change that the next game start performs — measured on this
+    machine, a damper change from an earlier session was applied when a run
+    that only searched the pressures started the game. Clearing the file at
+    the start of a run makes the first change of that run the only one in
+    the car, and it is the same rule the restart request already follows: a
+    one-shot request is not left where it can be read again.
+
+    `request=0` is the number the app treats as "nothing asked for"; the key
+    is left empty so a stale one cannot be applied either.
+    """
+    SETUP_FILE.parent.mkdir(parents=True, exist_ok=True)
+    SETUP_FILE.write_text("key=\nvalue=0.000000\nrequest=0\n", encoding="utf-8")
+
+
 def read_setup_request() -> dict[str, str] | None:
     """The setup change the program asked for, if there is one."""
     try:
