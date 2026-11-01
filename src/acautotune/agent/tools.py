@@ -375,10 +375,17 @@ class Toolkit:
         self.rig.close()
 
     def _stop_the_heartbeat(self) -> None:
-        if self._heartbeat is None:
+        """Stop the thread, and wait for it to stop.
+
+        The thread is joined, so that no write of the word can land after
+        this returns: the caller says the program has stopped driving, and
+        that has to be true when it says it.
+        """
+        thread, self._heartbeat = self._heartbeat, None
+        if thread is None:
             return
         self._stop_heartbeat.set()
-        self._heartbeat = None
+        thread.join(timeout=HEARTBEAT_S * 3)
 
     def run_stint(self, laps: int | None = None) -> dict[str, Any]:
         """Drive a stint and measure it: lap times and what the car did.
@@ -407,8 +414,11 @@ class Toolkit:
         if not changed:
             # A baseline stint measures the laps that begin now.
             self._from_row = self._rows_now()
+        # The log the session had before this stint: its laps are the ones
+        # the car drove before the stint, and the stint counts the ones after.
+        earlier = _newest_log()
         try:
-            report = self.rig.drive(count, _telemetry_folder(), None)
+            report = self.rig.drive(count, _telemetry_folder(), earlier, restart_expected=False)
         except DriveError as error:
             return {"error": f"the stint could not be driven: {error}"}
         log = report.log if report.log is not None else _newest_log()

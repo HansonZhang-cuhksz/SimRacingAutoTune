@@ -395,6 +395,7 @@ def drive_the_laps(
     poll_s: float = POLL_INTERVAL_S,
     on_stall: object | None = None,
     restart: object | None = None,
+    restart_expected: bool = True,
 ) -> DriveReport:
     """Wait for the game to count the laps, and give their times back.
 
@@ -407,6 +408,10 @@ def drive_the_laps(
     round is the one that is not that: a round that counted the laps of the
     round before would measure the car as it was before the change.
 
+    A stint that continues the session instead of starting a new one says so
+    with `restart_expected=False`: the laps it counts are the ones the car
+    drove from the moment it began, in whichever log the session is writing.
+
     The car is watched as well as the counter, because the two failures look
     the same from the counter alone and need different work. A log that has
     stopped growing is a game that is not simulating, which is what a pause
@@ -417,7 +422,7 @@ def drive_the_laps(
     the app in the game does not take this program for one that has gone.
     """
     report = DriveReport()
-    watcher = LiveLaps(telemetry_folder)
+    watcher = LiveLaps(telemetry_folder, previous_log=previous_log)
     started = time.monotonic()
     deadline = started + timeout_s * max(laps, 1)
     restarted_at: float | None = None
@@ -434,7 +439,7 @@ def drive_the_laps(
     while True:
         watcher.read()
         channel.keep_driving()
-        if previous_log is not None and watcher.path == previous_log:
+        if restart_expected and previous_log is not None and watcher.path == previous_log:
             # The session has not started again yet, so the laps in the log
             # are the laps of the round before.
             if restarted_at is None:

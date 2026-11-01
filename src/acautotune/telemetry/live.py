@@ -28,6 +28,9 @@ class LiveLaps:
     """The laps the game has counted in the session that is running."""
 
     folder: Path
+    #: The log the session had before this one began. The laps in it were
+    #: driven before the watcher began, so they are not the watcher's own.
+    previous_log: Path | None = None
     path: Path | None = None
     count: int = 0
     times_ms: list[int] = field(default_factory=list)
@@ -53,7 +56,12 @@ class LiveLaps:
     #: lap times it had then. What came before is not this stint's.
     _start_count: int = 0
     _start_times: int = 0
-    _fresh: bool = True
+    #: Whether the watcher has taken its baseline yet. The baseline is the
+    #: laps of the log the session had before, when that is the log the
+    #: watcher began with: those laps were driven before the watcher began.
+    #: A log that comes later is a session that started again, and its laps
+    #: are new ones.
+    _baseline_taken: bool = False
     _names: list[str] = field(default_factory=list, repr=False)
     _offset: int = 0
     _partial: bytes = b""
@@ -98,9 +106,11 @@ class LiveLaps:
             self.speed_kmh = None
             self.moved = False
             self.rows = 0
-            self._start_count = 0
-            self._start_times = 0
-            self._fresh = True
+            # A log that comes after the first is a session that started
+            # again: its laps are new ones, and they all count.
+            if self._baseline_taken:
+                self._start_count = 0
+                self._start_times = 0
 
         try:
             with path.open("rb") as handle:
@@ -118,12 +128,16 @@ class LiveLaps:
 
         for line in lines:
             self._read_line(line)
-        if self._fresh:
-            # The first read has taken in everything that was written before
-            # this watcher started; what comes after is the session's own.
-            self._fresh = False
-            self._start_count = self.count
-            self._start_times = len(self.times_ms)
+        if not self._baseline_taken:
+            # The baseline is the laps of the log the session had before, when
+            # that is the log the watcher began with: they were driven before
+            # the watcher began. A log the watcher begins with that is not
+            # that one is a log of its own -- the session started again and
+            # wrote it -- and its laps are the watcher's own.
+            self._baseline_taken = True
+            if self.previous_log is not None and path == self.previous_log:
+                self._start_count = self.count
+                self._start_times = len(self.times_ms)
         return self.count
 
     def _read_line(self, line: bytes) -> None:

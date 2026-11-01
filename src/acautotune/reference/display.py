@@ -118,9 +118,16 @@ class ReducedDisplay:
     restored: bool = field(default=False, init=False)
 
     @property
-    def path(self) -> Path:
-        """The user's own file where the settings live."""
-        return self.paths.documents_root / "cfg" / VIDEO_FILE
+    def path(self) -> Path | None:
+        """The user's own file where the settings live.
+
+        None when there is no Documents folder to look in, which is a machine
+        with nothing to reduce and nothing to put back.
+        """
+        documents = getattr(self.paths, "documents_root", None)
+        if documents is None:
+            return None
+        return Path(documents) / "cfg" / VIDEO_FILE
 
     def __enter__(self) -> ReducedDisplay:
         self.apply()
@@ -136,6 +143,9 @@ class ReducedDisplay:
         `cfg/video.ini` has nothing to reduce and nothing to put back.
         """
         path = self.path
+        if path is None:
+            self.original = None
+            return False
         try:
             original = path.read_bytes()
         except OSError:
@@ -162,11 +172,14 @@ class ReducedDisplay:
         """
         if self.original is None:
             return False
+        path = self.path
+        if path is None:
+            return False
         try:
-            self.path.write_bytes(self.original)
+            path.write_bytes(self.original)
         except OSError as error:
             raise DisplayError(
-                f"the owner's display settings at {self.path} could not be put back "
+                f"the owner's display settings at {path} could not be put back "
                 f"({error}); the copy is at {self.backup}"
             ) from error
         self.restored = True
@@ -181,16 +194,17 @@ class ReducedDisplay:
         before it starts.
         """
         backup = self._backup_path()
-        if backup is None or not backup.is_file():
+        path = self.path
+        if backup is None or path is None or not backup.is_file():
             return False
         try:
             original = backup.read_bytes()
         except OSError:
             return False
         try:
-            if self.path.read_bytes() == original:
+            if path.read_bytes() == original:
                 return False
-            self.path.write_bytes(original)
+            path.write_bytes(original)
         except OSError:
             return False
         self.original = original

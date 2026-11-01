@@ -86,7 +86,7 @@ class ScriptedRig:
     def restart(self) -> None:
         self.restarts += 1
 
-    def drive(self, laps: int, folder: Path, previous) -> DriveReport:
+    def drive(self, laps: int, folder: Path, previous, restart_expected: bool = True):
         log = self._logs[min(self.drives, len(self._logs) - 1)]
         self.drives += 1
         return DriveReport(laps=list(range(laps)), log=log, connected=True)
@@ -469,7 +469,12 @@ def test_the_run_tells_the_model_that_it_does_not_drive(session, tmp_path) -> No
     """
     toolkit = _toolkit(session)
     spec, paths, rig = session
-    model = ScriptedModel([_call("set_parameter", {"key": "PRESSURE_LF", "value": 24.0})] * 3)
+    model = ScriptedModel(
+        [
+            _call("set_parameter", {"key": "PRESSURE_LF", "value": 24.0}),
+            _say("the report"),
+        ]
+    )
 
     autotune(toolkit, model, stints=2, transcript_path=tmp_path / "a.json")
 
@@ -522,7 +527,9 @@ def test_a_run_with_no_legal_change_stops_with_its_reason(session, tmp_path) -> 
 def test_a_stint_that_cannot_be_measured_stops_the_run(session, tmp_path) -> None:
     """A stint with no log is a run with no measurement, and it says so."""
     toolkit = _toolkit(session)
-    session[2].drive = lambda laps, folder, previous: DriveReport(laps=[], log=None)
+    session[2].drive = lambda laps, folder, previous, restart_expected=True: DriveReport(
+        laps=[], log=None
+    )
     model = ScriptedModel([_call("set_parameter", {"key": "PRESSURE_LF", "value": 24.0})])
     with pytest.raises(AutotuneError, match="could not be measured"):
         autotune(toolkit, model, stints=2, transcript_path=tmp_path / "a.json")

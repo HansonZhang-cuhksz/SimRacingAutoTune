@@ -417,7 +417,7 @@ class FakeRig:
     def restart(self) -> None:
         self.restarts += 1
 
-    def drive(self, laps: int, folder: Path, previous) -> DriveReport:
+    def drive(self, laps: int, folder: Path, previous, restart_expected: bool = True):
         log = next(self._logs)
         self.driven.append((laps, previous))
         return DriveReport(laps=list(range(laps)), log=log, connected=True)

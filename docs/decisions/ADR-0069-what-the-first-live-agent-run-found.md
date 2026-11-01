@@ -122,3 +122,32 @@ car was left in the setup the baseline measured.
   be changed with `ACAUTOTUNE_NVIDIA_MODELS` without touching the code.
 - What this does not do: the fast dampers are still outside the domain
   (`PLAN.md` Q5), and the rule book is still the program's, not the model's.
+
+## Amendment, later the same night — the game runs cheap, and the owner's display is put back
+
+The owner asked for it: in every real run, testing or deployment, the game is
+run windowed, at the lowest quality and the smallest resolution, with the
+framerate limit as low as it can go, so that the run asks less of the
+machine. After the run the owner's fullscreen mode, quality, resolution and
+framerate limit are back.
+
+The settings live in the user's own `cfg/video.ini` in the Documents folder,
+not in the game's install, so reducing them is a change to the owner's copy
+and not a change to the game. `reference/display.py` keeps the original bytes
+in a copy under `var/` written once and never replaced, writes the reduced
+settings, and puts the file back byte for byte.
+
+One of the four is left alone, and the reason is the owner's own condition
+("if not related to car physics"). The framerate limit *is* related: the
+bridge writes one row of telemetry per rendered frame, so a low limit makes
+the measurement coarse, and in Assetto Corsa the simulation runs at the frame
+rate. A run that measures the car therefore keeps the owner's framerate, and
+says so; a run that only wants the game to use less may lower it.
+
+The game writes its own settings when it closes, so a run that ends while the
+game is up may find the reduced settings on disk again. The copy under
+`var/` is the authority and the next run puts it back before it reduces
+anything — the same rule the session file follows.
+
+Checked on the owner's own file: reduced to 640x360, windowed, no anti-aliasing
+and no post-processing, and back byte for byte.

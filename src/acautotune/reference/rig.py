@@ -62,10 +62,11 @@ def the_game(index: int = 0) -> Rig:
             index, timeout_s=timeout_s, hint=hint
         ),
         restart=control.restart,
-        drive=lambda laps, folder, previous: drive_the_laps(
+        drive=lambda laps, folder, previous, restart_expected=True: drive_the_laps(
             laps,
             folder,
             previous_log=previous,
+            restart_expected=restart_expected,
             # The game pauses itself when another window takes the focus, so
             # the window is put back in front if the laps stop coming.
             on_stall=bring_the_game_to_the_front,

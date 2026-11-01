@@ -5071,3 +5071,40 @@ was slower -- so it was put back and the model was told why.
 The evidence of a run is now written after every stint, not at the end: six
 stints is an hour of driving, and a run stopped half way through has still
 measured something.
+
+## 2026-11-02 -- the game runs cheap, and a stint measures its own laps
+
+Two more things the live runs found.
+
+**The game is run windowed and cheap, and the owner's display is put back.**
+The owner asked for it: in every real run the game runs windowed, at the
+lowest quality and the smallest resolution, with the framerate limit as low
+as it can go. The settings live in the user's own `cfg/video.ini`, so the
+program changes the owner's copy and not the game; the original bytes are
+kept in `var/display/video.ini`, written once and never replaced, and the
+file is put back byte for byte. Checked on the owner's own file: reduced to
+640x360 and windowed, and back byte for byte.
+
+The framerate limit is left alone, and the reason is the owner's own
+condition about the car's physics: the bridge writes one row of telemetry
+per rendered frame, and the simulation runs at the frame rate, so a run
+that measures the car keeps the owner's framerate and says so. A run that
+only wants the game to use less may lower it.
+
+**A stint measures the laps it drove.** The watcher counted the game's own
+lap number, so a stint that continued a session another run left open
+counted that session's laps as its own. The watcher now counts the laps
+since it began reading, and the caller tells it which log the session had
+before, because that is what the caller knows. A log that comes later is a
+session that started again, and its laps are new ones.
+
+**The word that the program is driving stays fresh while the model thinks.**
+The word goes stale after a minute in the app in the game, and the app parks
+the car when it goes stale -- so a stint that began after the model had
+thought for five minutes found the car sitting in the pit box. The word is
+now written again from a thread of the tunnel's own, for as long as the
+session is held, and the thread is joined when the tunnel closes so that no
+write lands after the program says it has stopped.
+
+Checked: the whole suite green, ruff clean, and the display reduction
+verified on the owner's own file.
