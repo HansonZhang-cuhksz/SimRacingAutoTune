@@ -1676,15 +1676,63 @@ def _start_the_game_if_asked(paths: AcPaths, args) -> bool:
 
     console.print("starting the game")
     try:
+        _reduce_the_display(paths)
         _take_the_session_over(paths, args)
         start_game(paths.install_root)
     except (GameError, SessionFileError) as error:
         _give_the_session_back()
+        _give_the_display_back()
         console.print(f"[red]{error}[/]")
         return False
     global _STARTED_THE_GAME
     _STARTED_THE_GAME = True
     return True
+
+
+#: The owner's display, reduced for as long as the game is up.
+_REDUCED_DISPLAY = None
+
+
+def _reduce_the_display(paths: AcPaths) -> None:
+    """Run the game windowed and cheap, and remember how to put it back.
+
+    The game reads its display settings when it starts, so the reduction has
+    to be in place before that. The framerate limit is left alone: the bridge
+    writes one row of telemetry per rendered frame, and the simulation runs
+    at the frame rate, so a run that measures the car keeps the owner's
+    framerate.
+    """
+    global _REDUCED_DISPLAY
+    from .reference.display import DisplayError, ReducedDisplay
+
+    _REDUCED_DISPLAY = ReducedDisplay(paths, cap_framerate=False)
+    # A run before this one may have left the reduced settings on disk,
+    # because the game writes its own when it closes. The copy is the
+    # authority, and it is put back before the reduction is made.
+    _REDUCED_DISPLAY.restore_a_later_run_would_have_left()
+    try:
+        _REDUCED_DISPLAY.apply()
+    except DisplayError as error:
+        console.print(f"[yellow]{error}[/]")
+        _REDUCED_DISPLAY = None
+        return
+    console.print(f"[dim]{_REDUCED_DISPLAY.describe()}[/]")
+
+
+def _give_the_display_back() -> None:
+    """Put the owner's display settings back."""
+    global _REDUCED_DISPLAY
+    if _REDUCED_DISPLAY is None:
+        return
+    reduced, _REDUCED_DISPLAY = _REDUCED_DISPLAY, None
+    from .reference.display import DisplayError
+
+    try:
+        reduced.restore()
+    except DisplayError as error:
+        console.print(f"[yellow]{error}[/]")
+        return
+    console.print("[dim]the owner's display settings are back[/]")
 
 
 #: The session file this process has taken over, if it has.
@@ -2102,6 +2150,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
         if not _a_session_opened(paths, args):
             _close_the_game_this_process_started()
         _give_the_session_back()
+        _give_the_display_back()
     console.print(f"[green]written[/] {artifact.setup_path}")
     console.print(f"evidence: {artifact.evidence_path}")
     certificate = artifact.run.certificate
@@ -4493,6 +4542,7 @@ def cmd_agent(args: argparse.Namespace) -> int:
             if not toolkit.session_opened:
                 _close_the_game_this_process_started()
             _give_the_session_back()
+            _give_the_display_back()
         console.print()
         console.print(report)
         console.print()
@@ -4547,6 +4597,7 @@ def cmd_agent(args: argparse.Namespace) -> int:
         if not toolkit.session_opened:
             _close_the_game_this_process_started()
         _give_the_session_back()
+        _give_the_display_back()
     console.print()
     console.print(result.report)
     console.print()
@@ -4669,6 +4720,7 @@ def _agent_repl(paths: AcPaths, args: argparse.Namespace) -> int:
         if not toolkit.session_opened:
             _close_the_game_this_process_started()
         _give_the_session_back()
+        _give_the_display_back()
 
 
 def _assistant_chat(paths: AcPaths, args: argparse.Namespace) -> int:

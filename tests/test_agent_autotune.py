@@ -438,6 +438,46 @@ def test_a_change_is_measured_by_the_laps_that_began_after_it(session, tmp_path)
     assert measured["counted_laps"] >= 1
 
 
+def test_a_turn_that_changed_nothing_is_told_to_change_something(session, tmp_path) -> None:
+    """The program says what it needs from the model, turn by turn.
+
+    Measured on this machine: a model read the web for eight turns and never
+    made a change, and the stint it was holding went by undriven. So a turn
+    that changes nothing is answered with what is left and what is wanted.
+    """
+    toolkit = _toolkit(session)
+    spec, paths, rig = session
+    model = ScriptedModel([_call("web_search", {"query": "tyre pressure"})] * 12)
+
+    with pytest.raises(AutotuneError, match="no legal change"):
+        autotune(toolkit, model, stints=2, transcript_path=tmp_path / "a.json")
+
+    said = "\n".join(str(message.get("content")) for message in model.seen[-1])
+    assert "did not change the car" in said
+    assert "set_parameter" in said
+    assert "turns left" in said
+
+
+def test_the_run_tells_the_model_that_it_does_not_drive(session, tmp_path) -> None:
+    """The model's instructions match what the program does.
+
+    The base prompt tells the model to take a baseline stint, because in a
+    free run it is the model that drives. In an automatic run the program has
+    driven it and taken the driving tools away -- so the run says so, or the
+    model spends its turns looking for a way to measure a car that has been
+    measured for it.
+    """
+    toolkit = _toolkit(session)
+    spec, paths, rig = session
+    model = ScriptedModel([_call("set_parameter", {"key": "PRESSURE_LF", "value": 24.0})] * 3)
+
+    autotune(toolkit, model, stints=2, transcript_path=tmp_path / "a.json")
+
+    system = model.seen[0][0]["content"]
+    assert "You do not drive" in system
+    assert "baseline stint has already been driven" in system
+
+
 def test_the_model_cannot_drive_its_own_stint_in_the_automatic_run(
     session, tmp_path
 ) -> None:

@@ -58,6 +58,26 @@ SYSTEM = (
     "would try next."
 )
 
+#: What the automatic run adds to the model's instructions.
+#:
+#: The base prompt tells the model to take a baseline stint, because in a free
+#: run it is the model that drives. In an automatic run the program has already
+#: driven that stint and has taken the tools that drive away -- so the model
+#: is told so, or it spends its turns looking for a way to measure a car that
+#: has been measured for it.
+AUTOMATIC_RUN = (
+    "\n\nThis is an automatic run, and these are the rules of it:\n"
+    "- The baseline stint has already been driven and measured, and its "
+    "measurement is given to you below.\n"
+    "- You do not drive. The program drives every stint, after your "
+    "prescription, and gives you the measurement of it.\n"
+    "- The measurement carries the symptoms the car's own behaviour showed: "
+    "read them, and make the change they point at.\n"
+    "- Your part of the work is one change at a time, named with "
+    "set_parameter. The turns you spend reading the web are turns the car is "
+    "not driving, so make the change as soon as you know it."
+)
+
 
 class AgentError(RuntimeError):
     """Raised when the agent's run cannot complete."""

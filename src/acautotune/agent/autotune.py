@@ -8,7 +8,7 @@ from typing import Any
 
 from ..ac.setups import SetupValues, write_setup
 from .client import NvidiaClient
-from .loop import SYSTEM, Step, drive_turn, write_transcript
+from .loop import AUTOMATIC_RUN, SYSTEM, Step, drive_turn, write_transcript
 from .tools import Toolkit
 
 # The automatic tuning run.
@@ -159,7 +159,7 @@ def autotune(
     changes: list[dict[str, Any]] = []
 
     messages: list[dict[str, Any]] = [
-        {"role": "system", "content": SYSTEM},
+        {"role": "system", "content": SYSTEM + AUTOMATIC_RUN},
         {
             "role": "user",
             "content": (
@@ -403,7 +403,7 @@ def _prescribe(messages, toolkit, client, remaining, changes, on_event):
     What comes back is the change that was applied, or None when the model
     ends the run on its own word with stints unspent.
     """
-    for _ in range(TURNS_PER_STINT):
+    for turn in range(TURNS_PER_STINT):
         captured: list[Step] = []
 
         def watch(step: Step, captured=captured) -> None:
@@ -430,20 +430,26 @@ def _prescribe(messages, toolkit, client, remaining, changes, on_event):
             if on_event is not None:
                 on_event("change", change)
             return change
-        if not reply.tool_calls:
-            if remaining > 1:
-                messages.append(
-                    {
-                        "role": "user",
-                        "content": (
-                            f"You have {remaining} stints left. Name the one change "
-                            "to try next with set_parameter, or say you are done "
-                            "only when the car is as good as you can make it."
-                        ),
-                    }
-                )
-                continue
+        if not reply.tool_calls and remaining <= 1:
+            # The model says it is done, and there is no stint left to prove
+            # it on: the run ends here.
             return None
+        # The turn is spent and no change came of it. Say so, and say what is
+        # left: a model that reads the web for eight turns has spent eight
+        # turns of a stint that is waiting to be driven.
+        messages.append(
+            {
+                "role": "user",
+                "content": (
+                    f"That turn did not change the car, and you have "
+                    f"{TURNS_PER_STINT - turn - 1} turns left before the run stops "
+                    "without a change. Make the change now with set_parameter -- "
+                    "one adjustment, one value, legal in the range the car declares. "
+                    "If you are not sure, make the smallest change you believe in "
+                    "and let the stint measure it."
+                ),
+            }
+        )
     raise AutotuneError(
         "the agent proposed no legal change in "
         f"{TURNS_PER_STINT} turns; the run is stopped rather than driven on "
