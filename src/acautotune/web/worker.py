@@ -101,6 +101,32 @@ def _build_the_envelope(paths, car_id: str, track_id: str) -> Path | None:
     )
 
 
+def _first_stage_domain(car_id: str, paths) -> str:
+    """The domain a one-click run moves: the first stage of the tuning order.
+
+    The page's button is for a driver with no opinion yet, and the hard
+    order says the same thing the button should: pressures first. It also
+    makes the button work at all on a real car, whose whole declared domain
+    cannot be built while some stored units are unreadable (ADR-0062,
+    ADR-0005). The certificate records the domain, so the claim stays
+    honest about what was searched.
+    """
+    from acautotune.ac.cars import read_car
+    from acautotune.diagnosis.playbook import order_key
+
+    try:
+        spec = read_car(paths.install_root, car_id)
+    except Exception:  # noqa: BLE001 - a button must not fail on a lookup
+        return ""
+    first = min(order_key(parameter.key) for parameter in spec.parameters.values())
+    keys = sorted(
+        parameter.key
+        for parameter in spec.parameters.values()
+        if order_key(parameter.key) == first
+    )
+    return ",".join(keys)
+
+
 def _run_global_optimize(
     state: PageState, paths, car_id: str, track_id: str, laps: int
 ) -> None:
@@ -142,7 +168,7 @@ def _run_global_optimize(
             car=car_id,
             track=track_id,
             layout="",
-            parameters="",
+            parameters=_first_stage_domain(car_id, paths),
             laps=laps,
             evaluations=24,
             max_stalled=2,

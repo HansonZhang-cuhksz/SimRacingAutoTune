@@ -4508,6 +4508,22 @@ tool reports by name rather than pressing keys into whatever has focus.
   undeclared or empty domain is refused, and a parameter outside the domain
   need not be readable in the fitted setup.
 
+### The page's one-click now works on a real car
+
+The page's button passed an empty domain, which builds the whole car — and
+on the Z4 GT3 that refuses because twelve stored values sit outside their
+declarations. The button is for a driver with no opinion yet, so it now
+moves the first stage of the hard tuning order: the pressures. The
+certificate records that domain, so the claim says what was searched
+rather than reading as a claim about all fifty adjustments.
+
+### Changed by this work
+
+- `src/acautotune/web/worker.py`: `_first_stage_domain` names the car's
+  lowest-order parameters, and the one-click run passes them.
+- `tests/test_the_gui_envelope.py` gains the test that the domain is the
+  first stage and not the whole car.
+
 ### The one open identity question is settled
 
 "Default AI driver" had two readings, and ADR-0053 left the choice open.
