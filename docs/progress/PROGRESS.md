@@ -4524,6 +4524,32 @@ rather than reading as a claim about all fifty adjustments.
 - `tests/test_the_gui_envelope.py` gains the test that the domain is the
   first stage and not the whole car.
 
+### Considered and refused: local Lipschitz constants per box
+
+The obvious next tightening is a Lipschitz constant per box instead of one
+per axis, fitted to the measured pairs inside that box. It was considered
+and refused, and the reasoning is recorded so it is not re-attempted as if
+it were new.
+
+A local constant fitted to two or three points inside a box is not
+validated anywhere. The global constant at least survives the envelope
+generator's leave-one-out refutation against every measurement; a local
+one has almost nothing to be refuted by, and when it under-estimates the
+bound it produces a certificate that overclaims — the one failure mode R6
+and the refutation gate exist to stop. A tighter number that cannot be
+wrong is worth less than a looser one that can.
+
+The sound version of the idea is the generator's own gate applied per box:
+fit a local constant, hold each point in the box out in turn, and adopt
+the local value only when nothing refutes it. That pays only where a box
+holds enough measurements to test against, which on real evidence is rare,
+and it is a change to make when a live run has produced boxes worth
+testing rather than before.
+
+What already tightens without any of this: per-box *anchoring* — each box
+is priced from its strongest anchor rather than from the whole grid's
+worst case — which is in place (`ADR-0058`, `ADR-0060`).
+
 ### The one open identity question is settled
 
 "Default AI driver" had two readings, and ADR-0053 left the choice open.
