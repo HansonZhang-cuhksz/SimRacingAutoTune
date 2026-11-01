@@ -4951,3 +4951,39 @@ Not done, and said so: the agent proposes and judges its own changes; it
 does not extend the rule book, so the symptom set stays as finite as it
 was. The agent's run is an engineer with stints, not a certificate over
 the setup space.
+
+## 2026-11-01 -- the program drives the stints, the model prescribes
+
+The owner asked for the optimization half and the agent to be one thing: the
+program drives a few stints by itself, hands each measurement to the agent,
+and the agent improves lap time and driveability; and the agent talks with
+him in conversation, turning what he says into changes. `ADR-0068`.
+
+`agent.autotune` is the automatic run. It takes the session, drives the
+baseline stint, and then asks for exactly one prescription per stint, giving
+the model three turns to land one legal change -- a refused value costs a
+turn, not a stint. Each measurement (counted lap times, steady laps,
+symptoms, and the change it measures) goes back into the conversation. When
+the stints are spent the model writes the report and the run writes
+`autotune-result.ini` beside the optimizer's own. A change after the last
+measurement is refused rather than obeyed, and a run that cannot read the
+car's setup refuses to start rather than spending the budget with nothing to
+write at the end.
+
+`agent.conversation.Conversation` is the driver's side of the agent: one
+history across his messages, tool calls on the way to words, and no request
+that he drive. It is reached by `acautotune chat --agent` and by the page's
+chat sidebar with agent mode ticked, which keeps one conversation per car and
+track.
+
+`agent --once` is the earlier single-report flow, unchanged. `agent` with no
+flag is now the automatic run; `--stints` is the budget and the first stint
+of it the baseline.
+
+Checked here: 11 tests for the automatic run and the conversation, 6 for the
+two doors into the agent, and the earlier 26 for the chain and the tunnel.
+What is stood in for is the model, the network and the game; the tunnel's
+validation, the measurement path, the run's control of when a stint happens
+and the setup file it leaves are the real ones. The suite is green and ruff
+is clean. Nothing here has driven the game: the first live run is the
+owner's to make.

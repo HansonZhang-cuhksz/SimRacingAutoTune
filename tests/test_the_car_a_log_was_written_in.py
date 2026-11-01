@@ -150,7 +150,7 @@ def test_every_command_that_reads_a_log_against_a_car_checks_it() -> None:
 
     from acautotune import cli
 
-    for name in ("cmd_grip", "cmd_diagnose", "cmd_predict", "cmd_chat"):
+    for name in ("cmd_grip", "cmd_diagnose", "cmd_predict", "_assistant_chat"):
         source = inspect.getsource(getattr(cli, name))
         assert "the_car_is_wrong" in source, f"{name} does not check the car"
         assert "the_car_is_not_sayable" in source, f"{name} does not say when it cannot"

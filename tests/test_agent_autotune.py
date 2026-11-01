@@ -1,0 +1,401 @@
+"""The automatic tuning run, and the driver in conversation with the agent.
+
+What is stood in for: the model (a scripted client that answers with set tool
+calls), the network (nothing here reaches it), and the game (a rig whose four
+calls answer from what the test gives it, with the stints cut from a recorded
+session). What is real: the tunnel's validation and its one-change gate, the
+run's control of when a stint happens, the measurement of each stint by the
+real reader and diagnosis, and the setup file the run leaves behind.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from acautotune.ac.setups import read_setup
+from acautotune.agent.autotune import AutotuneError, autotune
+from acautotune.agent.client import ChatReply, EveryModelTimedOut, ToolCall
+from acautotune.agent.conversation import TURNS_PER_MESSAGE, Conversation
+from acautotune.agent.tools import Toolkit
+from acautotune.reference.session import DriveReport
+
+ROOT = Path(__file__).resolve().parents[1]
+AC_ROOT = Path(r"C:\SteamLibrary\steamapps\common\assettocorsa")
+FULL_LOG = ROOT / "var" / "telemetry" / "ac-20261027-214411.csv"
+HAS_Z4 = (AC_ROOT / "content" / "cars" / "bmw_z4_gt3").is_dir()
+
+pytestmark = [
+    pytest.mark.skipif(
+        not HAS_Z4 or not FULL_LOG.is_file(),
+        reason="the recorded log or the game is not on this machine",
+    )
+]
+
+
+def _stint_files(folder: Path, count: int) -> list[Path]:
+    """`count` sessions cut from the recorded one, each a run of counted laps.
+
+    They are written into `folder`, which the fixture keeps a level below the
+    telemetry folder: the tool falls back to the newest log beside the folder
+    when a drive reports none, and a stint that reports none has to be a
+    stint with no log rather than one that found another.
+    """
+    from acautotune.telemetry.features import analyse
+    from acautotune.telemetry.ingest import read_log
+
+    folder.mkdir(parents=True, exist_ok=True)
+    log = read_log(FULL_LOG)
+    laps = analyse(log).valid_laps
+    windows = [(2, 8), (4, 10), (6, 12), (8, 14), (10, 16), (12, 17)]
+    written = []
+    for number in range(count):
+        first, last = windows[number % len(windows)]
+        chosen = laps[first:last]
+        lines = [",".join(log.columns)]
+        for row in range(chosen[0].start_row, chosen[-1].end_row + 1):
+            values = log.rows[row]
+            lines.append(",".join("" if value is None else repr(value) for value in values))
+        path = folder / f"ac-20261101-1200{number:02d}.csv"
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+        written.append(path)
+    return written
+
+
+class ScriptedRig:
+    """The game stood in for: each stint hands back the next recorded session."""
+
+    def __init__(self, logs: list[Path]) -> None:
+        self._logs = list(logs)
+        self.asks: list[tuple[str, float, int]] = []
+        self.drives = 0
+        self.restarts = 0
+        self.waited = 0
+
+    def wait(self, index: int, timeout_s: float) -> object:
+        self.waited += 1
+        return object()
+
+    def restart(self) -> None:
+        self.restarts += 1
+
+    def drive(self, laps: int, folder: Path, previous) -> DriveReport:
+        log = self._logs[min(self.drives, len(self._logs) - 1)]
+        self.drives += 1
+        return DriveReport(laps=list(range(laps)), log=log, connected=True)
+
+    def ask(self, key: str, value: float, request: int) -> dict:
+        self.asks.append((key, value, request))
+        return {"result": "applied", "request": request}
+
+    def close(self) -> None:
+        pass
+
+
+class ScriptedModel:
+    """The model stood in for: answers the replies it was given."""
+
+    def __init__(self, replies: list) -> None:
+        self.replies = list(replies)
+        self.seen: list[list[dict]] = []
+
+    def complete(self, messages, tools=None):
+        self.seen.append([dict(message) for message in messages])
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+def _call(name: str, arguments: dict, call_id: str = "call_1") -> ChatReply:
+    raw = [
+        {
+            "id": call_id,
+            "type": "function",
+            "function": {"name": name, "arguments": json.dumps(arguments)},
+        }
+    ]
+    return ChatReply(
+        model="scripted",
+        message={"role": "assistant", "content": "", "tool_calls": raw},
+        text="",
+        tool_calls=(ToolCall(id=call_id, name=name, arguments=arguments),),
+    )
+
+
+def _say(text: str) -> ChatReply:
+    return ChatReply(model="scripted", message={"role": "assistant", "content": text}, text=text)
+
+
+def _a_setup_the_car_stands_in(spec, folder: Path) -> Path:
+    """A saved setup for the car, at the low end of each declared range.
+
+    The run builds the setup it leaves behind from the setup the car stands
+    in, so the test gives the car one: the values are legal in each
+    parameter's own declared representation, taken from the car rather than
+    written down here.
+    """
+    from acautotune.ac.setups import SetupValues, write_setup
+
+    values = {}
+    for key in spec.parameter_keys:
+        parameter = spec.parameter(key)
+        values[key] = 0.0 if parameter.stores_click_index else parameter.minimum
+    path = folder / "setups" / "bmw_z4_gt3" / "generic" / "last.ini"
+    write_setup(path, SetupValues(values=values))
+    return path
+
+
+@pytest.fixture
+def session(tmp_path, monkeypatch):
+    """The real Z4's declarations, a scratch documents folder, and no real logs.
+
+    The telemetry folder is pointed at the scratch directory: the tool falls
+    back to the newest log on disk when a drive reports none, and a test left
+    looking at the project's own `var/telemetry` would measure a session the
+    owner recorded instead of the one it set up.
+    """
+    from acautotune.ac.cars import read_car
+    from acautotune.agent import tools as tools_module
+    from acautotune.paths import AcPaths
+
+    spec = read_car(AC_ROOT, "bmw_z4_gt3")
+    paths = AcPaths(install_root=AC_ROOT, documents_root=tmp_path)
+    logs_folder = tmp_path / "telemetry"
+    logs_folder.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(tools_module, "_telemetry_folder", lambda: logs_folder)
+
+    _a_setup_the_car_stands_in(spec, tmp_path)
+    logs = _stint_files(logs_folder / "sessions", 8)
+    return spec, paths, ScriptedRig(logs)
+
+
+def _toolkit(session) -> Toolkit:
+    spec, paths, rig = session
+    return Toolkit(
+        paths=paths,
+        car_id="bmw_z4_gt3",
+        track_id="magione",
+        rig=rig,
+        spec=spec,
+        laps=6,
+    )
+
+
+# -- the automatic run ------------------------------------------------------
+
+
+def test_the_program_drives_and_the_model_prescribes(session, tmp_path) -> None:
+    """One change per stint, each measured, and a setup written at the end.
+
+    The model is asked to change the pressure before the first stint, and it
+    reports at the end. Everything between is the program's own work.
+    """
+    toolkit = _toolkit(session)
+    spec, paths, rig = session
+    model = ScriptedModel(
+        [
+            _call("get_current_setup", {}),
+            _call("set_parameter", {"key": "PRESSURE_LF", "value": 24.0}),
+            _say("the report: one change, measured"),
+        ]
+    )
+    events: list[tuple[str, dict]] = []
+
+    result = autotune(
+        toolkit,
+        model,
+        stints=2,
+        transcript_path=tmp_path / "agent.json",
+        on_event=lambda name, payload: events.append((name, payload)),
+    )
+
+    # Baseline, then the stint that measures the change: two drives, one restart.
+    assert rig.drives == 2
+    assert rig.restarts == 1
+    assert result.stints == 2
+    assert result.report.startswith("the report")
+    assert [change["key"] for change in result.changes] == ["PRESSURE_LF"]
+    assert result.setup_path is not None and result.setup_path.is_file()
+    written = read_setup(result.setup_path)
+    assert written.get("PRESSURE_LF") == 24.0
+
+    kinds = [name for name, _ in events]
+    assert kinds.count("stint") == 2
+    assert kinds.count("change") == 1
+    # The measurement reached the model: the last message it saw carries the
+    # stint's numbers rather than a request to drive again.
+    last = model.seen[-1][-1]["content"]
+    assert "best_lap_s" in last or "stint budget" in last
+
+
+def test_a_change_that_was_never_measured_is_not_in_the_final_setup(session, tmp_path) -> None:
+    """What the model changes after the last measurement is not kept.
+
+    A change the run has no stint left to measure would sit in the car
+    unmeasured; the setup the run writes must not carry it, and the model is
+    told the budget is spent rather than being obeyed.
+    """
+    toolkit = _toolkit(session)
+    spec, paths, rig = session
+    model = ScriptedModel(
+        [
+            _call("set_parameter", {"key": "PRESSURE_LF", "value": 24.0}),
+            # The budget is spent: this one must not land.
+            _call("set_parameter", {"key": "PRESSURE_RF", "value": 26.0}),
+            _say("done"),
+        ]
+    )
+    result = autotune(toolkit, model, stints=2, transcript_path=tmp_path / "a.json")
+
+    assert [change["key"] for change in result.changes] == ["PRESSURE_LF"]
+    assert rig.asks == [("PRESSURE_LF", 24.0, 1)]
+    written = read_setup(result.setup_path)
+    assert written.get("PRESSURE_LF") == 24.0
+    assert written.get("PRESSURE_RF") != 26.0
+
+
+def test_an_illegal_change_does_not_cost_a_stint(session, tmp_path) -> None:
+    """A refused value is answered, and the model gets another turn to try."""
+    toolkit = _toolkit(session)
+    spec, paths, rig = session
+    model = ScriptedModel(
+        [
+            _call("set_parameter", {"key": "PRESSURE_LF", "value": 999.0}),
+            _call("set_parameter", {"key": "PRESSURE_LF", "value": 24.0}),
+            _say("done"),
+        ]
+    )
+    result = autotune(toolkit, model, stints=2, transcript_path=tmp_path / "a.json")
+
+    assert result.stints == 2
+    assert [change["after"] for change in result.changes] == [24.0]
+    assert rig.asks == [("PRESSURE_LF", 24.0, 1)]
+
+
+def test_the_model_cannot_drive_its_own_stint_in_the_automatic_run(
+    session, tmp_path
+) -> None:
+    """The program drives; a stint the model drove would spend two for one.
+
+    The tool is refused rather than obeyed, so the model learns the run's
+    shape instead of driving a stint nothing prescribed for.
+    """
+    toolkit = _toolkit(session)
+    spec, paths, rig = session
+    model = ScriptedModel(
+        [
+            _call("run_stint", {}),
+            _call("set_parameter", {"key": "PRESSURE_LF", "value": 24.0}),
+            _say("done"),
+        ]
+    )
+    result = autotune(toolkit, model, stints=2, transcript_path=tmp_path / "a.json")
+
+    # The baseline and the stint that measured the change: no third drive.
+    assert rig.drives == 2
+    assert result.stints == 2
+    # And the tool is not offered to it either.
+    offered = [tool["function"]["name"] for tool in toolkit.schemas()]
+    assert "run_stint" not in offered
+    assert "launch_session" not in offered
+    assert "set_parameter" in offered
+
+
+def test_a_run_with_no_legal_change_stops_with_its_reason(session, tmp_path) -> None:
+    """A model that only reads the car is stopped, not driven on unchanged."""
+    from acautotune.agent.autotune import TURNS_PER_STINT
+
+    toolkit = _toolkit(session)
+    model = ScriptedModel(
+        [_call("list_parameters", {})] * TURNS_PER_STINT * 2
+    )
+    with pytest.raises(AutotuneError, match="no legal change"):
+        autotune(toolkit, model, stints=3, transcript_path=tmp_path / "a.json")
+
+
+def test_a_stint_that_cannot_be_measured_stops_the_run(session, tmp_path) -> None:
+    """A stint with no log is a run with no measurement, and it says so."""
+    toolkit = _toolkit(session)
+    session[2].drive = lambda laps, folder, previous: DriveReport(laps=[], log=None)
+    model = ScriptedModel([_call("set_parameter", {"key": "PRESSURE_LF", "value": 24.0})])
+    with pytest.raises(AutotuneError, match="could not be measured"):
+        autotune(toolkit, model, stints=2, transcript_path=tmp_path / "a.json")
+
+
+def test_a_session_that_does_not_open_stops_before_any_drive(session, tmp_path) -> None:
+    """The run says the session did not open rather than driving nothing."""
+    from acautotune.reference.session import DriveError
+
+    toolkit = _toolkit(session)
+
+    def no_session(index: int, timeout_s: float) -> object:
+        raise DriveError("the game did not start a session")
+
+    toolkit.rig.wait = no_session
+    model = ScriptedModel([])
+    with pytest.raises(AutotuneError, match="did not start a session"):
+        autotune(toolkit, model, stints=2, transcript_path=tmp_path / "a.json")
+    assert toolkit.rig.drives == 0
+
+
+def test_a_timed_out_chain_stops_the_automatic_run(session, tmp_path) -> None:
+    toolkit = _toolkit(session)
+    model = ScriptedModel([EveryModelTimedOut("every model timed out")])
+    with pytest.raises(EveryModelTimedOut):
+        autotune(toolkit, model, stints=2, transcript_path=tmp_path / "a.json")
+
+
+def test_the_run_refuses_a_budget_with_no_room_for_a_change(session, tmp_path) -> None:
+    toolkit = _toolkit(session)
+    with pytest.raises(AutotuneError, match="at least one stint"):
+        autotune(toolkit, ScriptedModel([]), stints=0)
+
+
+# -- the conversation -------------------------------------------------------
+
+
+def test_the_conversation_remembers_what_it_did(session, tmp_path) -> None:
+    """A second message is answered with the first exchange in the history."""
+    toolkit = _toolkit(session)
+    model = ScriptedModel(
+        [
+            _call("set_parameter", {"key": "PRESSURE_LF", "value": 24.0}),
+            _say("the left front is now at 24 psi"),
+            _say("it is still the left front at 24 psi, as I set it"),
+        ]
+    )
+    talk = Conversation(toolkit, model, tmp_path / "chat.json")
+
+    first = talk.say("set the left front pressure to 24")
+    second = talk.say("what did you do?")
+
+    assert first.startswith("the left front")
+    assert second.startswith("it is still")
+    history = model.seen[-1]
+    assert any(message.get("role") == "tool" for message in history)
+    assert any(
+        message.get("role") == "assistant" and "24 psi" in str(message.get("content"))
+        for message in history
+    )
+
+
+def test_the_conversation_reports_the_tools_it_used(session, tmp_path) -> None:
+    toolkit = _toolkit(session)
+    model = ScriptedModel([_call("get_current_setup", {}), _say("here it is")])
+    talk = Conversation(toolkit, model, tmp_path / "chat.json")
+    steps: list = []
+    talk.say("what is the car set to?", on_step=steps.append)
+    assert [step.call.name for step in steps] == ["get_current_setup"]
+
+
+def test_a_message_never_answered_in_words_is_stopped(session, tmp_path) -> None:
+    from acautotune.agent.loop import AgentError
+
+    toolkit = _toolkit(session)
+    model = ScriptedModel([_call("list_parameters", {})] * TURNS_PER_MESSAGE)
+    talk = Conversation(toolkit, model, tmp_path / "chat.json")
+    with pytest.raises(AgentError, match="did not answer"):
+        talk.say("go")

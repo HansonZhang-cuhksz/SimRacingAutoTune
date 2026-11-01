@@ -404,3 +404,78 @@ def _answer(candidates, message: str, facts):
     from acautotune.assistant.answer import answer
 
     return answer(candidates, message, facts)
+
+
+#: The agent conversations the page has opened, one per car and track. A
+#: conversation is kept, because one that forgot what it did would do it
+#: again.
+_CONVERSATIONS: dict = {}
+
+
+def start_agent_chat(
+    state: PageState, paths, car_id: str, track_id: str, message: str
+) -> None:
+    """Answer one driver message with the agent, on a worker thread."""
+
+    def _run() -> None:
+        with locked():
+            state.chat.thinking = True
+            state.chat.said.append({"who": "you", "text": message})
+        try:
+            reply = _agent_say(paths, car_id, track_id, message, state)
+            with locked():
+                state.chat.said.append({"who": "mechanic", "text": reply})
+        except Exception as error:
+            with locked():
+                state.chat.said.append({"who": "mechanic", "text": f"error: {error}"})
+        finally:
+            with locked():
+                state.chat.thinking = False
+
+    threading.Thread(target=_run, daemon=True).start()
+
+
+def _agent_say(paths, car_id: str, track_id: str, message: str, state: PageState) -> str:
+    """One message through the conversation this car and track keeps."""
+    from acautotune.ac.cars import read_car
+    from acautotune.agent.client import NvidiaClient, chain_from_environment
+    from acautotune.agent.conversation import Conversation
+    from acautotune.agent.tools import Toolkit
+    from acautotune.reference.rig import the_game
+
+    key = (car_id, track_id)
+    conversation = _CONVERSATIONS.get(key)
+    if conversation is None:
+        spec = read_car(paths.install_root, car_id)
+        # The rig lives as long as the conversation: it is the conversation's
+        # hands, and the game takes the car back when the word that the
+        # program is driving goes stale, so hands left open are hands the
+        # app has already let go of.
+        toolkit = Toolkit(
+            paths=paths,
+            car_id=car_id,
+            track_id=track_id,
+            rig=the_game(),
+            spec=spec,
+        )
+        transcript = (
+            Path(__file__).resolve().parents[2]
+            / "var"
+            / "agent"
+            / f"web__{car_id}__{track_id or 'generic'}.json"
+        )
+        conversation = Conversation(
+            toolkit,
+            NvidiaClient(chain=chain_from_environment()),
+            transcript,
+        )
+        _CONVERSATIONS[key] = conversation
+
+    def watch(step) -> None:
+        outcome = "error" if "error" in step.result else "ok"
+        with locked():
+            state.chat.said.append(
+                {"who": "mechanic", "text": f"tool: {step.call.name} -> {outcome}"}
+            )
+
+    return conversation.say(message, watch)

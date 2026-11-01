@@ -75,9 +75,13 @@ def _args(**overrides) -> Namespace:
 
 
 def test_the_conversation_can_ask_the_car_to_drive() -> None:
-    """The word is there, and the conversation tells the driver about it."""
+    """The word is there, and the conversation tells the driver about it.
+
+    The conversation's own body is `_assistant_chat`, because `cmd_chat`
+    routes between the assistant and the agent before anything is read.
+    """
     assert cli.DRIVE_COMMAND == "drive"
-    source = __import__("inspect").getsource(cli.cmd_chat)
+    source = __import__("inspect").getsource(cli._assistant_chat)
 
     assert "DRIVE_COMMAND" in source
     assert "_drive_and_measure_again" in source

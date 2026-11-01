@@ -68,6 +68,34 @@ class Step:
     result: dict[str, Any]
 
 
+def drive_turn(
+    messages: list[dict[str, Any]],
+    toolkit: Toolkit,
+    client: NvidiaClient,
+    on_step: Callable[[Step], None] | None = None,
+):
+    """One call to the chain with its tool calls executed.
+
+    The reply's message and one tool message per call are appended to
+    `messages`, so the conversation is continued exactly as the API shaped
+    it. What comes back is the reply: no tool calls means the model spoke.
+    """
+    reply = client.complete(messages, tools=toolkit.schemas())
+    messages.append(reply.message)
+    for call in reply.tool_calls:
+        result = toolkit.call(call.name, call.arguments)
+        if on_step is not None:
+            on_step(Step(call=call, result=result))
+        messages.append(
+            {
+                "role": "tool",
+                "tool_call_id": call.id,
+                "content": json.dumps(result),
+            }
+        )
+    return reply
+
+
 def run(
     request: str,
     toolkit: Toolkit,
@@ -88,24 +116,11 @@ def run(
         {"role": "user", "content": request},
     ]
     for number in range(1, max_steps + 1):
-        reply = client.complete(messages, tools=toolkit.schemas())
-        messages.append(reply.message)
+        reply = drive_turn(messages, toolkit, client, on_step)
         if not reply.tool_calls:
-            _write_transcript(transcript_path, messages, model=reply.model, steps=number)
+            write_transcript(transcript_path, messages, model=reply.model, steps=number)
             return reply.text
-        for call in reply.tool_calls:
-            result = toolkit.call(call.name, call.arguments)
-            step = Step(call=call, result=result)
-            if on_step is not None:
-                on_step(step)
-            messages.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": call.id,
-                    "content": json.dumps(result),
-                }
-            )
-        _write_transcript(
+        write_transcript(
             transcript_path, messages, model=reply.model, steps=number, partial=True
         )
     raise AgentError(
@@ -114,7 +129,7 @@ def run(
     )
 
 
-def _write_transcript(
+def write_transcript(
     path: Path | None,
     messages: list[dict[str, Any]],
     model: str,

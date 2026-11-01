@@ -4409,22 +4409,152 @@ def cmd_agent(args: argparse.Namespace) -> int:
             f"[dim]tool[/] {step.call.name}({json.dumps(step.call.arguments)}) -> {state}"
         )
 
+    if args.once:
+        # The single-report flow: the model plans and acts on its own word.
+        try:
+            report = run(goal, toolkit, client, transcript, args.max_steps, watch)
+        except (LlmError, AgentError) as error:
+            console.print(f"[red]{error}[/]")
+            return 1
+        finally:
+            rig.close()
+            _give_the_session_back()
+        console.print()
+        console.print(report)
+        console.print()
+        console.print(f"[dim]the transcript of the run is at {transcript}[/]")
+        return 0
+
+    # The automatic flow: the program drives the stints and hands each
+    # measurement to the model, which prescribes one change at a time.
+    from .agent.autotune import AutotuneError, autotune
+
+    def event(name: str, payload: dict) -> None:
+        if name == "stint":
+            best = payload["measurement"].get("best_lap_s")
+            counted = payload["measurement"].get("counted_laps")
+            console.print(
+                f"[bold]stint {payload['stint']}[/] counted {counted} laps"
+                + (f", best {best:.3f} s" if best else "")
+            )
+        elif name == "change":
+            console.print(
+                f"  [dim]change[/] {payload['key']}: {payload['before']} -> {payload['after']}"
+            )
+        elif name == "tool":
+            state = "error" if "error" in payload["result"] else "ok"
+            console.print(
+                f"[dim]tool[/] {payload['call']}({json.dumps(payload['arguments'])}) -> {state}"
+            )
+
     try:
-        report = run(goal, toolkit, client, transcript, args.max_steps, watch)
-    except (LlmError, AgentError) as error:
+        result = autotune(
+            toolkit,
+            client,
+            stints=args.stints,
+            goal=args.goal,
+            transcript_path=transcript,
+            on_event=event,
+        )
+    except (LlmError, AgentError, AutotuneError) as error:
         console.print(f"[red]{error}[/]")
         return 1
     finally:
         rig.close()
         _give_the_session_back()
     console.print()
-    console.print(report)
+    console.print(result.report)
     console.print()
-    console.print(f"[dim]the transcript of the run is at {transcript}[/]")
+    console.print(f"[green]the setup the car is left in is written to[/] {result.setup_path}")
+    console.print(
+        f"[dim]{result.stints} stints, {len(result.changes)} changes; the transcript "
+        f"is at {transcript}[/]"
+    )
     return 0
 
 
 def cmd_chat(args: argparse.Namespace) -> int:
+    paths = _paths(args)
+    if getattr(args, "agent", False):
+        return _agent_repl(paths, args)
+    if not args.file:
+        console.print(
+            "[red]the assistant talks about a session, so it needs --file[/]; "
+            "use --agent to talk with the agent that drives the car itself"
+        )
+        return 2
+    return _assistant_chat(paths, args)
+
+
+def _agent_repl(paths: AcPaths, args: argparse.Namespace) -> int:
+    """The driver in conversation with the agent, which acts through the tools."""
+    from .agent.client import LlmError, NvidiaClient, chain_from_environment
+    from .agent.conversation import Conversation
+    from .agent.loop import AgentError
+    from .agent.tools import Toolkit
+    from .assistant.client import clean_text
+    from .reference.rig import the_game
+
+    try:
+        spec = read_car(paths.install_root, args.car)
+    except CarDataError as error:
+        console.print(f"[red]{error}[/]")
+        return 1
+    # The session helpers read --track; the conversation names the track --at.
+    args.track = args.at
+    rig = the_game(args.car_index)
+    client = NvidiaClient(chain=chain_from_environment())
+    toolkit = Toolkit(
+        paths=paths,
+        car_id=args.car,
+        track_id=args.at,
+        rig=rig,
+        spec=spec,
+        laps=args.laps,
+        car_index=args.car_index,
+        wait_s=args.wait,
+    )
+    if args.launch and not _start_the_game_if_asked(paths, args):
+        rig.close()
+        return 1
+    transcript = (
+        Path(__file__).resolve().parents[2] / "var" / "agent" / f"chat__{args.car}.json"
+    )
+    talk = Conversation(toolkit, client, transcript)
+
+    console.print(
+        "[dim]you are talking with the agent: it can read the car, change it, and "
+        "drive stints through the program's tools. Type a line to talk; an empty "
+        "line to stop. The stints are driven by the program, not by you.[/]"
+    )
+
+    def watch(step) -> None:
+        state = "error" if "error" in step.result else "ok"
+        console.print(
+            f"[dim]tool[/] {step.call.name}({json.dumps(step.call.arguments)}) -> {state}"
+        )
+
+    try:
+        while True:
+            try:
+                message = clean_text(input("you: "))
+            except (EOFError, KeyboardInterrupt):
+                console.print()
+                return 0
+            if not message:
+                return 0
+            try:
+                reply = talk.say(message, watch)
+            except (LlmError, AgentError) as error:
+                console.print(f"[red]{error}[/]")
+                continue
+            console.print(f"[bold]mechanic:[/] {reply}")
+    finally:
+        rig.close()
+        _give_the_session_back()
+
+
+def _assistant_chat(paths: AcPaths, args: argparse.Namespace) -> int:
     """Talk about the car with the assistant.
 
     The assistant reads what the driver says and says the tool's own
@@ -5319,7 +5449,11 @@ def build_parser() -> argparse.ArgumentParser:
         "chat",
         help="talk about the car with the assistant",
     )
-    chat_cmd.add_argument("--file", required=True, help="the session to talk about")
+    chat_cmd.add_argument(
+        "--file",
+        default="",
+        help="the session to talk about; the assistant needs one, the agent does not",
+    )
     chat_cmd.add_argument("--car", required=True, help="the car that was driven")
     chat_cmd.add_argument("--at", default="", help="the track it was driven on")
     chat_cmd.add_argument(
@@ -5338,6 +5472,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--launch",
         action="store_true",
         help="start the game if it is not running, so the car can drive",
+    )
+    chat_cmd.add_argument(
+        "--agent",
+        action="store_true",
+        help="talk with the agent instead of the assistant: it can read the car, "
+        "change it, and drive stints through the program's tools, on the NVIDIA "
+        "chain",
     )
     chat_cmd.set_defaults(func=cmd_chat)
 
@@ -5397,6 +5538,19 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=40,
         help="how many turns the agent gets before the run is stopped",
+    )
+    agent_cmd.add_argument(
+        "--stints",
+        type=int,
+        default=6,
+        help="how many automatic stints the run drives, the first of them the "
+        "baseline; each stint after the first measures one change",
+    )
+    agent_cmd.add_argument(
+        "--once",
+        action="store_true",
+        help="the single-report flow instead: the model plans and acts on its own "
+        "word, and the program does not drive the stints for it",
     )
     agent_cmd.add_argument(
         "--goal",

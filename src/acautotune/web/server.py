@@ -128,6 +128,18 @@ class _Handler(BaseHTTPRequestHandler):
         if not message:
             self._send_json({"error": "a message is needed"}, 400)
             return
+        car = str(body.get("car", ""))
+        track = str(body.get("track", ""))
+        if body.get("agent"):
+            if not car or not track:
+                self._send_json(
+                    {"error": "a car and a track are needed to talk with the agent"},
+                    400,
+                )
+                return
+            worker.start_agent_chat(self.state, _paths(), car, track, message)
+            self._send_json({"started": True})
+            return
         if not self.candidates:
             self._send_json(
                 {

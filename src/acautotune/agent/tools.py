@@ -66,6 +66,11 @@ class ToolError(RuntimeError):
     """Raised when a tool is asked for something it cannot do."""
 
 
+#: The tools that start a session and drive a stint. They are the program's
+#: own act in an automatic run, and the model's in a free one.
+_THE_PROGRAMS = frozenset({"launch_session", "run_stint"})
+
+
 @dataclass
 class Toolkit:
     """The tools one agent run acts through, and the state they carry.
@@ -84,6 +89,10 @@ class Toolkit:
     laps: int = 8
     car_index: int = 0
     wait_s: float = 300.0
+    #: Whether the model drives the stints itself. In the automatic run the
+    #: program drives them, and the model prescribes; a stint the model
+    #: drove as well would be a stint it did not prescribe for.
+    drives_itself: bool = True
     http: httpx.Client | None = None
     #: The request number the channel counts by, and the change waiting to
     #: be measured, if there is one.
@@ -96,8 +105,16 @@ class Toolkit:
     # -- the surface the model sees --------------------------------------
 
     def schemas(self) -> list[dict[str, Any]]:
-        """The tools as the model's API describes them."""
-        return list(_SCHEMAS)
+        """The tools as the model's API describes them.
+
+        The two tools that drive and start the session are left out when the
+        program is driving: a model offered them in the automatic run would
+        drive a stint nobody prescribed for, and its measurement would land
+        where the run's next stint meant to be.
+        """
+        if self.drives_itself:
+            return list(_SCHEMAS)
+        return [schema for schema in _SCHEMAS if schema["function"]["name"] not in _THE_PROGRAMS]
 
     def call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Run one tool call, and give back what it said.
@@ -119,6 +136,12 @@ class Toolkit:
         method = methods.get(name)
         if method is None:
             return {"error": f"there is no tool named {name}"}
+        if name in _THE_PROGRAMS and not self.drives_itself:
+            return {
+                "error": f"{name} is the program's own act in this run: the program "
+                "drives the stints and starts the session, and gives you each "
+                "measurement. Prescribe the change and it will be measured next"
+            }
         try:
             return method(**arguments)
         except TypeError as error:
@@ -228,6 +251,15 @@ class Toolkit:
                 "program starts the game itself, or start the game and press Drive "
                 "in the session this car and track were asked for"
             }
+        return self.take_the_session()
+
+    def take_the_session(self) -> dict[str, Any]:
+        """Say the program is driving and wait for the session to answer.
+
+        This is the part of launching that does not look at the machine: the
+        caller -- the tool's guard, or an automatic run whose command already
+        started the game -- is the one that decides the game is there.
+        """
         channel.write_drive(True)
         # A request an earlier run left behind is one the app has not seen,
         # and it would land in this session; the same rule the optimizer
