@@ -10,6 +10,17 @@ MIN_STEADY_LAPS = 4
 SIGNIFICANCE_RADIUS = 2.0
 
 
+class UnmeasurableSession(SearchSpaceError):
+    """A stint the car ran without producing enough laps to be evidence.
+
+    This is not a fault in the program: a lap the game declines to count, or
+    a session the car crawled through, leaves fewer steady laps than the gate
+    requires. It is the measurement that is missing, not the run — measured on
+    this machine, one such stint aborted a run that had already measured five
+    and threw all of them away.
+    """
+
+
 def measurement_from_session(
     point: SetupPoint,
     session: SessionAnalysis,
@@ -25,7 +36,7 @@ def measurement_from_session(
     """
     laps = steady_laps(session)
     if len(laps) < MIN_STEADY_LAPS:
-        raise SearchSpaceError(
+        raise UnmeasurableSession(
             f"a setup needs at least {MIN_STEADY_LAPS} steady laps; "
             f"the session provided {len(laps)}"
         )

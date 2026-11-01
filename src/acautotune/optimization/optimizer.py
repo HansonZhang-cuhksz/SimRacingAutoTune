@@ -14,6 +14,8 @@ from .search import (
     certify,
 )
 
+from .telemetry import UnmeasurableSession
+
 
 @dataclass(frozen=True)
 class Prediction:
@@ -52,6 +54,10 @@ class OptimizationRun:
     restorations: tuple[SetupPoint, ...]
     incumbent: Measurement
     certificate: OptimizationCertificate
+    #: Stints the car ran without producing a measurement, and why. They are
+    #: kept because a run that silently drove three laps and moved on is not
+    #: the same as a run that drove nothing.
+    skipped: tuple[str, ...] = ()
 
     @property
     def evaluated_count(self) -> int:
@@ -188,9 +194,36 @@ class StructuredOptimizer:
         regions: Iterable[RegionBound] | RegionProvider = (),
     ) -> OptimizationRun:
         """Run the staged search and make the strongest supported claim."""
-        baseline = self.evaluator(self.space.baseline)
-        if baseline.point != self.space.baseline:
-            raise SearchSpaceError("the evaluator returned a measurement for the wrong baseline")
+        skipped: list[str] = []
+
+        def evaluate(point: SetupPoint) -> Measurement | None:
+            """Evaluate a point, and keep the physical setup state explicit.
+
+            A stint that produced too few laps to be evidence is not a fault
+            in the run: the setup change was applied and the car drove. It is
+            recorded as skipped and the search goes on, because a measurement
+            the car failed to produce must not throw away the measurements it
+            did produce — measured on this machine, one such stint aborted a
+            run that had already measured five.
+            """
+            try:
+                measured = self.evaluator(point)
+            except UnmeasurableSession as error:
+                skipped.append(f"{point.values}: {error}")
+                return None
+            if measured.point != point:
+                raise SearchSpaceError(
+                    "the evaluator returned a measurement for a different setup"
+                )
+            self.space.validate(measured.point)
+            return measured
+
+        baseline = evaluate(self.space.baseline)
+        if baseline is None:
+            raise SearchSpaceError(
+                f"the baseline could not be measured, so there is nothing to compare "
+                f"against: {skipped[-1]}"
+            )
         self.space.validate(baseline.point)
         _observe_prediction_model(self.predictor, baseline)
 
@@ -201,16 +234,6 @@ class StructuredOptimizer:
         current = baseline.point
         current_measurement = baseline
         physical_point = baseline.point
-
-        def evaluate(point: SetupPoint) -> Measurement:
-            """Evaluate a point and keep the physical setup state explicit."""
-            measured = self.evaluator(point)
-            if measured.point != point:
-                raise SearchSpaceError(
-                    "the evaluator returned a measurement for a different setup"
-                )
-            self.space.validate(measured.point)
-            return measured
 
         def restore(point: SetupPoint) -> None:
             """Put the car back at the incumbent through legal single changes.
@@ -238,6 +261,16 @@ class StructuredOptimizer:
                 proposals.append(proposal)
                 measured = evaluate(proposal.point)
                 physical_point = proposal.point
+                if measured is None:
+                    # The stint was driven and cannot be measured. The change
+                    # is in the car, so the next proposal is ranked from where
+                    # it now is, and the attempt counts as one that taught the
+                    # search nothing.
+                    seen.add(proposal.point)
+                    stalled += 1
+                    if stalled >= self.max_non_improving_per_stage:
+                        break
+                    continue
                 seen.add(measured.point)
                 measurements_by_point[measured.point] = measured
                 _observe_prediction_model(self.predictor, measured)
@@ -273,6 +306,10 @@ class StructuredOptimizer:
                         break
                     measured = evaluate(transition.after)
                     physical_point = transition.after
+                    if measured is None:
+                        # Driven, not measurable. The car is on this setup, so
+                        # the path continues from it.
+                        continue
                     if measured.point in measurements_by_point:
                         restorations.append(measured.point)
                     else:
@@ -313,4 +350,5 @@ class StructuredOptimizer:
             restorations=tuple(restorations),
             incumbent=incumbent,
             certificate=certificate,
+            skipped=tuple(skipped),
         )
