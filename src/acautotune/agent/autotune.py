@@ -17,16 +17,20 @@ from .tools import Toolkit
 # agentic flow: the program drives the stints, and after every stint it hands
 # the lap times and the behaviour to the model and asks it to make the car
 # better. The model prescribes one change at a time -- the tunnel's gate
-# refuses a second -- and the program measures it. When the stint budget is
-# spent, the model writes the report, and the setup the car is left in is
-# written where the optimizer writes its own result, so either road leads to
-# the same door.
+# refuses a second -- and the program measures it.
 #
 # What the program does itself, the model is not trusted with: it does not
 # decide when to drive. One model turn lands at most one change, and the
 # stint that measures it is the program's next act, not the model's. A model
 # that has stopped proposing legal changes ends the run with the reason,
 # rather than being asked until something breaks.
+#
+# The run hands over the best setup it measured, not the last one it tried.
+# A change that turned out slower than the best so far is put back into the
+# car before the next prescription, so the next change is made against a
+# setup that was measured, and the file the run writes is the fastest setup
+# the stints produced. A run that handed over whatever it tried last would
+# be handing over a worse car than the one it had already found.
 
 #: How many turns one stint's prescription gets before the run stops: the
 #: measurement has to be worth the drive it costs.
@@ -38,6 +42,47 @@ class AutotuneError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class StintRecord:
+    """One measured stint: what was changed, what the car did, and the setup.
+
+    `values` is the whole setup in the car while the stint was driven, in the
+    stored representation, so the fastest of these can be written out and put
+    back without reconstructing it from the changes.
+    """
+
+    number: int
+    change: dict[str, Any] | None
+    measurement: dict[str, Any]
+    values: dict[str, float]
+
+    @property
+    def best_lap_s(self) -> float | None:
+        return self.measurement.get("best_lap_s")
+
+    @property
+    def symptom_count(self) -> int:
+        return len(self.measurement.get("symptoms") or ())
+
+    def beats(self, other: StintRecord) -> bool:
+        """Whether this stint is the better one to hand over.
+
+        The lap is the scoreboard: a stint whose fastest counted lap is
+        quicker is better. Two stints that cannot be told apart by the clock
+        are separated by what the car said it was doing, which is the same
+        order `optimize` uses when the clock has stopped speaking. A stint
+        with no lap at all is not better than one with a lap.
+        """
+        mine, theirs = self.best_lap_s, other.best_lap_s
+        if mine is None:
+            return False
+        if theirs is None:
+            return True
+        if abs(mine - theirs) > 1e-6:
+            return mine < theirs
+        return self.symptom_count < other.symptom_count
+
+
+@dataclass(frozen=True)
 class AutotuneResult:
     """What the run did, and where it left the car."""
 
@@ -45,6 +90,11 @@ class AutotuneResult:
     stints: int
     setup_path: Path
     changes: tuple[dict[str, Any], ...] = field(default_factory=tuple)
+    records: tuple[StintRecord, ...] = field(default_factory=tuple)
+    #: The stint whose setup the run hands over.
+    incumbent: int = 0
+    #: Where the run wrote what it measured, if it wrote it.
+    evidence_path: Path | None = None
 
 
 def autotune(
@@ -54,6 +104,7 @@ def autotune(
     stints: int = 6,
     goal: str = "",
     transcript_path: Path | None = None,
+    evidence_path: Path | None = None,
     on_event: Callable[[str, dict[str, Any]], None] | None = None,
 ) -> AutotuneResult:
     """Drive up to `stints` stints, handing each measurement to the model.
@@ -82,7 +133,12 @@ def autotune(
             "build the result from. Load a setup for this car, or start the "
             "session so the game publishes the one it is running"
         )
+    current = dict(baseline_values)
     baseline = _stint_or_stop(toolkit, None, 1, on_event)
+    records: list[StintRecord] = [
+        StintRecord(number=1, change=None, measurement=baseline, values=dict(current))
+    ]
+    incumbent = records[0]
     changes: list[dict[str, Any]] = []
 
     messages: list[dict[str, Any]] = [
@@ -105,43 +161,183 @@ def autotune(
 
     remaining = stints - 1
     while remaining > 0:
-        reply = _prescribe(messages, toolkit, client, remaining, changes, on_event)
-        if reply is None:
+        change = _prescribe(messages, toolkit, client, remaining, changes, on_event)
+        if change is None:
             break  # the model said it is done, with stints unspent
         remaining -= 1
-        measurement = _stint_or_stop(toolkit, reply, stints - remaining, on_event)
+        current[change["key"]] = float(change["after"])
+        number = stints - remaining
+        measurement = _stint_or_stop(toolkit, change, number, on_event)
+        record = StintRecord(
+            number=number, change=change, measurement=measurement, values=dict(current)
+        )
+        records.append(record)
+        verdict = _judge(record, incumbent, toolkit, current, on_event)
+        if verdict["kept"]:
+            incumbent = record
         messages.append(
             {
                 "role": "user",
                 "content": (
-                    f"Stint {stints - remaining} of {stints} is measured. "
+                    f"Stint {number} of {stints} is measured. "
                     f"Here is what the car did:\n"
                     + json.dumps(measurement)
-                    + "\nJudge the change against what you predicted. Keep it, "
-                    "put it back, or decide the next single change."
+                    + "\nThe program's own judgement of it:\n"
+                    + json.dumps(verdict)
+                    + f"\nThe best setup measured so far is stint {incumbent.number} "
+                    f"({_best_text(incumbent)}). Decide the next single change."
                 ),
             }
         )
+
+    _put_the_best_setup_back(toolkit, current, incumbent, on_event)
 
     messages.append(
         {
             "role": "user",
             "content": (
-                "The stint budget is spent. Write the final report now: the "
-                "setup you leave the car in, every change you made, what each "
-                "did, and what you would try next."
+                "The stint budget is spent and the car has been put back to the "
+                f"best setup the stints measured (stint {incumbent.number}, "
+                f"{_best_text(incumbent)}). Write the final report now: the setup "
+                "you leave the car in, every change you made, what each did, and "
+                "what you would try next."
             ),
         }
     )
-    report = ""
-    model = ""
+    report, model = _report(messages, toolkit, client, on_event)
+    write_transcript(transcript_path, messages, model=model, steps=len(records))
+
+    path = (
+        toolkit.paths.setups_root
+        / toolkit.car_id
+        / (toolkit.track_id or "generic")
+        / "autotune-result.ini"
+    )
+    write_setup(path, SetupValues(values=dict(incumbent.values)))
+    if evidence_path is not None:
+        _write_evidence(
+            evidence_path,
+            toolkit=toolkit,
+            records=records,
+            incumbent=incumbent,
+            changes=changes,
+            report=report,
+        )
+    return AutotuneResult(
+        report=report,
+        stints=len(records),
+        setup_path=path,
+        changes=tuple(changes),
+        records=tuple(records),
+        incumbent=incumbent.number,
+        evidence_path=evidence_path,
+    )
+
+
+def _judge(
+    record: StintRecord,
+    incumbent: StintRecord,
+    toolkit: Toolkit,
+    current: dict[str, float],
+    on_event: Callable[[str, dict[str, Any]], None] | None,
+) -> dict[str, Any]:
+    """Whether the stint that just ran is the setup to hand over.
+
+    A stint that is not better is put back before the next prescription: the
+    next change is then made against a setup that was measured, rather than
+    on top of one that was already shown to be worse. The verdict is given to
+    the model unchanged, so it judges the change by the same numbers.
+    """
+    if record.beats(incumbent):
+        verdict = {
+            "kept": True,
+            "why": f"stint {record.number} is the best measured so far",
+            "best_lap_s": record.best_lap_s,
+            "previous_best_lap_s": incumbent.best_lap_s,
+        }
+    else:
+        put_back = _put_back_one(record, incumbent, toolkit, current)
+        verdict = {
+            "kept": False,
+            "why": put_back,
+            "best_lap_s": record.best_lap_s,
+            "previous_best_lap_s": incumbent.best_lap_s,
+        }
+    if on_event is not None:
+        on_event("verdict", {"stint": record.number, **verdict})
+    return verdict
+
+
+def _put_back_one(
+    record: StintRecord,
+    incumbent: StintRecord,
+    toolkit: Toolkit,
+    current: dict[str, float],
+) -> str:
+    """Put the change of a stint that was not better back to the best value."""
+    change = record.change or {}
+    key = change.get("key")
+    if not key:
+        return f"stint {record.number} is not better than stint {incumbent.number}"
+    wanted = incumbent.values.get(key)
+    if wanted is None:
+        return (
+            f"stint {record.number} is not better than stint {incumbent.number}, and "
+            f"{key} has no value in the better setup to put back"
+        )
+    restored = toolkit.restore(key, wanted)
+    if "error" in restored:
+        return (
+            f"stint {record.number} is not better than stint {incumbent.number}; "
+            f"{key} could not be put back: {restored['error']}"
+        )
+    current[key] = float(wanted)
+    return (
+        f"stint {record.number} is not better than stint {incumbent.number}; "
+        f"{key} is put back to {wanted}"
+    )
+
+
+def _put_the_best_setup_back(
+    toolkit: Toolkit,
+    current: dict[str, float],
+    incumbent: StintRecord,
+    on_event: Callable[[str, dict[str, Any]], None] | None,
+) -> None:
+    """Leave the car in the setup the run is handing over.
+
+    The stints after the last kept one each put their own change back, so
+    this is usually a no-op; it is here because a change that could not be
+    put back at the time still must not be left in the car the driver is
+    about to drive.
+    """
+    for key, value in incumbent.values.items():
+        if current.get(key) == value:
+            continue
+        restored = toolkit.restore(key, value)
+        if "error" not in restored:
+            current[key] = value
+        if on_event is not None:
+            on_event(
+                "restore",
+                {"key": key, "value": value, "result": restored},
+            )
+
+
+def _best_text(record: StintRecord) -> str:
+    best = record.best_lap_s
+    if best is None:
+        return "no lap counted"
+    return f"best lap {best:.3f} s"
+
+
+def _report(messages, toolkit, client, on_event) -> tuple[str, str]:
+    """The model's closing report, with the stints already spent."""
     for _ in range(TURNS_PER_STINT):
         reply = client.complete(messages, tools=toolkit.schemas())
         messages.append(reply.message)
-        model = reply.model
         if not reply.tool_calls:
-            report = reply.text
-            break
+            return reply.text, reply.model
         for call in reply.tool_calls:
             # The budget is spent: a change now would sit in the car
             # unmeasured, and an unmeasured change is not kept.
@@ -155,38 +351,15 @@ def autotune(
             if on_event is not None:
                 on_event(
                     "tool",
-                    {
-                        "call": call.name,
-                        "arguments": call.arguments,
-                        "result": result,
-                    },
+                    {"call": call.name, "arguments": call.arguments, "result": result},
                 )
             messages.append(
                 {"role": "tool", "tool_call_id": call.id, "content": json.dumps(result)}
             )
-    if not report:
-        raise AutotuneError(
-            "the agent did not write a final report; the transcript is at "
-            f"{transcript_path}, and the setup the car stands in is what the "
-            "last kept change left"
-        )
-    write_transcript(transcript_path, messages, model=model, steps=len(changes) + 1)
-
-    final = dict(baseline_values)
-    for change in changes:
-        final[change["key"]] = change["after"]
-    path = (
-        toolkit.paths.setups_root
-        / toolkit.car_id
-        / (toolkit.track_id or "generic")
-        / "autotune-result.ini"
-    )
-    write_setup(path, SetupValues(values=final))
-    return AutotuneResult(
-        report=report,
-        stints=stints - remaining,
-        setup_path=path,
-        changes=tuple(changes),
+    raise AutotuneError(
+        "the agent did not write a final report; the setup the car stands in is "
+        "what the last kept change left, and the stints are on disk where the "
+        "run wrote them"
     )
 
 
@@ -261,3 +434,42 @@ def _stint_or_stop(
 
 def _values_of(setup: dict[str, Any]) -> dict[str, float] | None:
     return setup.get("values") if "values" in setup else None
+
+
+def _write_evidence(
+    path: Path,
+    *,
+    toolkit: Toolkit,
+    records: list[StintRecord],
+    incumbent: StintRecord,
+    changes: list[dict[str, Any]],
+    report: str,
+) -> None:
+    """What the run measured, where a later run or a person can read it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "car": toolkit.car_id,
+                "track": toolkit.track_id,
+                "incumbent": incumbent.number,
+                "stints": [
+                    {
+                        "number": record.number,
+                        "change": record.change,
+                        "best_lap_s": record.best_lap_s,
+                        "counted_laps": record.measurement.get("counted_laps"),
+                        "lap_times_s": record.measurement.get("lap_times_s"),
+                        "symptoms": record.measurement.get("symptoms"),
+                        "diagnosis": record.measurement.get("diagnosis"),
+                        "values": record.values,
+                    }
+                    for record in records
+                ],
+                "changes": changes,
+                "report": report,
+            },
+            indent=1,
+        ),
+        encoding="utf-8",
+    )

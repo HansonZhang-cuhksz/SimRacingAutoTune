@@ -4441,6 +4441,12 @@ def cmd_agent(args: argparse.Namespace) -> int:
             console.print(
                 f"  [dim]change[/] {payload['key']}: {payload['before']} -> {payload['after']}"
             )
+        elif name == "verdict":
+            mark = "[green]kept[/]" if payload["kept"] else "[yellow]put back[/]"
+            console.print(f"  {mark}: {payload['why']}")
+        elif name == "restore":
+            state = "error" if "error" in payload["result"] else "ok"
+            console.print(f"  [dim]restore[/] {payload['key']} -> {state}")
         elif name == "tool":
             state = "error" if "error" in payload["result"] else "ok"
             console.print(
@@ -4454,6 +4460,9 @@ def cmd_agent(args: argparse.Namespace) -> int:
             stints=args.stints,
             goal=args.goal,
             transcript_path=transcript,
+            evidence_path=transcript.with_name(
+                f"{args.car}__{args.track}-evidence.json"
+            ),
             on_event=event,
         )
     except (LlmError, AgentError, AutotuneError) as error:
@@ -4467,9 +4476,11 @@ def cmd_agent(args: argparse.Namespace) -> int:
     console.print()
     console.print(f"[green]the setup the car is left in is written to[/] {result.setup_path}")
     console.print(
-        f"[dim]{result.stints} stints, {len(result.changes)} changes; the transcript "
-        f"is at {transcript}[/]"
+        f"[dim]{result.stints} stints, {len(result.changes)} changes, handing over "
+        f"stint {result.incumbent}; the transcript is at {transcript}[/]"
     )
+    if result.evidence_path is not None:
+        console.print(f"[dim]what was measured is at {result.evidence_path}[/]")
     return 0
 
 

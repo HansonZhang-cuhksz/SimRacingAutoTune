@@ -42,6 +42,11 @@ def _stint_files(folder: Path, count: int) -> list[Path]:
     telemetry folder: the tool falls back to the newest log beside the folder
     when a drive reports none, and a stint that reports none has to be a
     stint with no log rather than one that found another.
+
+    The windows are the fast part of the session first and the slow part
+    last, so a rig that hands them back in order hands back stints whose lap
+    times differ the way two stints of one car differ -- which is what the
+    incumbent rule has to be tested against.
     """
     from acautotune.telemetry.features import analyse
     from acautotune.telemetry.ingest import read_log
@@ -49,7 +54,7 @@ def _stint_files(folder: Path, count: int) -> list[Path]:
     folder.mkdir(parents=True, exist_ok=True)
     log = read_log(FULL_LOG)
     laps = analyse(log).valid_laps
-    windows = [(2, 8), (4, 10), (6, 12), (8, 14), (10, 16), (12, 17)]
+    windows = [(2, 8), (4, 10), (12, 17), (8, 14), (6, 12), (10, 16)]
     written = []
     for number in range(count):
         first, last = windows[number % len(windows)]
@@ -218,13 +223,17 @@ def test_the_program_drives_and_the_model_prescribes(session, tmp_path) -> None:
     assert result.stints == 2
     assert result.report.startswith("the report")
     assert [change["key"] for change in result.changes] == ["PRESSURE_LF"]
-    assert result.setup_path is not None and result.setup_path.is_file()
-    written = read_setup(result.setup_path)
-    assert written.get("PRESSURE_LF") == 24.0
+    assert result.setup_path.is_file()
+    # The file is the setup of the stint the run hands over: the one that
+    # tested fastest, which is the baseline when the change cost time.
+    incumbent = result.records[result.incumbent - 1]
+    assert read_setup(result.setup_path).values == incumbent.values
+    assert incumbent.values["PRESSURE_LF"] in {24.0, result.records[0].values["PRESSURE_LF"]}
 
     kinds = [name for name, _ in events]
     assert kinds.count("stint") == 2
     assert kinds.count("change") == 1
+    assert kinds.count("verdict") == 1
     # The measurement reached the model: the last message it saw carries the
     # stint's numbers rather than a request to drive again.
     last = model.seen[-1][-1]["content"]
@@ -251,9 +260,11 @@ def test_a_change_that_was_never_measured_is_not_in_the_final_setup(session, tmp
     result = autotune(toolkit, model, stints=2, transcript_path=tmp_path / "a.json")
 
     assert [change["key"] for change in result.changes] == ["PRESSURE_LF"]
-    assert rig.asks == [("PRESSURE_LF", 24.0, 1)]
+    # The change was asked for once; nothing else was asked of the game after
+    # the budget ran out, so the unmeasured value never reached the car.
+    assert rig.asks[0] == ("PRESSURE_LF", 24.0, 1)
+    assert ("PRESSURE_RF", 26.0) not in [(key, value) for key, value, _ in rig.asks]
     written = read_setup(result.setup_path)
-    assert written.get("PRESSURE_LF") == 24.0
     assert written.get("PRESSURE_RF") != 26.0
 
 
@@ -270,9 +281,111 @@ def test_an_illegal_change_does_not_cost_a_stint(session, tmp_path) -> None:
     )
     result = autotune(toolkit, model, stints=2, transcript_path=tmp_path / "a.json")
 
+    # The illegal value cost a turn, not the stint: the measurement still ran
+    # and the change that landed is the legal one.
     assert result.stints == 2
     assert [change["after"] for change in result.changes] == [24.0]
-    assert rig.asks == [("PRESSURE_LF", 24.0, 1)]
+    assert rig.asks[0] == ("PRESSURE_LF", 24.0, 1)
+    assert 999.0 not in [value for _key, value, _request in rig.asks]
+
+
+def test_a_slower_change_is_put_back_and_not_handed_over(session, tmp_path) -> None:
+    """The run hands over the best setup it measured, not the last it tried.
+
+    The baseline is a fast slice of the session, the stint after the change a
+    slow one. The change is put back in the car, the file the run writes is
+    the baseline's, and the model is told which stint is the best so far.
+    """
+    toolkit = _toolkit(session)
+    spec, paths, rig = session
+    model = ScriptedModel(
+        [
+            _call("set_parameter", {"key": "PRESSURE_LF", "value": 24.0}),
+            _say("the pressure change cost more than it was worth"),
+        ]
+    )
+    events: list[tuple[str, dict]] = []
+
+    result = autotune(
+        toolkit,
+        model,
+        stints=2,
+        transcript_path=tmp_path / "a.json",
+        on_event=lambda name, payload: events.append((name, payload)),
+    )
+
+    baseline_best = result.records[0].best_lap_s
+    changed_best = result.records[1].best_lap_s
+    assert baseline_best is not None and changed_best is not None
+    assert baseline_best < changed_best, "the fixture must make the change slower"
+
+    # The car is left in the baseline setup: the file says so, and the change
+    # was put back through the channel.
+    assert result.incumbent == 1
+    written = read_setup(result.setup_path)
+    baseline_value = result.records[0].values["PRESSURE_LF"]
+    assert written.get("PRESSURE_LF") == baseline_value
+    assert written.get("PRESSURE_LF") != 24.0
+    assert rig.asks[-1] == ("PRESSURE_LF", baseline_value, 2)
+
+    # And the model saw the judgment and the best stint, so its next change
+    # is made against a setup that was measured.
+    seen = "\n".join(str(message.get("content")) for message in model.seen[-1])
+    assert '"kept": false' in seen
+    assert "best setup measured so far is stint 1" in seen
+    assert [name for name, _ in events].count("verdict") == 1
+
+
+def test_a_faster_change_is_the_setup_handed_over(session, tmp_path) -> None:
+    """A change the stint supports is the one written out, and no restore."""
+    toolkit = _toolkit(session)
+    spec, paths, rig = session
+    # The recorded windows are slow last, so the second stint here is the
+    # faster slice of the session and the change it measures stands.
+    logs = _stint_files(tmp_path / "telemetry" / "sessions", 8)
+    slow = next(path for path in logs if path.name.endswith("02.csv"))
+    fast = next(path for path in logs if path.name.endswith("00.csv"))
+    rig._logs = [slow, fast]
+    model = ScriptedModel(
+        [
+            _call("set_parameter", {"key": "PRESSURE_LF", "value": 24.0}),
+            _say("the pressure change helped"),
+        ]
+    )
+
+    result = autotune(toolkit, model, stints=2, transcript_path=tmp_path / "a.json")
+
+    assert result.records[0].best_lap_s > result.records[1].best_lap_s
+    assert result.incumbent == 2
+    assert read_setup(result.setup_path).get("PRESSURE_LF") == 24.0
+    # Only the change itself was asked for; nothing was put back.
+    assert len(rig.asks) == 1
+
+
+def test_the_run_writes_what_it_measured(session, tmp_path) -> None:
+    """The stints, the verdicts and the setup of each one, on disk."""
+    toolkit = _toolkit(session)
+    model = ScriptedModel(
+        [
+            _call("set_parameter", {"key": "PRESSURE_LF", "value": 24.0}),
+            _say("done"),
+        ]
+    )
+    evidence = tmp_path / "evidence.json"
+    result = autotune(
+        toolkit,
+        model,
+        stints=2,
+        transcript_path=tmp_path / "a.json",
+        evidence_path=evidence,
+    )
+
+    written = json.loads(evidence.read_text(encoding="utf-8"))
+    assert written["incumbent"] == result.incumbent
+    assert len(written["stints"]) == 2
+    assert written["stints"][1]["change"]["key"] == "PRESSURE_LF"
+    assert written["stints"][0]["values"]["PRESSURE_LF"] != 24.0
+    assert written["report"] == "done"
 
 
 def test_the_model_cannot_drive_its_own_stint_in_the_automatic_run(

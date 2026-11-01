@@ -234,6 +234,30 @@ class Toolkit:
         }
         return {"changed": wanted, **self._last_change, "answer": answer}
 
+    def restore(self, key: str, value: float) -> dict[str, Any]:
+        """Put one adjustment back to a value the car has already been measured on.
+
+        This is the program's own act, not the model's: it is how a change
+        that a stint showed to be worse is taken back out before the next
+        prescription. It is not a new prescription, so it does not arm the
+        one-change gate -- the gate is about changes waiting to be measured,
+        and a value the car has already been measured on has nothing left to
+        prove.
+        """
+        wanted = str(key).strip().upper()
+        if not self.spec.has(wanted):
+            return {"error": f"{wanted} is not an adjustment this car declares"}
+        parameter = self.spec.parameter(wanted)
+        if not parameter.is_legal(float(value)):
+            return {"error": f"{value} is not a legal stored value for {wanted}"}
+        self._request += 1
+        answer = self.rig.ask(wanted, float(value), self._request)
+        if answer is None:
+            return {"error": "the app in the game did not answer the restore request"}
+        if answer.get("result") not in {"applied", "ok"}:
+            return {"error": f"the game refused the restore: {answer}"}
+        return {"restored": wanted, "stored_value": float(value), "answer": answer}
+
     def launch_session(self) -> dict[str, Any]:
         """Take the car for this car and track, waiting for the session to open.
 

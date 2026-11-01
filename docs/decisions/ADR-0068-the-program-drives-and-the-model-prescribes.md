@@ -92,3 +92,28 @@ first stint of it the baseline.
   signature the way `optimize` does — the model reads the prediction it made
   and the measurement side by side and decides. A rule book check on the
   model's own prescriptions is the next thing this wants.
+
+## Amendment, same day — the run hands over the best setup, not the last
+
+The first version of the automatic run wrote out whatever the car stood in
+when the budget ran out. That is the wrong artifact. A model that makes
+five changes will usually make one of them worse, and a file carrying it is
+a file that hands the driver a slower car than the run had already found.
+
+So the run keeps an incumbent. After every measured stint it compares the
+stint with the best so far by the lap the game counted, and separates two
+stints the clock cannot tell apart by the number of symptoms the car
+reported — the same order `optimize` uses when the clock stops speaking. A
+stint that is not better has its change put back through the channel before
+the next prescription, by a `restore` that is the program's own act and does
+not arm the one-change gate, because the value it restores is one the car
+was already measured on. The next change is therefore made against a setup
+that was measured, and the file at the end carries the incumbent's values.
+
+The verdict goes back to the model with the measurement, so it judges its
+own change by the numbers the program used rather than by its own
+recollection of them. What the run measured — every stint, its change, its
+lap times, its symptoms, its whole setup, and which stint was handed over —
+is written beside the transcript, so a later run or a person can read what
+happened without replaying the conversation.
+

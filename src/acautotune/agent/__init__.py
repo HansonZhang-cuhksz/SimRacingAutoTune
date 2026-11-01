@@ -2,7 +2,7 @@
 # tools in this package, and a client that reaches the model through the
 # owner's NVIDIA endpoint with a chain of fallbacks.
 
-from .autotune import AutotuneError, AutotuneResult, autotune
+from .autotune import AutotuneError, AutotuneResult, StintRecord, autotune
 from .client import EveryModelTimedOut, NvidiaClient
 from .conversation import Conversation
 from .loop import AgentError, run
@@ -15,6 +15,7 @@ __all__ = [
     "Conversation",
     "EveryModelTimedOut",
     "NvidiaClient",
+    "StintRecord",
     "ToolError",
     "Toolkit",
     "autotune",
