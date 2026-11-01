@@ -219,13 +219,14 @@ class ReducedDisplay:
             return (
                 f"the game was run windowed at {REDUCED_WIDTH}x{REDUCED_HEIGHT} with "
                 f"the lowest quality and a {REDUCED_FPS_CAP_MS} ms framerate limit; "
-                "the owner's settings are back"
+                "the owner's settings are put back when the run ends"
             )
         return (
             f"the game was run windowed at {REDUCED_WIDTH}x{REDUCED_HEIGHT} with "
             "the lowest quality; the framerate limit was left alone, because the "
             "bridge writes one row of telemetry per rendered frame and the "
-            "simulation runs at the frame rate. The owner's settings are back"
+            "simulation runs at the frame rate. The owner's settings are put back "
+            "when the run ends"
         )
 
     # -- underneath -------------------------------------------------------
