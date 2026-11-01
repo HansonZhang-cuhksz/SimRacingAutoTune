@@ -129,9 +129,13 @@ def derive_stored_scale(parameter: SetupParameter, stored_values: Sequence[float
     * every stored value is outside the declared range as written;
     * exactly one whole power of ten brings **all** of them inside it.
 
-    None otherwise. One value that is already legal, or two factors that both
-    work, means the file does not say what it holds, and guessing there writes
-    a wrong value into a car. `ADR-0064`.
+    None otherwise. One value that is already legal means the file agrees with
+    its declaration and there is nothing to reconcile. Where several factors
+    work, the smallest correction wins — the factor nearest one — because a
+    declaration that spans zero stays satisfied however far a value is
+    divided (`-13` is inside `-3..0.5` after dividing by ten, by a hundred or
+    by a thousand), and a file out by a thousand when ten explains it is not
+    an explanation worth having. `ADR-0064`.
     """
     if not stored_values:
         return None
@@ -142,9 +146,9 @@ def derive_stored_scale(parameter: SetupParameter, stored_values: Sequence[float
         for scale in STORED_SCALES
         if all(parameter.is_legal(value * scale) for value in stored_values)
     ]
-    if len(working) != 1:
+    if not working:
         return None
-    return working[0]
+    return min(working, key=lambda scale: abs(math.log10(scale)))
 
 
 def scaled(value: float, scale: float) -> float:

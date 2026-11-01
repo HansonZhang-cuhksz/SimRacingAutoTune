@@ -63,19 +63,24 @@ def test_nothing_is_derived_when_no_power_of_ten_works():
     assert derive_stored_scale(_damper(), [38.0, 22.0]) is None
 
 
-def test_nothing_is_derived_when_two_factors_work():
-    """Ambiguity is refused rather than resolved by preference."""
+def test_the_smallest_correction_wins_when_several_factors_fit():
+    """A declaration that spans zero stays satisfied however far a value is
+    divided: -13 is inside -3..0.5 after dividing by ten, a hundred or a
+    thousand. A file out by a thousand when ten explains it is not an
+    explanation worth having, so the factor nearest one is taken."""
+    assert derive_stored_scale(_camber(), [-13.0]) == pytest.approx(0.1)
     wide = SetupParameter(
         key="ANY",
         name="ANY",
         tab="TEST",
-        minimum=0.0,
+        minimum=-1000.0,
         maximum=1000.0,
         step=1.0,
         show_clicks=0,
         help_key="",
     )
-    assert derive_stored_scale(wide, [100_000.0]) is None
+    # Both 0.1 and 0.01 bring this inside; the nearer one is chosen.
+    assert derive_stored_scale(wide, [50_000.0]) == pytest.approx(0.01)
 
 
 def test_one_legal_value_and_one_illegal_value_derives_nothing():

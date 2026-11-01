@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
-from ..ac.cars import CarSpec, SetupParameter
+from ..ac.cars import CarSpec, SetupParameter, derive_stored_scale
 from ..ac.setups import SetupValues
 from ..diagnosis.playbook import order_key
 
@@ -27,6 +27,10 @@ class ParameterAxis:
 
     parameter: SetupParameter
     stored_values: tuple[float, ...]
+    #: The factor reconciling the file's unit with the declared one, when the
+    #: car writes a finer unit than its `setup.ini` says (`ADR-0064`). 1.0 for
+    #: every parameter whose file already agrees with its declaration.
+    scale: float = 1.0
 
     def __post_init__(self) -> None:
         if not self.stored_values:
@@ -156,15 +160,51 @@ class SearchSpace:
             ordered = [parameter for parameter in ordered if parameter.key in domain]
         axes: list[ParameterAxis] = []
         baseline_values: list[float] = []
+        # A family — CAMBER_LF, CAMBER_RF and the rest — is written in one
+        # unit, and the family is what settles it. One value alone is often
+        # ambiguous: a range that includes zero stays inside it however far
+        # the value is divided, so -13 is legal after dividing by ten, by a
+        # hundred or by a thousand. Requiring one factor to reconcile every
+        # value of the family gives a single answer.
+        family_values: dict[str, list[float]] = {}
+        for parameter in spec.parameters.values():
+            stored = setup.get(parameter.key)
+            if stored is None:
+                continue
+            family = parameter.key.rsplit("_", 1)[0]
+            family_values.setdefault(family, []).append(stored)
         for parameter in ordered:
             stored = setup.get(parameter.key)
             if stored is None:
                 raise SearchSpaceError(
                     f"{parameter.key} is declared by {spec.car_id} but is missing from the fitted setup"
                 )
+            scale = 1.0
             if not parameter.is_legal(stored):
-                raise SearchSpaceError(
-                    f"{parameter.key} = {stored} is outside the {spec.car_id} declaration"
+                # A car that writes a finer unit than it declares is adopted
+                # with the factor that reconciles the two, when exactly one
+                # does (`ADR-0064`). The declaration is converted into the
+                # file's unit, so the axis, its grid and its bounds all speak
+                # the unit the file holds.
+                derived = derive_stored_scale(
+                    parameter, family_values.get(parameter.key.rsplit("_", 1)[0], [stored])
+                )
+                if derived is None:
+                    raise SearchSpaceError(
+                        f"{parameter.key} = {stored} is outside the {spec.car_id} "
+                        "declaration, and no whole power of ten reconciles it"
+                    )
+                scale = derived
+                # The declaration's step is in the declared unit and does not
+                # divide the file's values — a camber declared in whole
+                # degrees steps -50, -40, ... and never lands on -27. The
+                # file's own granularity is one unit of the finer scale, which
+                # is the finest change it can express, so that is the step.
+                parameter = replace(
+                    parameter,
+                    minimum=parameter.minimum / scale,
+                    maximum=parameter.maximum / scale,
+                    step=1.0,
                 )
             chosen = (
                 overrides[parameter.key]
@@ -177,7 +217,7 @@ class SearchSpace:
                 raise SearchSpaceError(
                     f"the fitted {parameter.key} value {stored} is not in this search grid"
                 )
-            axes.append(ParameterAxis(parameter, tuple(sorted(set(chosen)))))
+            axes.append(ParameterAxis(parameter, tuple(sorted(set(chosen))), scale))
             baseline_values.append(stored)
 
         return cls(
