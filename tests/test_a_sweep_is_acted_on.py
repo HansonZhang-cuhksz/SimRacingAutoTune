@@ -38,7 +38,18 @@ def spec():
 
 @pytest.fixture(scope="module")
 def setup():
-    return read_setup(last_setup_path(discover().setups_root, "bmw_z4_gt3"))
+    """The car's setup, with the pressure put back in the middle of its range.
+
+    These tests are about what a prescription does with a rule and a sweep,
+    not about where the driver has left the car. A live run can leave a
+    pressure at the end of its range — measured on this machine, the front
+    left sat at 48 psi after an aborted search — and at the end of the range
+    the rule's own change is correctly refused, which would fail a test that
+    is asking a different question.
+    """
+    saved = read_setup(last_setup_path(discover().setups_root, "bmw_z4_gt3"))
+    middle = saved.with_values({"PRESSURE_LF": 24.0, "PRESSURE_RF": 24.0})
+    return middle
 
 
 def _sweep(values_and_times: tuple[tuple[float, float], ...], parameter="PRESSURE_LF"):

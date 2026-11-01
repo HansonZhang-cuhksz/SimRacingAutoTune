@@ -139,8 +139,15 @@ def test_one_click_moves_a_click_index_parameter_by_one_click(z4, saved) -> None
 def test_one_click_moves_a_physical_parameter_by_one_step(z4, saved) -> None:
     parameter = z4.parameter("PRESSURE_LF")
     current = saved.get("PRESSURE_LF")
-    changed = nudge(z4, saved, "PRESSURE_LF", 1)
-    assert changed.get("PRESSURE_LF") == pytest.approx(current + parameter.step)
+    # The driver changes the setup between sessions — that is what the tool is
+    # for — so the saved value may be sitting at a legal edge, where one more
+    # click would leave the range and be refused. The step that stays legal is
+    # the one that must move by exactly one step.
+    direction = 1
+    if not parameter.physical_is_legal(current + parameter.step):
+        direction = -1
+    changed = nudge(z4, saved, "PRESSURE_LF", direction)
+    assert changed.get("PRESSURE_LF") == pytest.approx(current + direction * parameter.step)
 
 
 def test_a_parameter_the_car_does_not_declare_cannot_be_changed(z4, saved) -> None:
@@ -157,9 +164,12 @@ def test_a_parameter_the_car_does_not_declare_cannot_be_changed(z4, saved) -> No
 
 
 def test_diff_reports_physical_changes(z4, saved) -> None:
-    changed = nudge(z4, saved, "PRESSURE_LF", 2)
+    parameter = z4.parameter("PRESSURE_LF")
+    current = saved.get("PRESSURE_LF")
+    clicks = 2 if parameter.physical_is_legal(current + 2 * parameter.step) else -2
+    changed = nudge(z4, saved, "PRESSURE_LF", clicks)
     changes = diff(z4, saved, changed)
-    assert changes == {"PRESSURE_LF": pytest.approx(2)}
+    assert changes == {"PRESSURE_LF": pytest.approx(clicks * parameter.step)}
 
 
 def test_finds_the_setups_saved_for_a_car_and_track() -> None:
