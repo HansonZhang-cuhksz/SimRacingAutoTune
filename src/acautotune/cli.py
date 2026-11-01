@@ -4476,8 +4476,9 @@ def cmd_agent(args: argparse.Namespace) -> int:
 
     def watch(step) -> None:
         state = "error" if "error" in step.result else "ok"
+        why = f" -> {step.result['error']}" if "error" in step.result else ""
         console.print(
-            f"[dim]tool[/] {step.call.name}({json.dumps(step.call.arguments)}) -> {state}"
+            f"[dim]tool[/] {step.call.name}({json.dumps(step.call.arguments)}) -> {state}{why}"
         )
 
     if args.once:
@@ -4488,7 +4489,7 @@ def cmd_agent(args: argparse.Namespace) -> int:
             console.print(f"[red]{error}[/]")
             return 1
         finally:
-            rig.close()
+            toolkit.close()
             if not toolkit.session_opened:
                 _close_the_game_this_process_started()
             _give_the_session_back()
@@ -4542,7 +4543,7 @@ def cmd_agent(args: argparse.Namespace) -> int:
         console.print(f"[red]{error}[/]")
         return 1
     finally:
-        rig.close()
+        toolkit.close()
         if not toolkit.session_opened:
             _close_the_game_this_process_started()
         _give_the_session_back()
@@ -4643,8 +4644,9 @@ def _agent_repl(paths: AcPaths, args: argparse.Namespace) -> int:
 
     def watch(step) -> None:
         state = "error" if "error" in step.result else "ok"
+        why = f" -> {step.result['error']}" if "error" in step.result else ""
         console.print(
-            f"[dim]tool[/] {step.call.name}({json.dumps(step.call.arguments)}) -> {state}"
+            f"[dim]tool[/] {step.call.name}({json.dumps(step.call.arguments)}) -> {state}{why}"
         )
 
     try:
@@ -4663,7 +4665,7 @@ def _agent_repl(paths: AcPaths, args: argparse.Namespace) -> int:
                 continue
             console.print(f"[bold]mechanic:[/] {reply}")
     finally:
-        rig.close()
+        toolkit.close()
         if not toolkit.session_opened:
             _close_the_game_this_process_started()
         _give_the_session_back()

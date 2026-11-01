@@ -411,7 +411,7 @@ class FakeRig:
         self.restarts = 0
         self._logs = iter(logs or [])
 
-    def wait(self, index: int, timeout_s: float) -> object:
+    def wait(self, timeout_s: float, hint: str = "") -> object:
         return object()
 
     def restart(self) -> None:
@@ -539,6 +539,45 @@ def test_a_refused_game_answer_is_the_models_to_read(z4) -> None:
 
 
 @pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_the_word_that_the_program_is_driving_stays_fresh(z4) -> None:
+    """A model that thinks for five minutes is still here.
+
+    The word goes stale after a minute in the app in the game, and the app
+    parks the car when it goes stale: measured on this machine on 2026-11-01,
+    a stint counted nothing because the gap was the model's thinking and not
+    the program's absence. So the word is written again from a thread of the
+    tool's own, for as long as the session is held.
+    """
+    import time
+
+    from acautotune.reference import channel as channel_module
+
+    toolkit = _toolkit(z4, FakeRig())
+    toolkit.take_the_session()
+    try:
+        first = channel_module.DRIVE_FILE.read_text(encoding="utf-8")
+        time.sleep(1.5)
+        second = channel_module.DRIVE_FILE.read_text(encoding="utf-8")
+    finally:
+        toolkit.close()
+    assert first != second, "the word was not written again"
+    assert "active=1" in second
+
+
+def test_closing_the_toolkit_stops_the_heartbeat(z4) -> None:
+    """The thread does not outlive the session it was keeping alive."""
+    import time
+
+    from acautotune.reference import channel as channel_module
+
+    toolkit = _toolkit(z4, FakeRig())
+    toolkit.take_the_session()
+    toolkit.close()
+    first = channel_module.DRIVE_FILE.read_text(encoding="utf-8")
+    time.sleep(1.5)
+    assert channel_module.DRIVE_FILE.read_text(encoding="utf-8") == first
+
+
 def test_run_stint_needs_a_session_first(z4) -> None:
     toolkit = _toolkit(z4, FakeRig())
     out = toolkit.run_stint()

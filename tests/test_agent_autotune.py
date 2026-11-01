@@ -79,7 +79,7 @@ class ScriptedRig:
         self.restarts = 0
         self.waited = 0
 
-    def wait(self, index: int, timeout_s: float) -> object:
+    def wait(self, timeout_s: float, hint: str = "") -> object:
         self.waited += 1
         return object()
 

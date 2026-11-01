@@ -473,9 +473,10 @@ def _agent_say(paths, car_id: str, track_id: str, message: str, state: PageState
 
     def watch(step) -> None:
         outcome = "error" if "error" in step.result else "ok"
+        why = f": {step.result['error']}" if "error" in step.result else ""
         with locked():
             state.chat.said.append(
-                {"who": "mechanic", "text": f"tool: {step.call.name} -> {outcome}"}
+                {"who": "mechanic", "text": f"tool: {step.call.name} -> {outcome}{why}"}
             )
 
     return conversation.say(message, watch)

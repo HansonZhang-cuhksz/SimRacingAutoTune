@@ -3,6 +3,7 @@ from __future__ import annotations
 import dataclasses
 import html
 import re
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -46,6 +47,11 @@ from ..telemetry.ingest import read_log
 #: constant the optimizer's loop waits, so a stint after a restart starts in
 #: a session that has actually restarted.
 RESTART_SETTLE_S = 3.0
+
+#: How often the word that the program is driving is written again, in
+#: seconds. The word goes stale after a minute in the app in the game, and a
+#: model that thinks for five minutes is still here.
+HEARTBEAT_S = 1.0
 
 #: The least laps a stint may ask for: the diagnosis needs four steady laps
 #: before the car and the driver can be told apart.
@@ -110,6 +116,12 @@ class Toolkit:
     #: When the session was taken, and the log that was newest then: what
     #: tells a log of this session from a log of the run before it.
     _log_at_start: Path | None = field(default=None, init=False)
+    #: The thread that keeps the word that the program is driving fresh, and
+    #: the event that stops it.
+    _heartbeat: threading.Thread | None = field(default=None, init=False)
+    _stop_heartbeat: threading.Event = field(
+        default_factory=threading.Event, init=False
+    )
     #: The row of the log from which laps count. A lap that began before it
     #: is a lap of what the car was before.
     _from_row: int = field(default=0, init=False)
@@ -321,6 +333,7 @@ class Toolkit:
         # before this one, if any: it is what tells a stint whether the
         # session it drives has written a log of its own.
         self._log_at_start = _newest_log()
+        self._start_the_heartbeat()
         try:
             if self.wait_for_session is not None:
                 self.wait_for_session()
@@ -330,6 +343,42 @@ class Toolkit:
             return {"error": str(error)}
         self._launched = True
         return {"session": "open", "car": self.car_id, "track": self.track_id}
+
+    def _start_the_heartbeat(self) -> None:
+        """Keep the word that the program is driving fresh for as long as it
+        holds the session.
+
+        The word is what the app in the game reads to know that somebody is
+        still there, and it goes stale after a minute. A model that thinks
+        for five minutes is still here, and the app parks the car when the
+        word goes stale: measured on this machine on 2026-11-01, the car sat
+        in the pit box and the stint counted nothing, because the gap was
+        the model's thinking and not the program's absence.
+
+        So the word is written again from a thread of its own, for as long as
+        the session is held.
+        """
+        if self._heartbeat is not None:
+            return
+
+        def beat() -> None:
+            while not self._stop_heartbeat.wait(HEARTBEAT_S):
+                channel.keep_driving()
+
+        self._stop_heartbeat = threading.Event()
+        self._heartbeat = threading.Thread(target=beat, daemon=True)
+        self._heartbeat.start()
+
+    def close(self) -> None:
+        """Let the car go, and stop saying the program is driving."""
+        self._stop_the_heartbeat()
+        self.rig.close()
+
+    def _stop_the_heartbeat(self) -> None:
+        if self._heartbeat is None:
+            return
+        self._stop_heartbeat.set()
+        self._heartbeat = None
 
     def run_stint(self, laps: int | None = None) -> dict[str, Any]:
         """Drive a stint and measure it: lap times and what the car did.
