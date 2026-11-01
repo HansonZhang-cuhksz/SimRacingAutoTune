@@ -227,6 +227,8 @@ def cmd_tracks(args: argparse.Namespace) -> int:
 
 
 def cmd_setups(args: argparse.Namespace) -> int:
+    from .ac.cars import derive_stored_scale
+
     paths = _paths(args)
     folder = paths.setups_root / args.car / args.track
 
@@ -271,9 +273,25 @@ def cmd_setups(args: argparse.Namespace) -> int:
     if problems:
         console.print("[yellow]these values are outside the range the car declares:[/]")
         for key, stored, parameter in problems:
+            same_unit = [
+                setup.values[other]
+                for other in setup.values
+                if other.upper() == key.upper() or other.upper().rsplit("_", 1)[0] == key.upper().rsplit("_", 1)[0]
+            ]
+            scale = derive_stored_scale(parameter, same_unit)
+            # A factor that makes every value of the family legal is the file
+            # saying what unit it holds; a value with no such factor is one the
+            # tool cannot read, and it says so rather than rounding it.
+            detail = (
+                f", and {stored:g} × {scale:g} = {stored * scale:g} is inside it, so the "
+                "file holds this family in a finer unit"
+                if scale is not None
+                else ", and no whole power of ten reconciles them"
+            )
             console.print(
                 f"  {key} = {stored:g}, declared "
                 f"{parameter.minimum:g}..{parameter.maximum:g} step {parameter.step:g}"
+                f"{detail}"
             )
         console.print(
             "[dim]the stored number is the one the game reads; the declared range "

@@ -31,6 +31,7 @@ for one car is wrong for the next.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -108,6 +109,41 @@ class SetupParameter:
                 return False
             return float(stored).is_integer()
         return self.physical_is_legal(stored)
+
+
+#: The factors a stored file can be out by, largest first. A saved setup that
+#: holds tenths where the car declares whole degrees is out by ten; the list
+#: stops at three orders because nothing on this machine is further out.
+STORED_SCALES = (10.0, 100.0, 1000.0, 0.1, 0.01, 0.001)
+
+
+def derive_stored_scale(parameter: SetupParameter, stored_values: Sequence[float]) -> float | None:
+    """The factor that reconciles a saved value with its own declaration.
+
+    Some cars write a value in a finer unit than their `setup.ini` declares —
+    measured on this machine, four cambers are tenths of a degree. The factor
+    that converts them is derived and never listed, and only where the
+    evidence allows exactly one answer:
+
+    * every stored value is outside the declared range as written;
+    * exactly one whole power of ten brings **all** of them inside it.
+
+    None otherwise. One value that is already legal, or two factors that both
+    work, means the file does not say what it holds, and guessing there writes
+    a wrong value into a car. `ADR-0064`.
+    """
+    if not stored_values:
+        return None
+    if any(parameter.is_legal(value) for value in stored_values):
+        return None
+    working = [
+        scale
+        for scale in STORED_SCALES
+        if all(parameter.is_legal(value * scale) for value in stored_values)
+    ]
+    if len(working) != 1:
+        return None
+    return working[0]
 
 
 @dataclass(frozen=True)
