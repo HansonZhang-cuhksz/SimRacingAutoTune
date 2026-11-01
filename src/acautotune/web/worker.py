@@ -146,7 +146,7 @@ def _run_global_optimize(
             max_stalled=2,
             prior_radius=1.0,
             model_radius=0.25,
-            epsilon=0.0,
+            epsilon=None,
             sensitivity_file=str(envelope_path) if envelope_path is not None else None,
             bound_noise=0.0,
             wait=300.0,

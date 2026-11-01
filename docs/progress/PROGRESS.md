@@ -4416,6 +4416,57 @@ number a run holding that envelope would certify.
   and the tightest-partition test; the envelope test derives its gap from
   the same provider the code uses.
 
+### The production path, checked end to end — and two defects it found
+
+`scripts/check_production_optimize.py` drives the entry point a run
+actually uses (`optimization.run.optimize`, behind both the `optimize`
+command and the page's one-click button) with the game stood in for by a
+seeded law, and checks what only exists on that path: the setup file holds
+the incumbent, the evidence JSON names the car, the track and the driver
+and re-reads as the run's own measurements, and the certificate is
+`certified_epsilon_optimal` only when a bound is supplied.
+
+Running it found two defects that no component test could see, both of
+which would have shipped a tool that looked like it worked:
+
+1. **The bootstrap deadlocked.** Coverage was spent only when a bound
+   provider was present, on the reasoning that extra stints buy nothing a
+   run without bounds can claim. But coverage is also what an envelope is
+   built from, so a first run stalled at its stall point, its evidence was
+   too sparse to validate an envelope, and no run could ever earn a
+   certificate. `optimize` now takes `explore_unmeasured` explicitly, and
+   the command sets it when the driver asked for a certificate — the run
+   then spends its budget on the evidence the next run certifies from.
+2. **The default epsilon made certification unreachable.** `--epsilon`
+   defaulted to 0.0, which asks the certificate to prove that nothing at
+   all is faster — so even a validated envelope reported `best_measured`
+   and the driver had to guess a tolerance. A run now asks for the
+   tightest claim its evidence supports when no tolerance is named, and
+   `--epsilon` defaults to that rather than to zero.
+
+With both fixed, the desk check runs the whole thing: run 1 reports
+`best_measured` after 40 measurements, its evidence validates an envelope
+at epsilon 1.689 s, and run 2 through the production entry point reports
+`certified_epsilon_optimal` with the setup file and the evidence JSON
+agreeing with the certificate.
+
+### Changed by this work
+
+- `scripts/check_production_optimize.py` is new: the production entry
+  point driven end to end against the seeded law, checking the written
+  setup, the evidence document and the certificate against each other.
+- `src/acautotune/optimization/run.py`: `explore_unmeasured` is the
+  caller's decision, defaulting to "only with bounds" but overridable so a
+  bootstrap run can gather evidence.
+- `src/acautotune/optimization/optimizer.py`: `epsilon_s=None` certifies
+  the tightest claim the evidence supports instead of requiring a guessed
+  tolerance.
+- `src/acautotune/cli.py` and `src/acautotune/web/worker.py`: a certificate
+  is requested with the evidence's own tolerance, and the command spends
+  coverage when a certificate was asked for.
+- `tests/test_optimization_certificate_provider.py` gains the test that a
+  run asked for no tolerance certifies its tightest claim.
+
 ### The one open identity question is settled
 
 "Default AI driver" had two readings, and ADR-0053 left the choice open.

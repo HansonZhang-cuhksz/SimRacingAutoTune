@@ -30,12 +30,23 @@ def optimize(
     evidence_path: Path,
     max_evaluations: int,
     max_non_improving_per_stage: int = 2,
-    epsilon_s: float = 0.0,
+    epsilon_s: float | None = 0.0,
     confidence: float = 0.95,
     regions: Iterable[RegionBound] | RegionProvider = (),
     assumptions: Iterable[str] = (),
     metadata: dict[str, object] | None = None,
+    explore_unmeasured: bool | None = None,
 ) -> OptimizationArtifact:
+    # Coverage buys two different things, and only one of them needs bounds.
+    # With a bound provider it tightens this run's certificate; without one
+    # it still gathers the evidence an envelope is built from next time.
+    # Leaving it on only when a bound is present deadlocks the bootstrap:
+    # the first run stops at its stall point, the evidence stays too sparse
+    # to validate an envelope, and no run ever earns a certificate. So the
+    # caller may ask for coverage explicitly, and the CLI does exactly that
+    # when the driver asked for a certificate.
+    if explore_unmeasured is None:
+        explore_unmeasured = bool(regions)
     evaluator = SessionEvaluator(space, apply_setup, drive_session, confidence=confidence)
     optimizer = StructuredOptimizer(
         space,
@@ -46,10 +57,10 @@ def optimize(
         epsilon_s=epsilon_s,
         confidence=confidence,
         assumptions=assumptions,
-        # Leftover budget only has somewhere to go when a bound provider can
-        # use the coverage. Without one, the run is a best-measured search
-        # and driving extra stints buys nothing it can claim.
-        explore_unmeasured=bool(regions),
+        # Leftover budget only has somewhere useful to go when the run wants
+        # coverage: for a bound provider, to tighten the certificate; for a
+        # bootstrap run, to gather what an envelope will be built from.
+        explore_unmeasured=explore_unmeasured,
     )
     run = optimizer.run(regions)
     write_setup(setup_path, space.setup_for(run.incumbent.point))

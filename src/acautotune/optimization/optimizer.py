@@ -141,7 +141,7 @@ class StructuredOptimizer:
         *,
         max_evaluations: int,
         max_non_improving_per_stage: int = 2,
-        epsilon_s: float = 0.0,
+        epsilon_s: float | None = 0.0,
         confidence: float = 0.95,
         assumptions: Iterable[str] = (),
         explore_unmeasured: bool = False,
@@ -150,7 +150,7 @@ class StructuredOptimizer:
             raise SearchSpaceError("the search budget must include the baseline")
         if max_non_improving_per_stage < 1:
             raise SearchSpaceError("each stage needs at least one non-improvement allowance")
-        if epsilon_s < 0.0 or not math.isfinite(epsilon_s):
+        if epsilon_s is not None and (epsilon_s < 0.0 or not math.isfinite(epsilon_s)):
             raise SearchSpaceError("epsilon must be finite and non-negative")
         if not 0.0 < confidence < 1.0:
             raise SearchSpaceError("confidence must be between zero and one")
@@ -284,11 +284,26 @@ class StructuredOptimizer:
         incumbent = min(measurements, key=lambda measurement: measurement.mean_lap_s)
         evidence = tuple(measurements)
         supplied_regions = regions(evidence) if callable(regions) else regions
+        bounded = tuple(supplied_regions)
+        if self.epsilon_s is None:
+            # The certificate should say the tightest thing the evidence
+            # supports, not refuse because the caller did not guess a
+            # tolerance. The gap between the incumbent's slowest plausible
+            # lap and the best claim anything unmeasured still allows is
+            # exactly the smallest epsilon that claim can carry.
+            pool = [
+                measurement.lower_s
+                for measurement in evidence
+                if measurement.point != incumbent.point
+            ] + [region.lower_bound_s for region in bounded]
+            epsilon = max(0.0, incumbent.upper_s - min(pool)) if pool else 0.0
+        else:
+            epsilon = self.epsilon_s
         certificate = certify(
             self.space,
             evidence,
-            supplied_regions,
-            epsilon_s=self.epsilon_s,
+            bounded,
+            epsilon_s=epsilon,
             confidence=self.confidence,
             assumptions=self.assumptions,
         )

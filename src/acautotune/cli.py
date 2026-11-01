@@ -1821,6 +1821,11 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             epsilon_s=args.epsilon,
             regions=regions,
             assumptions=assumptions,
+            # A run asked for a certificate spends its budget on coverage,
+            # because that is what an envelope is built from: without this
+            # the bootstrap deadlocks -- no envelope means no exploration,
+            # and no exploration means evidence too sparse to validate one.
+            explore_unmeasured=bool(args.envelope or sensitivity_path),
             metadata={
                 "track_id": args.track,
                 "driver": "project_reference_ai",
@@ -5062,8 +5067,10 @@ def build_parser() -> argparse.ArgumentParser:
     optimize_cmd.add_argument(
         "--epsilon",
         type=float,
-        default=0.0,
-        help="lap-time tolerance for a certificate; a proof still needs validated bounds",
+        default=None,
+        help="lap-time tolerance for a certificate; the default asks the certificate "
+        "for the tightest tolerance its evidence supports, and a proof still needs "
+        "validated bounds",
     )
     optimize_cmd.add_argument(
         "--sensitivity-file",
