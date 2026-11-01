@@ -4617,6 +4617,16 @@ would have caught it:
 4. **A killed run would have taken the owner's session file.** `atexit` does
    not run on a hard kill, so the original is also copied to
    `var/session/race.ini.original` before anything is written.
+5. **A setup request from an earlier session was still pending.** Found by
+   reading the game's own log during the run: it applied
+   `DAMP_REBOUND_RR 10770 → 10621` when this run's game started, from a
+   request an earlier session had left in `var/telemetry/setup.txt`. The app
+   applies a request whose number it has not seen, so a one-shot request
+   outlives the run that made it. The file is now cleared at the start of a
+   run (`request=0`, empty key), the same rule the restart control follows.
+   It did not corrupt the run — the change landed before stint 1, so every
+   stint shares that car — but it means that run's baseline is not quite the
+   setup the file describes.
 
 With those in place the run drove: stint 1 measured five steady laps at
 72.018, 71.864, 71.782, 71.771 and 71.809 s — a mean of 71.849 s with a
