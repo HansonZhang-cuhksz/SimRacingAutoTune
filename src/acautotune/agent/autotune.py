@@ -36,9 +36,11 @@ from .tools import Toolkit
 #: measurement has to be worth the drive it costs.
 #:
 #: Measured on this machine on 2026-11-01: the agent read the car's
-#: parameters, read the setup, searched the web twice and prescribed on its
-#: third turn. Three turns was the edge of that, so the budget is wider.
-TURNS_PER_STINT = 6
+#: parameters, read the setup, searched the web twice, fetched two pages and
+#: prescribed on its third turn -- and on a slower day it spent five turns
+#: researching before it made up its mind. The budget is wide enough for the
+#: slow day, and the prompt tells it to stop researching and act.
+TURNS_PER_STINT = 8
 
 
 class AutotuneError(RuntimeError):
