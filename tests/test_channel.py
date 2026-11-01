@@ -79,6 +79,24 @@ def test_a_change_of_the_setup_is_asked_for_and_read_back(
     assert int(asked["request"]) == 3
 
 
+def test_a_request_left_by_an_earlier_run_is_taken_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The app applies a request whose number it has not seen, so one left in
+    the file by a killed run is applied when the next game starts. Measured on
+    this machine: a damper change from an earlier session was applied to a run
+    that only searched the pressures."""
+    monkeypatch.setattr(channel, "SETUP_FILE", tmp_path / "setup.txt")
+    channel.write_setup_request("DAMP_REBOUND_RR", 10621.0, 7)
+
+    channel.clear_setup_request()
+
+    asked = channel.read_setup_request()
+    assert asked is not None
+    assert asked["key"] == ""
+    assert int(asked["request"]) == 0
+
+
 def test_the_answer_of_the_app_is_read_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
