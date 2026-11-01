@@ -43,22 +43,33 @@ own when the session ends. A game the owner started is never closed.
 
 **One of the chain's models is slow and variable.** Measured on this machine
 against the owner's NVIDIA endpoint, with the key in the user's own
-environment block rather than in the shell:
+environment block rather than in the shell. The question was the one the run
+asks: the system prompt, the tool schemas and a stint's measurements.
 
 | model | three-word question | a real agent turn |
 |---|---|---|
-| `stepfun-ai/step-5-preview` | 21 s, once; over 300 s another time | — |
+| `stepfun-ai/step-5-preview` | 21 s, once; over 300 s another time | 504 after 302 s |
 | `deepseek-ai/deepseek-v4.1-flash` | 16 s, then 86 s | 295 s, one tool call |
 | `z-ai/glm-5.3-flash` | 2 s, then over 90 s | 302 s, no tool call at all |
-| `minimaxai/minimax-m3.1-flash` | 58 s, then 63 s | 76 s, three tool calls |
+| `minimaxai/minimax-m3.1-flash` | 58 s, then 63 s | 76 s, then 84 s, one tool call |
 
-Three things follow. The budget for a turn was 300 s, which a real turn
+Four things follow. The budget for a turn was 300 s, which a real turn
 reached exactly: it is now 600 s. A model that did not answer is slow and not
 broken — it hung for five minutes on one call and answered in twenty-two
-seconds on the next — so it is asked last rather than never. And a reply with
+seconds on the next — so it is asked last rather than never. A reply with
 neither words nor a tool call is not an answer: one model spent its whole
 token budget thinking and returned nothing, and the chain moves on to the
-next.
+next. And a 504 is a timeout wearing a status code: the endpoint's own
+gateway gave up on one model after 302 seconds, and the chain moves on for
+it the way it does for a timeout.
+
+The owner's order — step5, deepseek, glm, minimax — is the worst order for
+this workload by the measurement: the first model answers 504 after five
+minutes, the third answers nothing after five minutes, and the model that
+answers a real turn fastest is the last. The order is the owner's and stays
+the default; `ACAUTOTUNE_NVIDIA_MODELS` changes it without touching the
+code, and `minimaxai/minimax-m3.1-flash` first is the setting that makes a
+run four times quicker.
 
 **The key is in the machine's own settings.** `NVIDIA_API_KEY` was set in
 Windows' user environment, which a process started before it was set does not
@@ -91,6 +102,12 @@ measurement was slower than the baseline, and the program put the change back
 and told the model why. That last line is the whole point of the incumbent
 rule: a run that handed over the last change it tried would have handed over
 a slower car than the one it had already found.
+
+The run then stopped on its own: the agent spent its next three turns
+researching (two searches and two page fetches) and had not prescribed when
+the turn budget ran out. Three turns was the edge of that, and the budget is
+now six. The session file went back to the owner exactly as it was, and the
+car was left in the setup the baseline measured.
 
 ## Consequences
 
