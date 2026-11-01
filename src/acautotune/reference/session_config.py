@@ -35,6 +35,11 @@ SESSION_FILE = Path("cfg") / "race.ini"
 #: The practice session's own settings, in the game's own vocabulary.
 PRACTICE = "1"
 
+#: How many laps a session written here allows. A search drives forty laps or
+#: more across its stints, and a session that ends early ends the search with
+#: it, so the file asks for room rather than for the last session's twenty.
+LAPS_IN_A_SESSION = 200
+
 
 class SessionFileError(RuntimeError):
     """Raised when a session file cannot be written or given back."""
@@ -95,6 +100,10 @@ def render(existing: str, request: SessionRequest) -> str:
     race["FIXED_SETUP"] = "0"
     race["PENALTIES"] = "0"
     race["SKIN"] = "0"
+    # A run drives more laps than the session the file last described: ten
+    # stints of four laps is forty, against the twenty the game left behind.
+    # A session that ends mid-search would end it silently.
+    race["RACE_LAPS"] = str(LAPS_IN_A_SESSION)
 
     # The session itself: one practice stint long enough for the stints the
     # run drives, with nothing to invalidate a lap.

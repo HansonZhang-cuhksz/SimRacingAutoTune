@@ -89,8 +89,16 @@ def test_the_games_own_keys_are_kept():
     found = _parsed(render(REAL, _request()))
 
     assert found["RACE"]["AI_LEVEL"] == "100"
-    assert found["RACE"]["RACE_LAPS"] == "20"
     assert found["CAR_0"]["SETUP"] == ""
+
+
+def test_the_session_allows_more_laps_than_the_previous_one_did():
+    """The file the game left behind allowed twenty laps, and a search drives
+    forty or more across its stints. A session that ends early would end the
+    search with it, and silently."""
+    found = _parsed(render(REAL, _request()))
+
+    assert int(found["RACE"]["RACE_LAPS"]) >= 40
 
 
 def test_the_session_is_one_practice_stint_with_nothing_to_invalidate_a_lap():
