@@ -32,16 +32,37 @@ derived, never listed, and only where the evidence is unambiguous:
 
 1. The stored values of the parameter, gathered from the car's own saved
    setups, are all outside the declared range.
-2. Exactly one whole power of ten — `10`, `100`, `1000`, or `0.1`, `0.01`,
-   `0.001` — brings **every** one of them inside the declared range.
-3. More than one power would work, or none would: no scale is adopted and
-   the parameter is refused as before.
+2. At least one whole power of ten brings **every** one of them inside the
+   declared range.
+3. Where more than one does, the **smallest correction** is taken — the
+   factor nearest one.
 
-A scale that passes those three tests is recorded on the car model with the
-values it was derived from, so a run can print where its units came from.
-Read and write both go through it: a value read from the file is divided by
-the scale before it is validated or used in a bound, and a value written is
-multiplied by it, in the stored representation the file holds.
+The third test was not in the first draft, and the Z4 GT3's rear camber is
+why. `CAMBER_LR = -13` against a declaration of `-3..0.5` is inside that
+range after dividing by ten, by a hundred *or* by a thousand, because the
+range spans zero; a rule that demands exactly one factor refuses a car whose
+unit is not actually in doubt. Requiring one factor to reconcile the whole
+family does not rescue it either, because the front cambers carry the same
+ambiguity. So the tie-break is stated instead of implied: a file out by a
+thousand when ten explains it is not an explanation worth having.
+
+Two further facts the real car settled, which the design did not foresee:
+
+- **The declared step does not divide the file's values.** A camber declared
+  in whole degrees steps `-50, -40, -50...` tenths and never lands on `-27`.
+  A parameter adopted through a scale is therefore searched at the file's own
+  granularity — one unit — which is the finest change the file can express.
+- **The family is the evidence, not the single value.** `CAMBER_LR = -13`
+  alone is ambiguous; the four cambers together are not, and the derivation
+  is asked for the family's values.
+
+A scale that passes those tests is recorded on the axis of the search space,
+with the values it was derived from available to the report, so a run can
+print where its units came from. Read and write both go through it, and the
+conversion is done in decimal rather than binary floating point, because the
+float round trip is not exact: measured here, `-48 * 0.1` divided back gives
+`-48.00000000000001`, and that written into a file is a different value to
+the game.
 
 The engine limiter is a separate case and is not a scale: a value that is
 legal as its declared representation is taken as declared, and a value
