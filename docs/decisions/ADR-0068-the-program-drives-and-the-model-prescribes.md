@@ -117,3 +117,21 @@ lap times, its symptoms, its whole setup, and which stint was handed over —
 is written beside the transcript, so a later run or a person can read what
 happened without replaying the conversation.
 
+## Amendment, same day — the run checks the machine before it spends the hour
+
+A run that is going to fail should fail in the first ten seconds. Every
+failure this machine has produced in a live attempt so far was outside the
+code: no model that answered, a bridge build the tool was not written
+against, a session that would not open, a car whose setup could not be read.
+Four of those five are readable without starting anything, so `agent
+--check` reads them and says what is missing, where it is, and what makes it
+pass (rule R14): the key in the environment, the endpoint's own model list —
+which also catches one of the four chain names being renamed before the run
+slides down the chain for a reason nobody can see — the bridge build
+installed in the game, and the car's saved setup. A missing key does not
+make the endpoint look unreachable; the endpoint is reported as not asked.
+
+What only a session can answer — that the game is up and the session for
+this car and track opened — is left to the run, and said by the run.
+
+

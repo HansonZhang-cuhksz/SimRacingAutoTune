@@ -5011,3 +5011,18 @@ Checked: three new tests (a slower change is put back and not handed over, a
 faster one is, and the evidence file carries what was measured), and the
 earlier run tests updated where they had encoded the old rule. Full suite
 green, ruff clean.
+
+### The run checks the machine before it spends the hour
+
+`agent --check` reads the four things a live run needs and starts nothing:
+the NVIDIA key in the environment, the endpoint's own model list, the
+telemetry bridge installed in the game against the build the tool was
+written for, and the car's saved setup. Each is reported with where it is
+and what makes it pass; a missing key is reported as a missing key rather
+than making the endpoint look unreachable. Reading the model list also
+catches one of the four chain names being renamed before the run slides
+down the chain for a reason nobody can see.
+
+Run on this machine, it reports the bridge at version 0.12.0 installed and
+current, 60 setup values read from `last.ini`, and the key missing -- which
+is the one thing the owner has to supply.

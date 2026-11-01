@@ -4376,6 +4376,8 @@ def cmd_agent(args: argparse.Namespace) -> int:
     except CarDataError as error:
         console.print(f"[red]{error}[/]")
         return 1
+    if args.check:
+        return _agent_preflight(paths, args)
     rig = the_game(args.car_index)
     client = NvidiaClient(chain=chain_from_environment())
     toolkit = Toolkit(
@@ -4481,6 +4483,29 @@ def cmd_agent(args: argparse.Namespace) -> int:
     )
     if result.evidence_path is not None:
         console.print(f"[dim]what was measured is at {result.evidence_path}[/]")
+    return 0
+
+
+def _agent_preflight(paths: AcPaths, args: argparse.Namespace) -> int:
+    """Check what a run needs against the machine, and say what is missing."""
+    from .agent.preflight import check, describe
+
+    findings = check(paths, args.car)
+    console.print(describe(findings))
+    missing = [finding for finding in findings if not finding.ok]
+    if missing:
+        console.print()
+        console.print(
+            f"[red]{len(missing)} of {len(findings)} are missing[/]; the run would "
+            "fail on the first of them after the game has already started"
+        )
+        return 1
+    console.print()
+    console.print(
+        "[green]everything the run needs before it starts is there[/]. What only a "
+        "session can answer -- that the game is up and the session for this car and "
+        "track opened -- is said by the run itself."
+    )
     return 0
 
 
@@ -5549,6 +5574,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=40,
         help="how many turns the agent gets before the run is stopped",
+    )
+    agent_cmd.add_argument(
+        "--check",
+        action="store_true",
+        help="check what a run needs -- the key, the endpoint, the in-game bridge "
+        "and the car's setup -- and start nothing",
     )
     agent_cmd.add_argument(
         "--stints",
