@@ -100,6 +100,12 @@ STOPPED_RESTARTS = 2
 #: applied is said so in that time rather than at the end of the round.
 SESSION_RESTART_TIMEOUT_S = 120.0
 
+#: How long to wait before asking the game to start the session again, when
+#: the log is still the previous round's. Measured on this machine: a restart
+#: asked for once was missed and the run stopped with the round uncounted, so
+#: the request is repeated once before the round is given up.
+SESSION_RESTART_ASK_AGAIN_S = 20.0
+
 #: How often the program looks at the log the bridge is writing, in seconds.
 POLL_INTERVAL_S = 0.5
 
@@ -423,6 +429,7 @@ def drive_the_laps(
     rows_at = started
     moved = False
     moved_at = started
+    asked_again = False
 
     while True:
         watcher.read()
@@ -437,6 +444,21 @@ def drive_the_laps(
                     "the session did not start again: the game kept the session it was "
                     "in, so the laps of this round are not there to be counted"
                 )
+            elif (
+                restart is not None
+                and report.restarts < STOPPED_RESTARTS
+                and time.monotonic() - restarted_at > SESSION_RESTART_ASK_AGAIN_S
+                and not asked_again
+            ):
+                # Measured on this machine: a restart asked for once was not
+                # taken, and the run stopped with every lap of the round
+                # uncounted. The request is a one-shot flag and the game can
+                # miss it while it is busy, so it is asked for again before
+                # the round is given up — once, after the first attempt has
+                # had time to land.
+                asked_again = True
+                report.restarts += 1
+                restart()
             time.sleep(poll_s)
             continue
         if watcher.count >= laps:
