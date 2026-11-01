@@ -131,7 +131,31 @@ def render(existing: str, request: SessionRequest) -> str:
 
     buffer = io.StringIO()
     parser.write(buffer)
-    return buffer.getvalue()
+    return _in_the_games_own_form(buffer.getvalue())
+
+
+def _in_the_games_own_form(text: str) -> str:
+    """`KEY=value`, with no spaces around the `=`, and Windows line endings.
+
+    The game's own reader does not trim, so `TRACK = magione` is a track
+    called ` magione` and the session is refused with `invalid race
+    configuration` from `require_track`. The file the game writes itself
+    reads `TRACK=miami_f1`, and this reproduces that shape exactly.
+    """
+    lines: list[str] = []
+    for raw in text.splitlines():
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("[") and stripped.endswith("]"):
+            lines.append(stripped)
+            continue
+        if "=" in raw:
+            key, _, value = raw.partition("=")
+            lines.append(f"{key.strip()}={value.strip()}")
+            continue
+        lines.append(raw)
+    return "\r\n".join(lines) + "\r\n"
 
 
 class SessionOverride:

@@ -110,6 +110,17 @@ def test_the_session_is_one_practice_stint_with_nothing_to_invalidate_a_lap():
     assert found["LAP_INVALIDATOR"]["ALLOWED_TYRES_OUT"] == "-1"
 
 
+def test_the_file_is_written_the_way_the_game_writes_it():
+    """The game's reader does not trim, so `TRACK = magione` names a track
+    with a leading space and the session is refused with `invalid race
+    configuration` from `require_track`."""
+    text = render(REAL, _request())
+
+    assert "TRACK=magione\r\n" in text
+    assert "MODEL=bmw_z4_gt3\r\n" in text
+    assert " = " not in text
+
+
 def test_a_file_without_a_race_section_is_refused_not_overwritten():
     with pytest.raises(SessionFileError, match=r"no \[RACE\] section"):
         render("[OTHER]\nA=1\n", _request())
