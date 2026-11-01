@@ -4638,6 +4638,44 @@ compared with.
   `KEY=value` shape.
 - `docs/RUNNING_A_LIVE_SEARCH.md`: the runbook now records all four faults.
 
+### The unit anomaly is the format, not one car
+
+Surveying every saved setup on this machine — five cars, every `.ini` under
+`setups/` — turns Q5 from a quirk of the Z4 into a property of the files:
+
+```
+out-of-declaration values, by parameter family
+  CAMBER               56
+  DAMP_FAST_REBOUND    52
+  DAMP_FAST_BUMP       28
+  DAMP_REBOUND         24
+  ENGINE               14
+  DAMP_BUMP             2
+```
+
+Every car, every damper family. That is 176 values in total against a
+declaration that is supposed to describe them, which means the
+representation the tool reads from `setup.ini` is not the representation
+the game writes for those families — not that these cars are malformed.
+
+Two of the three cases are settled by that survey and one is not:
+
+- **Camber** divides by ten in every car and lands inside its declaration,
+  matching the measured static camber (`ADR-0005`). A rule derived from
+  the car's own files can express that.
+- **The engine limiter** is legal as its physical value although its
+  declaration says click index, so a value legal in either representation
+  can be accepted with the declaration preferred.
+- **The dampers** are legal in neither: their stored values are small
+  integers (`38`, `22`, `13`, `23`) against declared ranges in the
+  thousands. No power of ten fixes it, and no rule can be derived from the
+  files alone. The game's own readback during a live session settles it,
+  and until then those adjustments stay outside the search domain.
+
+### Changed by this work
+
+- `var/probe_units_all.py` (scratch, ignored): the survey above.
+
 ### The one open identity question is settled
 
 "Default AI driver" had two readings, and ADR-0053 left the choice open.
