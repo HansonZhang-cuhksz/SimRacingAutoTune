@@ -9,6 +9,11 @@ pairs, and the certificate the evidence can support.
 
     python scripts/show_evidence.py bmw_z4_gt3 magione
 
+    python scripts/show_evidence.py bmw_z4_gt3 magione PRESSURE_LF,PRESSURE_RF
+
+The second form names the domain by hand, for evidence written before the
+domain was recorded in the file.
+
 Read-only. It never touches the game or the evidence file.
 """
 
@@ -38,17 +43,22 @@ from acautotune.paths import discover  # noqa: E402
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 3:
+    if len(argv) not in (3, 4):
         print(__doc__)
         return 2
     car_id, track_id = argv[1], argv[2]
+    named = (
+        tuple(part.strip().upper() for part in argv[3].split(",") if part.strip())
+        if len(argv) == 4
+        else ()
+    )
     paths = discover()
     evidence_path = ROOT / "var" / "optimization" / f"{car_id}__{track_id}.json"
     if not evidence_path.exists():
         print(f"no evidence at {evidence_path}")
         return 1
     document = json.loads(evidence_path.read_text(encoding="utf-8"))
-    domain = tuple(document.get("search_domain") or ())
+    domain = named or tuple(document.get("search_domain") or ())
     spec = read_car(paths.install_root, car_id)
     setup = read_setup(last_setup_path(paths.setups_root, car_id))
     space = SearchSpace.from_car(spec, setup, keys=domain or None)
