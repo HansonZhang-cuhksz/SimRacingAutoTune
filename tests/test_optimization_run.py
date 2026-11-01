@@ -31,6 +31,12 @@ def test_optimize_writes_winner_and_evidence(tmp_path: Path, monkeypatch):
     evidence = json.loads(artifact.evidence_path.read_text(encoding="utf-8"))
     assert len(evidence["proposals"]) == len(artifact.run.proposals)
     assert evidence["restorations"] == [list(point.values) for point in artifact.run.restorations]
+    # The setup handed to the driver and the stints that produced no
+    # measurement are part of the record, not only the numbers. A run with no
+    # judge hands over the quickest measured setup.
+    assert "chosen" in evidence
+    assert "skipped" in evidence
+    assert evidence["chosen"]["point"] == evidence["incumbent"]["point"]
 
 
 def test_a_run_that_stops_still_leaves_what_it_measured(tmp_path: Path, monkeypatch):

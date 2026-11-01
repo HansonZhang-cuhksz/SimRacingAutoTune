@@ -1900,6 +1900,10 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     #: clock.
     behaviour: dict = {}
     predicted: dict = {}
+    #: What the car said after each stint and what the rule book made of it,
+    #: in order. It goes into the evidence, so the reasoning a run followed can
+    #: be read afterwards and not only while it was printing.
+    heard: list = []
     try:
         channel.write_drive(True)
         # A request a previous run left in the file is one the app has not
@@ -1940,7 +1944,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             # answer steers the next proposal; the laps still decide whether
             # the change worked, unless the behaviour has already said it did
             # not.
-            behaviour[point], predicted[point] = _steer_the_search(
+            heard_by_the_car = _steer_the_search(
                 proposal_model,
                 spec,
                 setup,
@@ -1948,6 +1952,13 @@ def cmd_optimize(args: argparse.Namespace) -> int:
                 analysis,
                 paths,
                 args.track,
+            )
+            behaviour[point], predicted[point] = heard_by_the_car[:2]
+            heard.append(
+                {
+                    "point": list(point.values),
+                    **(heard_by_the_car[2] if len(heard_by_the_car) > 2 else {}),
+                }
             )
             if point == space.baseline and prior.pricer is None and vehicle is not None:
                 try:
@@ -2016,6 +2027,10 @@ def cmd_optimize(args: argparse.Namespace) -> int:
                 # a claim about a subset can be audited mechanically.
                 "search_domain": list(space.keys),
                 "grid_size": space.candidate_count,
+                # What the car said after each stint, and what the rule book
+                # made of it: the reasoning the run followed, kept where it
+                # can be read afterwards.
+                "behaviour": heard,
             },
         )
     except (SearchSpaceError, DriveError) as error:
@@ -2235,7 +2250,15 @@ def _steer_the_search(
     )
     proposal_model.guide(indication)
     signature = tuple(getattr(found.candidate, "signature", ()) or ())
-    return report, signature
+    return report, signature, {
+        "symptom": indication.symptom,
+        "rule": indication.rule_id,
+        "parameter": indication.parameter,
+        "direction": "more" if indication.direction > 0 else "less",
+        "mechanism": indication.mechanism,
+        "predicted": [item.measure for item in signature],
+        "falsifier": indication.falsifier,
+    }
 
 
 def cmd_tune(args: argparse.Namespace) -> int:

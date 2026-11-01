@@ -74,6 +74,23 @@ def main(argv: list[str]) -> int:
         driver=document.get("driver", "project_reference_ai"),
     )
     print(f"  measured: {len(measurements)} setups")
+    heard = document.get("behaviour") or []
+    if heard:
+        print()
+        print("  what the car said after each stint, and what the rule book made of it:")
+        for entry in heard:
+            symptom = entry.get("symptom") or entry.get("heard") or "-"
+            if entry.get("parameter"):
+                print(
+                    f"    {tuple(entry['point'])}: {symptom} -> {entry['parameter']} "
+                    f"{entry.get('direction', '')} ({entry.get('rule', '')})"
+                )
+                if entry.get("mechanism"):
+                    print(f"      {entry['mechanism']}")
+                if entry.get("falsifier"):
+                    print(f"      what would show it did not work: {entry['falsifier']}")
+            else:
+                print(f"    {tuple(entry['point'])}: {symptom}")
     print()
     print(f"  {'setup':<40} {'mean':>9} {'radius':>8} {'laps':>5}")
     for measurement in sorted(measurements, key=lambda m: m.mean_lap_s):
