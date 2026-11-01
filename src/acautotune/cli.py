@@ -1690,7 +1690,10 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     from .ac.acd import AcdError
     from .ac.cars import CarDataError
     from .optimization.bayesian import GaussianResidualPredictor
-    from .optimization.bounds import lipschitz_region_bounds, load_validated_sensitivity_envelope
+    from .optimization.bounds import (
+        load_validated_sensitivity_envelope,
+        regionwise_lipschitz_bounds,
+    )
     from .optimization.predictor import PhysicsPrior
     from .optimization.pricing import make_pricer
     from .optimization.reference import ReferenceError, measure_reference
@@ -1753,7 +1756,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             return 1
 
         def regions(measurements):
-            return lipschitz_region_bounds(
+            return regionwise_lipschitz_bounds(
                 space,
                 tuple(measurements),
                 sensitivities,

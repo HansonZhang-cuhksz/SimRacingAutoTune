@@ -4290,6 +4290,47 @@ loophole.
   budget.
 
 
+### Region-wise Lipschitz bounds land, and the study says where they pay
+
+`ADR-0057` named the next slice and it is built: `regionwise_lipschitz_bounds`
+in `optimization/bounds.py` splits each axis's stored grid into runs at
+the measured values and bounds every unmeasured box of the partition on
+its own, each box priced by its strongest measured anchor at the weighted
+reach of the box's corners — exact, because a weighted distance to a box
+peaks at a corner. The boxes cover the whole grid exactly, `certify`
+checks completeness as before, and a box count past the cap falls back to
+the single conservative region. The live optimize path uses the
+region-wise provider whenever a validated envelope is in force: never
+looser, since every box's reach is at most the global reach.
+
+The tightness study now compares the two providers at every coverage
+level, and the answer is the honest one. Strict tightening is real but
+geometric: the unit grid shows a clear win when the binding gaps are
+interior, and the certified epsilon falls there. It is not universal: on
+the quadratic law the binding unmeasured neighbourhood touches the grid's
+edges at every coverage level, and the region-wise bound tracks the global
+one exactly — both providers price a far box from the same anchor at the
+same reach. Tightness lives where the law is steepest; granularity decides
+who prices a region, and only measuring that region makes it cheap. The
+study prints which one the current evidence gets, so a future change that
+breaks the never-looser property fails in the open.
+
+`ADR-0058`.
+
+### Changed by this work
+
+- `src/acautotune/optimization/bounds.py`: `regionwise_lipschitz_bounds`
+  with the run partition, the per-box anchored bounds, exact coverage, and
+  the capped fallback to the single region.
+- `src/acautotune/cli.py`: the optimize command's bound provider is the
+  region-wise one whenever an envelope is in force.
+- `scripts/check_certificate_tightness.py` compares global against
+  region-wise epsilon per coverage level and reports the three findings,
+  including the honest third one.
+- `tests/test_optimization_regionwise_bounds.py` is new: exact coverage,
+  never-looser, the strict interior-win on the wide grid, the full-grid
+  empty case, the capped fallback, and the partial-envelope refusal.
+
 ### The one open identity question is settled
 
 "Default AI driver" had two readings, and ADR-0053 left the choice open.

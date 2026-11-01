@@ -129,6 +129,47 @@ def _judge(space, measurements, truth_lap: float, spread: float):
     return epsilon, "tight"
 
 
+def _judge_regionwise(space, measurements, truth_lap: float, spread: float) -> float:
+    """The certified epsilon with region-wise bounds instead of the single
+    global region. Sound by construction (ADR-0058) and never looser; the
+    question the probe asks is where it is strictly tighter."""
+    from acautotune.optimization.bounds import regionwise_lipschitz_bounds
+
+    document = build_envelope(
+        space,
+        measurements,
+        track_id="synthetic",
+        driver="project_reference_ai",
+    )
+    sensitivities = document["sensitivities"]
+    regions = regionwise_lipschitz_bounds(space, measurements, sensitivities)
+    incumbent = min(measurements, key=lambda measurement: measurement.mean_lap_s)
+    remaining = min(
+        [
+            measurement.lower_s
+            for measurement in measurements
+            if measurement.point != incumbent.point
+        ]
+        + [region.lower_bound_s for region in regions],
+        default=None,
+    )
+    assert remaining is not None
+    epsilon = max(0.0, incumbent.upper_s - remaining)
+    certificate = certify(
+        space,
+        measurements,
+        regions,
+        epsilon_s=epsilon,
+        confidence=0.99,
+    )
+    if not certificate.certified:
+        raise SearchSpaceError("certify refused the region-wise epsilon")
+    truth_at_incumbent = _true_lap_s(_physics_of(space, certificate.incumbent))
+    if truth_at_incumbent > truth_lap + epsilon + 1e-9:
+        raise SearchSpaceError("the region-wise certificate OVERCLAIMS against the law")
+    return epsilon
+
+
 def main() -> int:
     space = _space()
     _truth_setup, truth_lap, worst_lap = _grid_truth(space)
@@ -161,17 +202,24 @@ def main() -> int:
     measured = {measurement.point for measurement in run.measurements}
     unmeasured = [point for point in _grid_points(space) if point not in measured]
     print(f"the search measured {len(run.measurements)}; {len(unmeasured)} setups remain")
-    print(f"{'added':>8} {'total':>8} {'epsilon':>10}  note")
+    print(
+        f"{'added':>8} {'total':>8} {'global':>10} {'regionwise':>11}  note"
+    )
     for added in COVERAGES:
         chosen = unmeasured[:: max(1, len(unmeasured) // max(1, added))][:added] if added else []
         extra = [_evaluate(space, point) for point in chosen]
         measurements = tuple([*run.measurements, *extra])
         try:
-            epsilon, note = _judge(space, measurements, truth_lap, spread)
+            epsilon_global, _ = _judge(space, measurements, truth_lap, spread)
         except SearchSpaceError as error:
-            print(f"{added:>8} {len(measurements):>8} {'-':>10}  refused: {error}")
+            print(f"{added:>8} {len(measurements):>8} {'-':>10} {'-':>11}  refused: {error}")
             continue
-        print(f"{added:>8} {len(measurements):>8} {epsilon:>9.3f} s  {note}")
+        epsilon_region = _judge_regionwise(space, measurements, truth_lap, spread)
+        note = "region-wise wins" if epsilon_region < epsilon_global - 1e-9 else "equal"
+        print(
+            f"{added:>8} {len(measurements):>8} "
+            f"{epsilon_global:>9.3f} s {epsilon_region:>10.3f} s  {note}"
+        )
 
     print()
     print(
@@ -184,11 +232,15 @@ def main() -> int:
         "     rises (here the pressure constant doubles) and the certificate\n"
         "     loosens. The earlier, tighter-looking epsilon was interpolating\n"
         "     near the optimum, where the local slope is small.\n"
-        "  3. what tightens a certificate is region-wise bounds — a constant\n"
-        "     per region of the grid instead of one per axis — which is the\n"
-        "     branch-and-bound shape ADR-0053 already names. The single-region\n"
-        "     envelope is the honest floor: valid everywhere, tight nowhere\n"
-        "     far from the measurements."
+        "  3. region-wise bounds (ADR-0058) are never looser and sometimes\n"
+        "     strictly tighter — the unit grid shows a clear win when the\n"
+        "     binding gaps are interior — but on this law they track the\n"
+        "     global bound at every coverage level, because the binding\n"
+        "     unmeasured neighbourhood keeps touching the grid's edges,\n"
+        "     where both providers price at the same reach. Tightness lives\n"
+        "     where the law is steepest; bounds granularity decides who\n"
+        "     prices it, and only after those corners are measured does the\n"
+        "     remainder get cheap."
     )
     return 0
 

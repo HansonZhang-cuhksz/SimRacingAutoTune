@@ -139,3 +139,136 @@ def lipschitz_region_bounds(
             description="validated Lipschitz envelope over the remaining grid",
         ),
     )
+
+
+def regionwise_lipschitz_bounds(
+    space: SearchSpace,
+    measurements: tuple[Measurement, ...],
+    sensitivities_s_per_unit: Mapping[str, float],
+    *,
+    noise_radius_s: float = 0.0,
+    max_regions: int = 4096,
+) -> tuple[RegionBound, ...]:
+    """Bound every unmeasured box of the grid with its own anchored constant.
+
+    The single-region envelope (`lipschitz_region_bounds`) must price the
+    steepest region of the law everywhere, so it is loose far from the
+    measurements. This provider instead splits each axis's stored grid into
+    runs at the measured values and bounds each unmeasured box of the
+    resulting partition on its own: every anchor offers
+    ``mean - radius - noise - weighted reach to the box's corners``, the
+    strongest offer wins, and the reach is exact because the maximum
+    weighted distance from a point to a box is attained at a corner. The
+    boxes partition the whole grid, so the counts cover every unmeasured
+    setup exactly and `certify` can check completeness.
+
+    The number of boxes is the product of the per-axis run counts, which
+    grows with the measured values on every axis at once. When it passes
+    `max_regions` the provider falls back to the single conservative
+    region, which is always sound and never tight; the caller learns which
+    happened from the region names.
+    """
+    if noise_radius_s < 0.0 or not math.isfinite(noise_radius_s):
+        raise SearchSpaceError("the noise radius must be finite and non-negative")
+    if max_regions < 1:
+        raise SearchSpaceError("at least one region must be allowed")
+    sensitivities = _normalise_sensitivities(sensitivities_s_per_unit)
+    if set(sensitivities) != set(space.keys):
+        raise SearchSpaceError("a Lipschitz envelope must name every car parameter")
+    if any(value < 0.0 or not math.isfinite(value) for value in sensitivities.values()):
+        raise SearchSpaceError("Lipschitz sensitivities must be finite and non-negative")
+    found = {measurement.point: measurement for measurement in measurements}
+    if not found:
+        raise SearchSpaceError("a Lipschitz bound needs at least one measurement")
+    for measurement in found.values():
+        space.validate(measurement.point)
+    unexplored = space.candidate_count - len(found)
+    if unexplored < 1:
+        return ()
+
+    # Per axis, split the stored grid into maximal runs of measured values
+    # and runs of unmeasured ones. Runs on an axis alternate by construction.
+    runs_per_axis: list[list[tuple[tuple[float, ...], bool]]] = []
+    for index, axis in enumerate(space.axes):
+        measured_values = {point.values[index] for point in found}
+        runs: list[tuple[tuple[float, ...], bool]] = []
+        current: list[float] = []
+        current_flag: bool | None = None
+        for stored in axis.stored_values:
+            flag = stored in measured_values
+            if current_flag is None or flag == current_flag:
+                current.append(stored)
+            else:
+                runs.append((tuple(current), current_flag))
+                current = [stored]
+            current_flag = flag
+        runs.append((tuple(current), current_flag if current_flag is not None else False))
+        runs_per_axis.append(runs)
+
+    box_count = math.prod(len(runs) for runs in runs_per_axis)
+    if box_count > max_regions:
+        return lipschitz_region_bounds(
+            space,
+            measurements,
+            sensitivities,
+            noise_radius_s=noise_radius_s,
+        )
+
+    physical_of = {
+        axis.key: {stored: axis.parameter.to_physical(stored) for stored in axis.stored_values}
+        for axis in space.axes
+    }
+
+    regions: list[RegionBound] = []
+
+    def bound_box(chosen: list[tuple[tuple[float, ...], bool]]) -> None:
+        grid_points = math.prod(len(run[0]) for run in chosen)
+        inside = [
+            point
+            for point in found
+            if all(point.values[index] in chosen[index][0] for index in range(len(space.axes)))
+        ]
+        candidate_count = grid_points - len(inside)
+        if candidate_count < 1:
+            return
+        lower = max(
+            measurement.mean_lap_s
+            - measurement.radius_s
+            - noise_radius_s
+            - sum(
+                sensitivities[axis.key]
+                * max(
+                    abs(
+                        physical_of[axis.key][measurement.point.values[index]]
+                        - physical_of[axis.key][run[0][0]]
+                    ),
+                    abs(
+                        physical_of[axis.key][measurement.point.values[index]]
+                        - physical_of[axis.key][run[0][-1]]
+                    ),
+                )
+                for index, (axis, run) in enumerate(zip(space.axes, chosen, strict=True))
+            )
+            for measurement in found.values()
+        )
+        regions.append(
+            RegionBound(
+                name=f"box-{len(regions)}",
+                lower_bound_s=lower,
+                candidate_count=candidate_count,
+                validated=True,
+                description="region-wise Lipschitz bound over one box of the grid",
+            )
+        )
+
+    def walk(axis_index: int, chosen: list[tuple[tuple[float, ...], bool]]) -> None:
+        if axis_index == len(runs_per_axis):
+            bound_box(chosen)
+            return
+        for run in runs_per_axis[axis_index]:
+            walk(axis_index + 1, [*chosen, run])
+
+    walk(0, [])
+    if not regions:
+        return ()
+    return tuple(regions)
