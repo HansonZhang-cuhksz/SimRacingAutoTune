@@ -86,7 +86,9 @@ def test_a_timeout_moves_the_chain_on() -> None:
     client = NvidiaClient(api_key=KEY, chain=("slow-model", "quick-model"), transport=httpx.MockTransport(handler))
     reply = client.complete([{"role": "user", "content": "hi"}])
 
-    assert seen == ["slow-model", "quick-model"]
+    # The probe asks the slow model, finds it will not answer, and asks the
+    # quick one; the real question then goes to the quick one.
+    assert seen == ["slow-model", "quick-model", "quick-model"]
     assert reply.model == "quick-model"
     assert reply.text == "hello from the second model"
 
@@ -165,7 +167,92 @@ def test_the_key_is_read_from_the_machine_when_the_shell_has_none(monkeypatch) -
     reply = client.complete([{"role": "user", "content": "hi"}])
 
     assert reply.text == "answered"
-    assert seen == ["Bearer nvapi-from-the-machine"]
+    # The probe and the real question both carry the key.
+    assert seen == ["Bearer nvapi-from-the-machine", "Bearer nvapi-from-the-machine"]
+
+
+def test_a_model_that_never_answers_is_found_out_once_and_dropped() -> None:
+    """The endpoint lists a model that hangs; it must not cost every turn.
+
+    The probe asks each model a question too small to think about, the one
+    that hangs is dropped for the rest of the run, and the one that answers
+    is the one the run asks.
+    """
+    asked: list[tuple[str, int]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        model = body["model"]
+        asked.append((model, len(body["messages"])))
+        if model == "slow-model":
+            raise httpx.ReadTimeout("the model did not answer in time")
+        return httpx.Response(200, json=_completion("answered"))
+
+    client = NvidiaClient(
+        api_key=KEY,
+        chain=("slow-model", "quick-model"),
+        timeout_s=5.0,
+        probe_timeout_s=5.0,
+        transport=httpx.MockTransport(handler),
+    )
+    reply = client.complete([{"role": "user", "content": "hi"}])
+    assert reply.model == "quick-model"
+
+    # The probe asked the slow model first, then the quick one; the real
+    # question went to the quick one only.
+    assert [model for model, _ in asked] == ["slow-model", "quick-model", "quick-model"]
+    assert client.timed_out == ("slow-model",)
+
+    # A second turn does not ask the model that hung again.
+    asked.clear()
+    client.complete([{"role": "user", "content": "again"}])
+    assert [model for model, _ in asked] == ["quick-model"]
+
+
+def test_a_model_that_answers_the_probe_is_asked_first_from_then_on() -> None:
+    """The probe does not reorder the owner's chain: the first that answers
+    is the first that is asked, and the rest follow in the owner's order."""
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        model = body["model"]
+        asked.append(model)
+        if model == "first-model" and len(body["messages"]) == 1:
+            raise httpx.ReadTimeout("no answer")
+        return httpx.Response(200, json=_completion("answered"))
+
+    client = NvidiaClient(
+        api_key=KEY,
+        chain=("first-model", "second-model", "third-model"),
+        timeout_s=5.0,
+        probe_timeout_s=5.0,
+        transport=httpx.MockTransport(handler),
+    )
+    client.complete([{"role": "user", "content": "hi"}])
+    assert client._chosen == "second-model"
+    assert asked[:3] == ["first-model", "second-model", "second-model"]
+
+
+def test_no_model_answering_the_probe_stops_the_run() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("no answer")
+
+    client = NvidiaClient(
+        api_key=KEY,
+        chain=("one", "two"),
+        timeout_s=5.0,
+        probe_timeout_s=5.0,
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(EveryModelTimedOut, match="no model in the chain answered"):
+        client.complete([{"role": "user", "content": "hi"}])
+
+
+def test_the_budget_for_a_turn_can_be_set_from_the_environment(monkeypatch) -> None:
+    monkeypatch.setenv("ACAUTOTUNE_NVIDIA_TIMEOUT_S", "42")
+    client = NvidiaClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=_completion())))
+    assert client._timeout_s == 42.0
 
 
 def test_tool_calls_come_back_parsed() -> None:
@@ -180,8 +267,16 @@ def test_tool_calls_come_back_parsed() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
-        assert body["tool_choice"] == "auto"
-        assert [tool["function"]["name"] for tool in body["tools"]] == ["list_parameters"]
+        if body.get("tools"):
+            assert body["tool_choice"] == "auto"
+            assert [tool["function"]["name"] for tool in body["tools"]] == ["list_parameters"]
+        asked = [
+            {
+                "id": "call_1",
+                "type": "function",
+                "function": {"name": "list_parameters", "arguments": "{}"},
+            }
+        ]
         return httpx.Response(200, json=_completion("", asked))
 
     client = NvidiaClient(api_key=KEY, transport=httpx.MockTransport(handler))

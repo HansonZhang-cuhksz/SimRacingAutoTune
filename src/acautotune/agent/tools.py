@@ -108,6 +108,9 @@ class Toolkit:
     _last_change: dict[str, Any] = field(default_factory=dict, init=False)
     _previous_log: Path | None = field(default=None, init=False)
     _launched: bool = field(default=False, init=False)
+    #: When the session was taken, and the log that was newest then: what
+    #: tells a log of this session from a log of the run before it.
+    _log_at_start: Path | None = field(default=None, init=False)
 
     # -- the surface the model sees --------------------------------------
 
@@ -306,6 +309,10 @@ class Toolkit:
         # and it would land in this session; the same rule the optimizer
         # follows at its start.
         channel.clear_setup_request()
+        # The log that is newest now belongs to the session that was running
+        # before this one, if any: it is what tells a stint whether the
+        # session it drives has written a log of its own.
+        self._log_at_start = _newest_log()
         try:
             if self.wait_for_session is not None:
                 self.wait_for_session()
@@ -334,11 +341,16 @@ class Toolkit:
                 "told apart from the driver"
             }
         changed = self._pending is not None
-        if changed:
+        earlier = (
+            self._previous_log
+            if self._previous_log is not None
+            else self._an_earlier_log()
+        )
+        if changed or earlier is not None:
             self.rig.restart()
             time.sleep(RESTART_SETTLE_S)
         try:
-            report = self.rig.drive(count, _telemetry_folder(), self._previous_log)
+            report = self.rig.drive(count, _telemetry_folder(), earlier)
         except DriveError as error:
             return {"error": f"the stint could not be driven: {error}"}
         log = report.log if report.log is not None else _newest_log()
@@ -353,6 +365,22 @@ class Toolkit:
             self._pending = None
             self._last_change = {}
         return result
+
+    def _an_earlier_log(self) -> Path | None:
+        """The log of an earlier session, when the running session has not
+        written one of its own.
+
+        The bridge writes one log per session. The log that was newest when
+        the session was taken belongs to the run before this one; when the
+        session running has written a log of its own, the newest is that one
+        and the stint may read it as it stands.
+        """
+        if self._log_at_start is None:
+            return None
+        newest = _newest_log()
+        if newest is None or newest != self._log_at_start:
+            return None
+        return self._log_at_start
 
     # -- the web ----------------------------------------------------------
 

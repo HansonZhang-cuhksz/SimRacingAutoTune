@@ -28,10 +28,27 @@ from ..assistant.client import LlmError
 ENV_API_KEY = "NVIDIA_API_KEY"
 #: The environment variable that overrides the model chain, comma separated.
 ENV_MODELS = "ACAUTOTUNE_NVIDIA_MODELS"
+#: The environment variable that overrides how long one model may take.
+ENV_TIMEOUT_S = "ACAUTOTUNE_NVIDIA_TIMEOUT_S"
+#: The environment variable that overrides the liveness probe's budget.
+ENV_PROBE_TIMEOUT_S = "ACAUTOTUNE_NVIDIA_PROBE_TIMEOUT_S"
 #: The NVIDIA endpoint, OpenAI-compatible.
 BASE_URL = "https://integrate.api.nvidia.com/v1"
 #: How long one model may take before the chain moves on, in seconds.
-TIMEOUT_S = 120.0
+#:
+#: Measured on this machine on 2026-11-01: a three-word question took the
+#: chain's four models 300 s (never came back), 16 s, 2 s and 58 s. A real
+#: turn carries the system prompt, seven tool schemas and a stint's
+#: measurements, so the budget has to be several times a short answer's.
+TIMEOUT_S = 300.0
+#: How long the liveness probe may take, in seconds.
+#:
+#: One of the chain's models never answers: the endpoint lists it and then
+#: hangs, which is what a run that waits for it looks like. The probe asks
+#: each model a question too small to think about, and the first that
+#: answers is the one the run uses; the one that hangs is dropped for the
+#: rest of the run instead of costing its whole budget on every turn.
+PROBE_TIMEOUT_S = 45.0
 #: The most tokens one answer may carry.
 MAX_TOKENS = 4096
 
@@ -104,13 +121,21 @@ class NvidiaClient:
     -- the chain order, the downgrade on timeout only, the refusal to move
     on from any other failure, the shape of what is sent -- is the real
     client.
+
+    Two things this machine taught it. One of the chain's models is listed by
+    the endpoint and then hangs, so the chain probes for a model that
+    answers before the real question is asked, and a model that hung is not
+    asked again for the rest of the run. And the models are reasoning
+    models: they spend their tokens thinking, so the budget for a real turn
+    is several times what a short answer takes.
     """
 
     def __init__(
         self,
         api_key: str | None = None,
         chain: tuple[str, ...] = DEFAULT_CHAIN,
-        timeout_s: float = TIMEOUT_S,
+        timeout_s: float | None = None,
+        probe_timeout_s: float | None = None,
         max_tokens: int = MAX_TOKENS,
         temperature: float | None = None,
         transport: httpx.BaseTransport | None = None,
@@ -119,12 +144,23 @@ class NvidiaClient:
         self._chain = tuple(chain)
         if not self._chain:
             raise LlmError("the model chain is empty")
-        self._timeout_s = timeout_s
+        self._timeout_s = timeout_s if timeout_s is not None else _number_from_env(
+            ENV_TIMEOUT_S, TIMEOUT_S
+        )
+        self._probe_timeout_s = (
+            probe_timeout_s
+            if probe_timeout_s is not None
+            else _number_from_env(ENV_PROBE_TIMEOUT_S, PROBE_TIMEOUT_S)
+        )
         self._max_tokens = max_tokens
         self._temperature = temperature
+        #: The models that did not answer, in the order they were found.
+        self._timed_out: list[str] = []
+        #: The model the probe found, which is asked first from then on.
+        self._chosen: str | None = None
         self._client = httpx.Client(
             base_url=BASE_URL,
-            timeout=timeout_s,
+            timeout=self._timeout_s,
             transport=transport,
         )
 
@@ -132,6 +168,11 @@ class NvidiaClient:
     def chain(self) -> tuple[str, ...]:
         """The models in the order they are asked."""
         return self._chain
+
+    @property
+    def timed_out(self) -> tuple[str, ...]:
+        """The models that did not answer, in the order they were found."""
+        return tuple(self._timed_out)
 
     def complete(
         self,
@@ -152,22 +193,66 @@ class NvidiaClient:
             body["tools"] = list(tools)
             body["tool_choice"] = "auto"
 
-        timed_out: list[str] = []
-        for model in self._chain:
+        if self._chosen is None:
+            self._choose_a_model(key)
+
+        for model in self._order():
             body["model"] = model
             try:
                 data = self._post(body, key)
             except httpx.TimeoutException:
-                timed_out.append(model)
+                self._timed_out.append(model)
                 continue
             return _reply_of(data, model)
         raise EveryModelTimedOut(
             "every model in the chain timed out after "
-            f"{self._timeout_s:.0f} seconds each: {', '.join(timed_out)}. "
+            f"{self._timeout_s:.0f} seconds each: {', '.join(self._timed_out)}. "
             "The run is stopped; check the network or the NVIDIA endpoint and run it again."
         )
 
-    def _post(self, body: dict[str, Any], key: str) -> dict[str, Any]:
+    def _order(self) -> tuple[str, ...]:
+        """The chain in the order it is asked: the model that answered first,
+        then the rest, and the ones that hung last."""
+        alive = [model for model in self._chain if model not in self._timed_out]
+        dead = [model for model in self._chain if model in self._timed_out]
+        if self._chosen is not None and self._chosen in alive:
+            alive.remove(self._chosen)
+            alive.insert(0, self._chosen)
+        return tuple(alive + dead)
+
+    def _choose_a_model(self, key: str) -> None:
+        """Find the model that answers, before the real question is asked.
+
+        The endpoint lists a model that never answers. Asked the real
+        question, it takes the whole budget of every turn; asked the smallest
+        question there is, it is found out in a fraction of it, once. The
+        model that answers the probe is the one the run uses; the one that
+        hung is not asked again.
+        """
+        probe = {
+            "messages": [{"role": "user", "content": "Reply with the word ok."}],
+            "max_tokens": 16,
+        }
+        for model in self._chain:
+            if model in self._timed_out:
+                continue
+            probe["model"] = model
+            try:
+                self._post(probe, key, timeout=self._probe_timeout_s)
+            except httpx.TimeoutException:
+                self._timed_out.append(model)
+                continue
+            self._chosen = model
+            return
+        raise EveryModelTimedOut(
+            "no model in the chain answered within "
+            f"{self._probe_timeout_s:.0f} seconds: {', '.join(self._timed_out)}. "
+            "The run is stopped; check the network or the NVIDIA endpoint and run it again."
+        )
+
+    def _post(
+        self, body: dict[str, Any], key: str, timeout: float | None = None
+    ) -> dict[str, Any]:
         """One POST, with failures stated rather than carried on from."""
         try:
             response = self._client.post(
@@ -177,6 +262,7 @@ class NvidiaClient:
                     "Authorization": f"Bearer {key}",
                 },
                 json=body,
+                timeout=self._timeout_s if timeout is None else timeout,
             )
         except httpx.TimeoutException:
             raise
@@ -239,3 +325,15 @@ def chain_from_environment(default: tuple[str, ...] = DEFAULT_CHAIN) -> tuple[st
         return default
     names = tuple(part.strip() for part in raw.split(",") if part.strip())
     return names or default
+
+
+def _number_from_env(name: str, default: float) -> float:
+    """A number from the environment, or the default when it is not there."""
+    raw = os.environ.get(name, "")
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    return value if value > 0 else default
