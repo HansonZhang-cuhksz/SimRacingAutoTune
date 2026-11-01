@@ -115,6 +115,10 @@ def _evidence(
     return {
         **metadata,
         "car_id": space.car_id,
+        # Written while the run was going as `partial: true`, and finished
+        # here as false, so a reader can tell a completed run from one that
+        # stopped part way rather than guessing from what is missing.
+        "partial": False,
         "setup_path": str(setup_path),
         "incumbent": _measurement(run.incumbent),
         "measurements": [_measurement(measurement) for measurement in run.measurements],
