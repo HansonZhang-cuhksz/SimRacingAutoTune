@@ -1,48 +1,37 @@
 # Running a live search
 
 The exact steps to take the tool from "verified at the desk" to "certified on
-the car". Written because the first live attempt failed on a step outside the
-tool, and the next person to try should not have to rediscover it.
+the car". Written because the first live attempt failed on three things
+outside the tool's own tests, and the next person to try should not have to
+rediscover them.
 
-## Before anything: the session must be ours
+## The session is the tool's own
 
-Assetto Corsa resumes the last session it ran. On the machine this was written
-for, that session is an **online server** (an F1 2026 mod at Miami), so
-pressing Drive in the game's own menu joins multiplayer and fails with
-`Failed to connect: handshake failed`. That session configuration lives in
-`%USERPROFILE%\Documents\Assetto Corsa\cfg`, which this tool reads and never
-writes (`R8`).
+`--launch` starts the game and the session. Assetto Corsa opens whatever
+`cfg\race.ini` describes, and the tool writes that file for the car and
+track it was asked for, clears the `[REMOTE] ACTIVE` flag that would
+otherwise join a server, and gives the file back byte-for-byte when the
+process ends (`ADR-0063`).
 
-The file says it plainly. `cfg\race.ini` on this machine reads:
+Two shapes matter and both cost a live run before they were found:
 
 ```ini
-[RACE]
-TRACK=miami_f1
-CONFIG_TRACK=layout_f1_2026
-MODEL=cadillac_ct5v_blackwing_c
-
-[REMOTE]
-ACTIVE=1
-SERVER_IP=101.34.216.148
-SERVER_PORT=9601
-SERVER_NAME=Cadillac-JS
+TRACK=magione          not  TRACK = magione
 ```
 
-`[REMOTE] ACTIVE=1` is the line that makes Drive a server join rather than a
-local session. Starting any local session through Content Manager rewrites
-this file, which is why the tool leaves it to you rather than editing it.
+The game's reader does not trim, so a space after the `=` makes the value a
+track called ` magione`, and the session is refused with
+`invalid race configuration` from `require_track`. The file is written in
+the game's own form.
 
-So the session is started by hand, once:
+```ini
+[REMOTE]
+ACTIVE=0
+```
 
-1. Open Content Manager.
-2. Car: **BMW Z4 GT3**. Track: **Magione**.
-3. Mode: **Practice**. Four laps or more of fuel is enough; the autopilot
-   drives.
-4. Start it and wait until the car is in its pit box with the session running.
-
-Verify it is the right session before continuing: `acautotune windows` should
-show the game, and the in-game panel should read `PRACTICE` with the car at
-Magione — not a server name and not a loading screen.
+With `ACTIVE=1` the file names a server — on this machine
+`101.34.216.148:9601`, `Cadillac-JS` — and Drive joins multiplayer, which
+fails with `Failed to connect: handshake failed`.
 
 ## Then the search
 
@@ -50,17 +39,20 @@ Magione — not a server name and not a loading screen.
 conda run -n ACAutoTune python -m acautotune optimize `
   --car bmw_z4_gt3 --track magione `
   --parameters PRESSURE_LF,PRESSURE_RF,PRESSURE_LR,PRESSURE_RR `
-  --laps 4 --evaluations 10 --envelope --wait 600
+  --laps 7 --evaluations 8 --envelope --launch
 ```
 
-`--wait 600` is the session handover: the tool waits up to ten minutes for the
-running session rather than starting one. Do not pass `--launch`; that is the
-path that presses Drive, and Drive joins whatever session AC is set to resume.
+`--laps 7`, not 4: the measurement gate needs four steady laps, the first
+lap of a stint is the run out of the pits and is not one of them, and a lap
+the game does not count is another. A four-lap stint measured two steady
+laps on this machine and the run stopped after driving it. The command now
+refuses a stint shorter than seven laps rather than discovering that
+afterwards.
 
-What it does: measures the car as it stands, then spends the rest of the ten
-stints on the pressures, one legal change at a time, four laps per stint. The
-app inside the game changes the setup in the running session and restarts it
-between stints, so nobody needs to touch the keyboard once it starts.
+`--launch` starts the game and the session: the tool writes the game's
+session file for this car and track, clears the multiplayer flag, starts
+`acs.exe`, restarts the session between stints, and gives the session file
+back when it ends. Nobody needs to touch the keyboard once it starts.
 
 ## What to check when it finishes
 
