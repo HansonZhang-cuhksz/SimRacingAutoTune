@@ -31,3 +31,42 @@ def test_optimize_writes_winner_and_evidence(tmp_path: Path, monkeypatch):
     evidence = json.loads(artifact.evidence_path.read_text(encoding="utf-8"))
     assert len(evidence["proposals"]) == len(artifact.run.proposals)
     assert evidence["restorations"] == [list(point.values) for point in artifact.run.restorations]
+
+
+def test_a_run_that_stops_still_leaves_what_it_measured(tmp_path: Path, monkeypatch):
+    """Measured on this machine: a run measured five stints and stopped on a
+    sixth it could not measure, and because the evidence was written once at
+    the end, forty minutes of driving left nothing behind."""
+    space = _space()
+    evidence_path = tmp_path / "evidence.json"
+    written: list[dict] = []
+
+    def measurement(point, _session, confidence):
+        if evidence_path.exists():
+            written.append(json.loads(evidence_path.read_text(encoding="utf-8")))
+        if len(written) >= 2:
+            raise RuntimeError("the session could not be started")
+        return Measurement(point, 70.0, 0.01, 8, confidence)
+
+    monkeypatch.setattr(
+        "acautotune.optimization.session.measurement_from_session", measurement
+    )
+    import pytest
+
+    with pytest.raises(RuntimeError, match="could not be started"):
+        optimize(
+            space,
+            apply_setup=lambda _point: None,
+            drive_session=lambda _point: object(),
+            predictor=lambda point: Prediction(70.0, 0.01),
+            setup_path=tmp_path / "best.ini",
+            evidence_path=evidence_path,
+            max_evaluations=4,
+        )
+
+    assert evidence_path.exists(), "the measured stints left nothing behind"
+    document = json.loads(evidence_path.read_text(encoding="utf-8"))
+    assert document["partial"] is True
+    assert len(document["measurements"]) >= 1
+    # Everything already on disk while the run was going was marked partial.
+    assert all(item["partial"] for item in written)

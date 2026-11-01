@@ -150,6 +150,7 @@ class StructuredOptimizer:
         confidence: float = 0.95,
         assumptions: Iterable[str] = (),
         explore_unmeasured: bool = False,
+        on_measured=None,
     ) -> None:
         if max_evaluations < 1:
             raise SearchSpaceError("the search budget must include the baseline")
@@ -168,6 +169,7 @@ class StructuredOptimizer:
         self.confidence = confidence
         self.assumptions = tuple(assumptions)
         self.explore_unmeasured = explore_unmeasured
+        self.on_measured = on_measured
 
     def _next_proposal(
         self,
@@ -273,6 +275,8 @@ class StructuredOptimizer:
                 seen.add(measured.point)
                 measurements_by_point[measured.point] = measured
                 _observe_prediction_model(self.predictor, measured)
+                if self.on_measured is not None:
+                    self.on_measured(measured)
 
                 if measured.mean_lap_s < current_measurement.mean_lap_s:
                     current = measured.point
@@ -314,6 +318,8 @@ class StructuredOptimizer:
                     else:
                         measurements_by_point[measured.point] = measured
                         _observe_prediction_model(self.predictor, measured)
+                        if self.on_measured is not None:
+                            self.on_measured(measured)
             restore(current)
 
         measurements = list(measurements_by_point.values())

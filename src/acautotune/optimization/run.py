@@ -48,6 +48,20 @@ def optimize(
     if explore_unmeasured is None:
         explore_unmeasured = bool(regions)
     evaluator = SessionEvaluator(space, apply_setup, drive_session, confidence=confidence)
+    evidence_path.parent.mkdir(parents=True, exist_ok=True)
+    seen: list[Measurement] = []
+
+    def remember(measurement: Measurement) -> None:
+        """Write what has been measured before the next stint, not only after.
+
+        Measured on this machine: a run measured five stints and then stopped
+        on a sixth it could not measure, and because the evidence was written
+        once at the end, all of that driving left nothing behind. A run in
+        progress is evidence in progress.
+        """
+        seen.append(measurement)
+        _write_evidence(evidence_path, seen, space, setup_path, metadata or {}, partial=True)
+
     optimizer = StructuredOptimizer(
         space,
         predictor,
@@ -61,15 +75,35 @@ def optimize(
         # coverage: for a bound provider, to tighten the certificate; for a
         # bootstrap run, to gather what an envelope will be built from.
         explore_unmeasured=explore_unmeasured,
+        on_measured=remember,
     )
     run = optimizer.run(regions)
     write_setup(setup_path, space.setup_for(run.incumbent.point))
-    evidence_path.parent.mkdir(parents=True, exist_ok=True)
     evidence_path.write_text(
         json.dumps(_evidence(run, space, setup_path, metadata or {}), indent=2) + "\n",
         encoding="utf-8",
     )
     return OptimizationArtifact(setup_path, evidence_path, run)
+
+
+def _write_evidence(
+    path: Path,
+    measurements: list[Measurement],
+    space: SearchSpace,
+    setup_path: Path,
+    metadata: dict[str, object],
+    *,
+    partial: bool,
+) -> None:
+    """Write the evidence gathered so far, marked while a run is still going."""
+    document = {
+        **metadata,
+        "car_id": space.car_id,
+        "setup_path": str(setup_path),
+        "measurements": [_measurement(measurement) for measurement in measurements],
+        "partial": partial,
+    }
+    path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
 
 
 def _evidence(
