@@ -13,7 +13,6 @@ from .search import (
     SetupPoint,
     certify,
 )
-
 from .telemetry import UnmeasurableSession
 
 
