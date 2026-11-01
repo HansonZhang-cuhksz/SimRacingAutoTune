@@ -4987,3 +4987,27 @@ validation, the measurement path, the run's control of when a stint happens
 and the setup file it leaves are the real ones. The suite is green and ruff
 is clean. Nothing here has driven the game: the first live run is the
 owner's to make.
+
+### The run hands over the best setup, not the last one
+
+The first version wrote out whatever the car stood in when the budget ran
+out, which is the wrong artifact: a model making five changes will usually
+make one of them worse, and the file would hand the driver a slower car than
+the run had already found.
+
+The run now keeps an incumbent (`ADR-0068`, amendment). After each measured
+stint it compares the stint with the best so far by the lap the game
+counted, and separates stints the clock cannot tell apart by the number of
+symptoms the car reported -- the order `optimize` uses when the clock stops
+speaking. A stint that is not better has its change put back through the
+channel before the next prescription, by a `restore` that is the program's
+own act and does not arm the one-change gate, since the value restored is
+one the car was already measured on. The verdict goes back to the model with
+the measurement, and the file at the end carries the incumbent's values.
+Every stint -- its change, lap times, symptoms, whole setup -- is written to
+`var/agent/<car>__<track>-evidence.json` beside the transcript.
+
+Checked: three new tests (a slower change is put back and not handed over, a
+faster one is, and the evidence file carries what was measured), and the
+earlier run tests updated where they had encoded the old rule. Full suite
+green, ruff clean.
