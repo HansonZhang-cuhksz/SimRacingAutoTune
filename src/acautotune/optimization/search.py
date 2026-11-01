@@ -246,8 +246,21 @@ class SearchSpace:
 
     def transitions_to(self, target: SetupPoint) -> tuple[Transition, ...]:
         """Build an ordered, one-parameter path from the fitted setup."""
+        return self.transitions_from(self.baseline, target)
+
+    def transitions_from(
+        self, start: SetupPoint, target: SetupPoint
+    ) -> tuple[Transition, ...]:
+        """Build an ordered, one-parameter path from `start` to `target`.
+
+        The axes are walked in the hard tuning order, so a multi-parameter
+        move is still reached one legal change at a time from wherever the
+        car actually is — which is what lets the search go measure a far
+        corner of the grid without breaking the discipline.
+        """
+        self.validate(start)
         self.validate(target)
-        current = self.baseline
+        current = start
         transitions: list[Transition] = []
         for index, _axis in enumerate(self.axes):
             if current.values[index] == target.values[index]:

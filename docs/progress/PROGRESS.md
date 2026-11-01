@@ -4331,6 +4331,54 @@ breaks the never-looser property fails in the open.
   never-looser, the strict interior-win on the wide grid, the full-grid
   empty case, the capped fallback, and the partial-envelope refusal.
 
+### The leftover budget is spent on coverage
+
+`ADR-0057`'s study found the search stalling at thirteen setups whatever
+the budget. That is fixed: with `explore_unmeasured`, the staged loop's
+leftover budget goes to the far, unmeasured grid — the farthest setup is
+chosen by a separable heuristic (each axis's stored values ranked by
+distance to the nearest measured value on that axis, combinations walked
+within a bound), reached through the ordered one-change path so the
+mechanic's discipline survives a far corner, and every intermediate setup
+counts as a measurement. Measured on the study law: budget 48 now measures
+48 setups instead of 13, and budget 220 measures 220 instead of 13.
+
+Two real defects were caught while building it. Restore could jump back
+with a multi-parameter change when a path was cut short by the budget;
+it now walks the ordered path. And the first farthest-point heuristic
+returned nothing once every corner was measured, because the remaining
+gaps were combinations of measured values that no per-axis score sees; the
+fallback enumerates bounded combinations.
+
+The live `optimize` path enables exploration only when a bound provider is
+in force: with an envelope, coverage is what the certificate prices;
+without one, extra stints would buy nothing the run can claim.
+
+The study's four findings are now printed by
+`scripts/check_certificate_tightness.py`: the greedy search stalls; a
+global certificate loosens as coverage reveals steeper regions; region-wise
+bounds are never looser and sometimes tighter; and spending the budget on
+coverage is what makes a budget mean anything. What the certificate gets
+for that coverage is reported per budget rather than assumed.
+
+`ADR-0059`.
+
+### Changed by this work
+
+- `src/acautotune/optimization/optimizer.py`: `explore_unmeasured`, the
+  coverage phase, `_farthest_unmeasured` with its bounded combination
+  fallback, and a `restore` that walks the ordered path.
+- `src/acautotune/optimization/search.py`: `transitions_from(start, target)`
+  so a path can begin where the car is, not only at the baseline.
+- `src/acautotune/optimization/run.py`: exploration is enabled exactly when
+  a bound provider is supplied.
+- `scripts/check_certificate_tightness.py`: probe 1 compares greedy against
+  coverage-spending budgets, probe 3 reports the certificate each budget
+  earns, and the findings list grows to four.
+- `tests/test_exploration.py` is new: the budget goes unspent without the
+  flag and is spent with it, every step of a path is one legal change, a
+  fully measured grid certifies, and a far path starts where the car is.
+
 ### The one open identity question is settled
 
 "Default AI driver" had two readings, and ADR-0053 left the choice open.

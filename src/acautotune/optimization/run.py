@@ -46,6 +46,10 @@ def optimize(
         epsilon_s=epsilon_s,
         confidence=confidence,
         assumptions=assumptions,
+        # Leftover budget only has somewhere to go when a bound provider can
+        # use the coverage. Without one, the run is a best-measured search
+        # and driving extra stints buys nothing it can claim.
+        explore_unmeasured=bool(regions),
     )
     run = optimizer.run(regions)
     write_setup(setup_path, space.setup_for(run.incumbent.point))

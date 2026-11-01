@@ -69,6 +69,53 @@ Evaluator = Callable[[SetupPoint], Measurement]
 RegionProvider = Callable[[tuple[Measurement, ...]], Iterable[RegionBound]]
 
 
+def _farthest_unmeasured(
+    space: SearchSpace, measured: set[SetupPoint]
+) -> SetupPoint | None:
+    """An unmeasured setup as far as possible from everything measured.
+
+    The true farthest point would need the whole grid materialised, which
+    the search never does — a real car's grid is far too large. The
+    separable score used here is a lower bound on the distance to the
+    nearest measured setup (each axis contributes at least its own
+    distance to the nearest measured value on that axis), and it is
+    maximised, per axis, at one of the axis's endpoints. The result is a
+    coverage choice, not a prediction: it says where the evidence is
+    thinnest, and the path discipline does the reaching.
+    """
+    if len(measured) >= space.candidate_count:
+        return None
+
+    def distance_on(axis_index: int, stored: float) -> float:
+        axis = space.axes[axis_index]
+        physical = axis.parameter.to_physical(stored)
+        measured_values = {point.values[axis_index] for point in measured}
+        return min(
+            abs(physical - axis.parameter.to_physical(value)) for value in measured_values
+        )
+
+    # Rank each axis's stored values by distance to the nearest measured
+    # value on that axis. The extreme corners win per axis, but when even
+    # the corners are measured the remaining gaps are combinations of
+    # measured values — invisible to any per-axis score — so the fallback
+    # below walks combinations of the top-ranked values, bounded so the
+    # grid itself is never materialised.
+    ranked = [
+        sorted(axis.stored_values, key=lambda stored: -distance_on(index, stored))[:4]
+        for index, axis in enumerate(space.axes)
+    ]
+    if math.prod(len(candidates) for candidates in ranked) > 4096:
+        ranked = [candidates[:1] for candidates in ranked]
+
+    from itertools import product
+
+    for combo in product(*ranked):
+        point = SetupPoint(tuple(combo))
+        if point not in measured:
+            return point
+    return None
+
+
 def _observe_prediction_model(predictor: Predictor, measurement: Measurement) -> None:
     """Give an adaptive predictor the evidence it has just measured."""
     observe = getattr(predictor, "observe", None)
@@ -97,6 +144,7 @@ class StructuredOptimizer:
         epsilon_s: float = 0.0,
         confidence: float = 0.95,
         assumptions: Iterable[str] = (),
+        explore_unmeasured: bool = False,
     ) -> None:
         if max_evaluations < 1:
             raise SearchSpaceError("the search budget must include the baseline")
@@ -114,6 +162,7 @@ class StructuredOptimizer:
         self.epsilon_s = epsilon_s
         self.confidence = confidence
         self.assumptions = tuple(assumptions)
+        self.explore_unmeasured = explore_unmeasured
 
     def _next_proposal(
         self,
@@ -164,14 +213,20 @@ class StructuredOptimizer:
             return measured
 
         def restore(point: SetupPoint) -> None:
-            """Put the car back at the incumbent through one legal change."""
+            """Put the car back at the incumbent through legal single changes.
+
+            The path is walked one parameter at a time in the hard tuning
+            order, so a restore after an exploration path was cut short by
+            the budget still moves the car in the discipline it is meant to
+            keep.
+            """
             nonlocal physical_point
             if physical_point == point:
                 return
-            self.space.single_change(physical_point, point)
-            evaluate(point)
+            for transition in self.space.transitions_from(physical_point, point):
+                evaluate(transition.after)
+                physical_point = transition.after
             restorations.append(point)
-            physical_point = point
 
         for stage in self.space.stages:
             stalled = 0
@@ -199,6 +254,31 @@ class StructuredOptimizer:
             restore(current)
             if len(measurements_by_point) >= self.max_evaluations:
                 break
+
+        measurements = list(measurements_by_point.values())
+        if self.explore_unmeasured:
+            # The staged loop stops when improvements dry up, and a budget
+            # raised past that point used to go unspent (the tightness study
+            # measured exactly this). What the certificate needs priced is
+            # the far, unmeasured grid, so the leftover budget goes there:
+            # the farthest unmeasured setup from everything already measured
+            # is reached through the ordered one-change path, measured, and
+            # the next farthest point is picked from the enlarged set.
+            while len(measurements_by_point) < self.max_evaluations:
+                target = _farthest_unmeasured(self.space, set(measurements_by_point))
+                if target is None:
+                    break
+                for transition in self.space.transitions_from(physical_point, target):
+                    if len(measurements_by_point) >= self.max_evaluations:
+                        break
+                    measured = evaluate(transition.after)
+                    physical_point = transition.after
+                    if measured.point in measurements_by_point:
+                        restorations.append(measured.point)
+                    else:
+                        measurements_by_point[measured.point] = measured
+                        _observe_prediction_model(self.predictor, measured)
+            restore(current)
 
         measurements = list(measurements_by_point.values())
         incumbent = min(measurements, key=lambda measurement: measurement.mean_lap_s)

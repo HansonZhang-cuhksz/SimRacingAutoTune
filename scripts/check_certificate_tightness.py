@@ -177,23 +177,31 @@ def main() -> int:
     print(f"the grid: {space.candidate_count} setups, spread {spread:.3f} s")
     print()
 
-    print("probe 1: the greedy search against its own budget")
-    print(f"{'budget':>8} {'measured':>9}")
+    print("probe 1: the greedy search against its own budget, with and without "
+          "spending the leftover on coverage")
+    print(f"{'budget':>8} {'greedy':>8} {'greedy+coverage':>16}")
     for budget in BUDGETS:
-        optimizer = StructuredOptimizer(
-            space,
-            _predictor(space),
-            lambda point: _evaluate(space, point),
-            max_evaluations=budget,
-            max_non_improving_per_stage=3,
-            confidence=0.99,
-        )
-        run = optimizer.run()
-        print(f"{budget:>8} {run.evaluated_count:>9}")
+        greedy = 0
+        for explore in (False, True):
+            optimizer = StructuredOptimizer(
+                space,
+                _predictor(space),
+                lambda point: _evaluate(space, point),
+                max_evaluations=budget,
+                max_non_improving_per_stage=3,
+                confidence=0.99,
+                explore_unmeasured=explore,
+            )
+            run = optimizer.run()
+            if explore:
+                print(f"{budget:>8} {greedy:>8} {run.evaluated_count:>16}")
+            else:
+                greedy = run.evaluated_count
     print(
         "the greedy search stops at the same place whatever the budget: once "
-        "the stages stop improving, leftover budget goes unspent. Tightness "
-        "cannot be bought this way."
+        "the stages stop improving, leftover budget went unspent (ADR-0057). "
+        "With coverage spending (ADR-0059) the same budget measures more of "
+        "the grid, which is what a certificate prices."
     )
     print()
 
@@ -221,26 +229,44 @@ def main() -> int:
             f"{epsilon_global:>9.3f} s {epsilon_region:>10.3f} s  {note}"
         )
 
+    print("probe 3: what spending the budget on coverage buys the certificate")
+    print(f"{'budget':>8} {'measured':>9} {'epsilon':>10}  note")
+    for budget in BUDGETS:
+        optimizer = StructuredOptimizer(
+            space,
+            _predictor(space),
+            lambda point: _evaluate(space, point),
+            max_evaluations=budget,
+            max_non_improving_per_stage=3,
+            confidence=0.99,
+            explore_unmeasured=True,
+        )
+        run = optimizer.run()
+        try:
+            epsilon, note = _judge(space, run.measurements, truth_lap, spread)
+        except SearchSpaceError as error:
+            print(f"{budget:>8} {run.evaluated_count:>9} {'-':>10}  refused: {error}")
+            continue
+        print(f"{budget:>8} {run.evaluated_count:>9} {epsilon:>9.3f} s  {note}")
+
     print()
     print(
-        "the three findings:\n"
+        "the four findings:\n"
         "  1. the greedy search stops at the same place whatever the budget;\n"
-        "     leftover budget goes unspent once the stages stop improving.\n"
-        "  2. coverage does not tighten a global certificate. Measuring the far\n"
-        "     corners reveals where the law is steepest, and one Lipschitz\n"
-        "     constant per axis must price that region everywhere; the estimate\n"
-        "     rises (here the pressure constant doubles) and the certificate\n"
-        "     loosens. The earlier, tighter-looking epsilon was interpolating\n"
-        "     near the optimum, where the local slope is small.\n"
+        "     leftover budget went unspent (ADR-0057).\n"
+        "  2. coverage does not tighten a global certificate by itself.\n"
+        "     Measuring the far corners reveals where the law is steepest,\n"
+        "     and one Lipschitz constant per axis must price that region\n"
+        "     everywhere; the estimate rises and the certificate loosens.\n"
+        "     The earlier, tighter-looking epsilon was interpolating near\n"
+        "     the optimum, where the local slope is small.\n"
         "  3. region-wise bounds (ADR-0058) are never looser and sometimes\n"
-        "     strictly tighter — the unit grid shows a clear win when the\n"
-        "     binding gaps are interior — but on this law they track the\n"
-        "     global bound at every coverage level, because the binding\n"
-        "     unmeasured neighbourhood keeps touching the grid's edges,\n"
-        "     where both providers price at the same reach. Tightness lives\n"
-        "     where the law is steepest; bounds granularity decides who\n"
-        "     prices it, and only after those corners are measured does the\n"
-        "     remainder get cheap."
+        "     strictly tighter, but on this law they track the global bound\n"
+        "     because the binding neighbourhood keeps touching the edges.\n"
+        "  4. spending the budget on coverage (ADR-0059) is what makes the\n"
+        "     budget mean something: the same stint count measures far more\n"
+        "     of the grid instead of stalling, and probe 3 reports what the\n"
+        "     certificate gets for it."
     )
     return 0
 
