@@ -36,11 +36,11 @@ ENV_PROBE_TIMEOUT_S = "ACAUTOTUNE_NVIDIA_PROBE_TIMEOUT_S"
 BASE_URL = "https://integrate.api.nvidia.com/v1"
 #: How long one model may take before the chain moves on, in seconds.
 #:
-#: Measured on this machine on 2026-11-01: a three-word question took the
-#: chain's four models 300 s (never came back), 16 s, 2 s and 58 s. A real
-#: turn carries the system prompt, seven tool schemas and a stint's
-#: measurements, so the budget has to be several times a short answer's.
-TIMEOUT_S = 300.0
+#: Measured on this machine on 2026-11-01: the chain's models answered a
+#: three-word question in 2 s, 16 s, 58 s and 86 s, and a real agent turn --
+#: the system prompt, the tool schemas and a stint's measurements -- in 295 s.
+#: The budget has to clear the real turn, not the short one.
+TIMEOUT_S = 600.0
 #: How long the liveness probe may take, in seconds.
 #:
 #: One of the chain's models is slow and variable: measured on this machine
@@ -204,10 +204,23 @@ class NvidiaClient:
                 if model not in self._slow:
                     self._slow.append(model)
                 continue
-            return _reply_of(data, model)
+            reply = _reply_of(data, model)
+            if not reply.tool_calls and not reply.text.strip():
+                # The model answered with nothing at all: measured on this
+                # machine on 2026-11-01, one of the chain's models spent its
+                # whole token budget thinking and returned neither words nor a
+                # tool call. That is not an answer, and the next model in the
+                # chain is asked.
+                if model not in self._slow:
+                    self._slow.append(model)
+                continue
+            if self._chosen is None:
+                self._chosen = model
+            return reply
         raise EveryModelTimedOut(
-            "every model in the chain timed out after "
-            f"{self._timeout_s:.0f} seconds each: {', '.join(self._slow)}. "
+            "no model in the chain answered within "
+            f"{self._timeout_s:.0f} seconds each: "
+            f"{', '.join(self._slow) if self._slow else 'none of them'}. "
             "The run is stopped; check the network or the NVIDIA endpoint and run it again."
         )
 

@@ -34,7 +34,11 @@ from .tools import Toolkit
 
 #: How many turns one stint's prescription gets before the run stops: the
 #: measurement has to be worth the drive it costs.
-TURNS_PER_STINT = 3
+#:
+#: Measured on this machine on 2026-11-01: the agent read the car's
+#: parameters, read the setup, searched the web twice and prescribed on its
+#: third turn. Three turns was the edge of that, so the budget is wider.
+TURNS_PER_STINT = 6
 
 
 class AutotuneError(RuntimeError):

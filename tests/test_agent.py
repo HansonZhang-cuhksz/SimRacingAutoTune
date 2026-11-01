@@ -236,6 +236,29 @@ def test_a_probe_that_finds_nobody_is_not_the_end_of_the_run() -> None:
     assert reply.model == "first-model"
 
 
+def test_a_model_that_answers_with_nothing_is_not_an_answer() -> None:
+    """One of the chain's models spends its whole budget thinking and says
+    nothing: neither words nor a tool call. That is not an answer, and the
+    next model in the chain is asked."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if body["model"] == "empty-model":
+            return httpx.Response(200, json=_completion("", None))
+        return httpx.Response(200, json=_completion("here is the change"))
+
+    client = NvidiaClient(
+        api_key=KEY,
+        chain=("empty-model", "worded-model"),
+        timeout_s=5.0,
+        probe_timeout_s=5.0,
+        transport=httpx.MockTransport(handler),
+    )
+    reply = client.complete([{"role": "user", "content": "hi"}])
+    assert reply.model == "worded-model"
+    assert reply.text == "here is the change"
+
+
 def test_a_model_that_answers_the_probe_is_asked_first_from_then_on() -> None:
     """The probe does not reorder the owner's chain: the first that answers
     is the first that is asked, and the rest follow in the owner's order."""
@@ -274,7 +297,7 @@ def test_no_model_answering_at_all_stops_the_run() -> None:
         probe_timeout_s=5.0,
         transport=httpx.MockTransport(handler),
     )
-    with pytest.raises(EveryModelTimedOut, match="every model in the chain timed out"):
+    with pytest.raises(EveryModelTimedOut, match="no model in the chain answered"):
         client.complete([{"role": "user", "content": "hi"}])
 
 
