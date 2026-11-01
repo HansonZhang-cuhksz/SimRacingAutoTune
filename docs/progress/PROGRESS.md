@@ -4467,6 +4467,47 @@ agreeing with the certificate.
 - `tests/test_optimization_certificate_provider.py` gains the test that a
   run asked for no tolerance certifies its tightest claim.
 
+### The first live attempt: what a real car and a real menu actually do
+
+The owner authorised a live run. Preparing it found two blockers, one of
+which is the tool's and one of which is the machine's.
+
+**The tool's: a real car has fifty parameters.** The Z4 GT3 declares 50,
+and `SearchSpace.from_car` refused the whole car because twelve stored
+values sit outside their declarations — four cambers in tenths of a degree
+and eight fast-damper click indices beyond the declaration's own count.
+Those are the stored-unit anomalies `ADR-0005` recorded and PLAN Q5 left
+open. A run now names its search domain (`--parameters`, `ADR-0062`), and
+the certificate records it as an assumption so a claim about four
+adjustments cannot read as a claim about the car. The pressure domain the
+first run asks for builds: four axes, 1 336 336 candidate setups.
+
+**The machine's: the game resumes an online session.** `--launch` started
+the game, and the menu sequence pressed Drive — but Assetto Corsa resumed
+its previous session, which is an online server: the screen showed
+`Connecting to 101.34.216.148:9601 TCP` and an F1 2026 Miami mod loading,
+then `Failed to launch the race — Failed to connect: handshake failed`.
+Drive is the right button; the session behind it is not ours. That
+configuration lives in the owner's Documents folder, which this tool will
+not modify (R8), so the practice session has to be started by the owner.
+
+Also visible in that attempt: the game's window could not always be
+brought to the front while another program held the foreground, which the
+tool reports by name rather than pressing keys into whatever has focus.
+
+### Changed by this work
+
+- `src/acautotune/optimization/search.py`: `from_car` takes `keys`, the
+  search domain, with named refusals for undeclared and empty domains.
+- `src/acautotune/cli.py`: `optimize --parameters` and `envelope
+  --parameters`, and the domain recorded in the certificate's assumptions.
+- `src/acautotune/web/worker.py`: the page's run names no domain, so it
+  searches the whole car exactly as before.
+- `tests/test_the_search_domain.py` is new: the domain holds only its
+  parameters in the tuning order, the rest of the setup is untouched, an
+  undeclared or empty domain is refused, and a parameter outside the domain
+  need not be readable in the fitted setup.
+
 ### The one open identity question is settled
 
 "Default AI driver" had two readings, and ADR-0053 left the choice open.
