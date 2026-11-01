@@ -4379,6 +4379,43 @@ for that coverage is reported per budget rather than assumed.
   flag and is spent with it, every step of a path is one legal change, a
   fully measured grid certifies, and a far path starts where the car is.
 
+### A certified epsilon inside the grid's own spread, without exhaustive search
+
+The tightness study found the region-wise provider collapsing: coverage
+spreading measures every axis value early, and the run partition — which
+splits only at unmeasured values — becomes one box, tracking the global
+bound exactly. A fixed cell partition does not care what was measured, and
+it wins at every evidence level measured: 3.061 s to 1.446 s at 21 setups,
+3.173 s to 0.913 s at 109, 3.182 s to 0.791 s at 189. At 220 of 256 setups
+the certified epsilon is 0.620 s against a grid whose entire spread is
+1.130 s — a near-optimality claim inside half the grid's own range, earned
+on 86 % of the setups rather than all of them.
+
+Because a certificate's epsilon is set by its weakest region and every
+candidate partition is sound, the provider no longer assumes which
+partition is better: `tightest_region_bounds` computes the run partition
+and the two- and three-deep cell partitions and returns the one whose
+weakest region promises the most. The live optimize path and the envelope
+command's reported epsilon both use it, so the number a driver sees is the
+number a run holding that envelope would certify.
+
+`ADR-0060`.
+
+### Changed by this work
+
+- `src/acautotune/optimization/bounds.py`: the `cells` partition and
+  `tightest_region_bounds`, with the box-count cap and the single-region
+  fallback unchanged.
+- `src/acautotune/optimization/envelope.py` and `src/acautotune/cli.py`:
+  `certifiable_epsilon` and the live bound provider use the tightest
+  sound partition.
+- `scripts/check_certificate_tightness.py`: probe 2 compares the run
+  partition against the tightest, probe 3 reports the ladder under
+  coverage spending, and the findings list grows to five.
+- `tests/test_optimization_regionwise_bounds.py` gains the collapse test
+  and the tightest-partition test; the envelope test derives its gap from
+  the same provider the code uses.
+
 ### The one open identity question is settled
 
 "Default AI driver" had two readings, and ADR-0053 left the choice open.

@@ -141,7 +141,7 @@ def lipschitz_region_bounds(
     )
 
 
-def regionwise_lipschitz_bounds(
+def tightest_region_bounds(
     space: SearchSpace,
     measurements: tuple[Measurement, ...],
     sensitivities_s_per_unit: Mapping[str, float],
@@ -149,29 +149,88 @@ def regionwise_lipschitz_bounds(
     noise_radius_s: float = 0.0,
     max_regions: int = 4096,
 ) -> tuple[RegionBound, ...]:
+    """The candidate partition whose weakest region promises the most.
+
+    Three partitions are sound for any evidence — split at the measured
+    values, and fixed cells two and three deep — and which one refines
+    depends on the shape the search left behind. Rather than hardcode a
+    choice the evidence should make, each is computed and the one with the
+    highest weakest-region lower bound is returned: a certificate's epsilon
+    is set by its weakest region, so that is the number to compare, and
+    every candidate is sound, so the winner is sound too.
+
+    Measured on the study law (`scripts/check_certificate_tightness.py`):
+    the run partition collapses to a single box as soon as coverage touches
+    every axis value, while fixed cells keep refining, and the certified
+    epsilon falls from 3.2 s to 0.93 s at 160 of 256 setups measured.
+    """
+    candidates: list[tuple[RegionBound, ...]] = []
+    runs = regionwise_lipschitz_bounds(
+        space,
+        measurements,
+        sensitivities_s_per_unit,
+        noise_radius_s=noise_radius_s,
+        max_regions=max_regions,
+    )
+    if runs:
+        candidates.append(runs)
+    for cells in (2, 3):
+        found = regionwise_lipschitz_bounds(
+            space,
+            measurements,
+            sensitivities_s_per_unit,
+            noise_radius_s=noise_radius_s,
+            max_regions=max_regions,
+            cells=cells,
+        )
+        if found:
+            candidates.append(found)
+    if not candidates:
+        return ()
+    return max(candidates, key=lambda regions: min(r.lower_bound_s for r in regions))
+
+
+def regionwise_lipschitz_bounds(
+    space: SearchSpace,
+    measurements: tuple[Measurement, ...],
+    sensitivities_s_per_unit: Mapping[str, float],
+    *,
+    noise_radius_s: float = 0.0,
+    max_regions: int = 4096,
+    cells: int | None = None,
+) -> tuple[RegionBound, ...]:
     """Bound every unmeasured box of the grid with its own anchored constant.
 
     The single-region envelope (`lipschitz_region_bounds`) must price the
     steepest region of the law everywhere, so it is loose far from the
-    measurements. This provider instead splits each axis's stored grid into
-    runs at the measured values and bounds each unmeasured box of the
-    resulting partition on its own: every anchor offers
+    measurements. This provider instead bounds each box of a partition of
+    the grid on its own: every anchor offers
     ``mean - radius - noise - weighted reach to the box's corners``, the
     strongest offer wins, and the reach is exact because the maximum
     weighted distance from a point to a box is attained at a corner. The
     boxes partition the whole grid, so the counts cover every unmeasured
     setup exactly and `certify` can check completeness.
 
-    The number of boxes is the product of the per-axis run counts, which
-    grows with the measured values on every axis at once. When it passes
-    `max_regions` the provider falls back to the single conservative
-    region, which is always sound and never tight; the caller learns which
-    happened from the region names.
+    Two partitions are available, and which one refines depends on the
+    evidence. The default splits each axis at the measured values, which
+    refines only where an axis value was never measured — the shape a
+    sparse, clustered search leaves behind. `cells` instead splits every
+    axis into a fixed number of contiguous groups whatever was measured,
+    which is the shape coverage-spreading leaves behind: it measures every
+    axis value early, the run partition then collapses to one box, and only
+    a fixed cell grid still has small boxes to price.
+
+    The number of boxes is the product of the per-axis group counts. When
+    it passes `max_regions` the provider falls back to the single
+    conservative region, which is always sound and never tight; the caller
+    learns which happened from the region names.
     """
     if noise_radius_s < 0.0 or not math.isfinite(noise_radius_s):
         raise SearchSpaceError("the noise radius must be finite and non-negative")
     if max_regions < 1:
         raise SearchSpaceError("at least one region must be allowed")
+    if cells is not None and cells < 1:
+        raise SearchSpaceError("a cell partition needs at least one cell per axis")
     sensitivities = _normalise_sensitivities(sensitivities_s_per_unit)
     if set(sensitivities) != set(space.keys):
         raise SearchSpaceError("a Lipschitz envelope must name every car parameter")
@@ -186,24 +245,48 @@ def regionwise_lipschitz_bounds(
     if unexplored < 1:
         return ()
 
-    # Per axis, split the stored grid into maximal runs of measured values
-    # and runs of unmeasured ones. Runs on an axis alternate by construction.
-    runs_per_axis: list[list[tuple[tuple[float, ...], bool]]] = []
-    for index, axis in enumerate(space.axes):
-        measured_values = {point.values[index] for point in found}
-        runs: list[tuple[tuple[float, ...], bool]] = []
-        current: list[float] = []
-        current_flag: bool | None = None
-        for stored in axis.stored_values:
-            flag = stored in measured_values
-            if current_flag is None or flag == current_flag:
-                current.append(stored)
-            else:
-                runs.append((tuple(current), current_flag))
-                current = [stored]
-            current_flag = flag
-        runs.append((tuple(current), current_flag if current_flag is not None else False))
-        runs_per_axis.append(runs)
+    if cells is None:
+        # Per axis, split the stored grid into maximal runs of measured
+        # values and runs of unmeasured ones; runs alternate by construction.
+        runs_per_axis: list[list[tuple[tuple[float, ...], bool]]] = []
+        for index, axis in enumerate(space.axes):
+            measured_values = {point.values[index] for point in found}
+            runs: list[tuple[tuple[float, ...], bool]] = []
+            current: list[float] = []
+            current_flag: bool | None = None
+            for stored in axis.stored_values:
+                flag = stored in measured_values
+                if current_flag is None or flag == current_flag:
+                    current.append(stored)
+                else:
+                    runs.append((tuple(current), current_flag))
+                    current = [stored]
+                current_flag = flag
+            runs.append((tuple(current), current_flag if current_flag is not None else False))
+            runs_per_axis.append(runs)
+    else:
+        runs_per_axis = []
+        for axis in space.axes:
+            values = axis.stored_values
+            groups = min(cells, len(values))
+            runs_per_axis.append(
+                [
+                    (
+                        tuple(
+                            values[
+                                index * len(values) // groups : (index + 1) * len(values) // groups
+                            ]
+                        ),
+                        False,
+                    )
+                    for index in range(groups)
+                ]
+            )
+        # Every value must land in exactly one group; the integer split above
+        # covers all of them because groups <= len(values).
+        runs_per_axis = [
+            [(run[0], run[1]) for run in runs if run[0]] for runs in runs_per_axis
+        ]
 
     box_count = math.prod(len(runs) for runs in runs_per_axis)
     if box_count > max_regions:

@@ -8,6 +8,7 @@ from acautotune.ac.setups import SetupValues
 from acautotune.optimization.bounds import (
     lipschitz_region_bounds,
     regionwise_lipschitz_bounds,
+    tightest_region_bounds,
 )
 from acautotune.optimization.search import Measurement, SearchSpace, certify
 
@@ -185,3 +186,54 @@ def test_regionwise_bounds_refuse_a_partial_envelope():
             _five_points(space),
             {"PRESSURE_LF": 0.4},
         )
+
+
+def test_a_cell_partition_refines_where_the_run_partition_collapses():
+    """Coverage-spreading measures every axis value early, so the run
+    partition becomes a single box. Fixed cells keep small boxes to price,
+    and the bound is strictly stronger there."""
+    space = _wide_space()
+    measurements = (
+        _measured(space, 0.0, 0.0, 70.0, radius=0.0),
+        _measured(space, 3.0, 0.0, 70.9, radius=0.0),
+        _measured(space, 0.0, 3.0, 71.0, radius=0.0),
+        _measured(space, 3.0, 3.0, 71.9, radius=0.0),
+        _measured(space, 1.0, 1.0, 70.4, radius=0.0),
+        _measured(space, 2.0, 2.0, 70.8, radius=0.0),
+    )
+    sensitivities = {"PRESSURE_LF": 0.3, "SPRING_RATE_LF": 0.5}
+
+    runs = regionwise_lipschitz_bounds(space, measurements, sensitivities)
+    cells = regionwise_lipschitz_bounds(space, measurements, sensitivities, cells=2)
+
+    # Every value of every axis is measured, so the run partition has one box.
+    assert len(runs) == 1
+    assert sum(region.candidate_count for region in cells) == (
+        space.candidate_count - len(measurements)
+    )
+    assert len(cells) > len(runs)
+    assert min(region.lower_bound_s for region in cells) > min(
+        region.lower_bound_s for region in runs
+    )
+
+
+def test_the_tightest_partition_is_the_one_with_the_strongest_weakest_region():
+    space = _wide_space()
+    measurements = (
+        _measured(space, 0.0, 0.0, 70.0, radius=0.0),
+        _measured(space, 3.0, 3.0, 71.9, radius=0.0),
+        _measured(space, 1.0, 1.0, 70.4, radius=0.0),
+    )
+    sensitivities = {"PRESSURE_LF": 0.3, "SPRING_RATE_LF": 0.5}
+
+    chosen = tightest_region_bounds(space, measurements, sensitivities)
+    candidates = [
+        regionwise_lipschitz_bounds(space, measurements, sensitivities),
+        regionwise_lipschitz_bounds(space, measurements, sensitivities, cells=2),
+        regionwise_lipschitz_bounds(space, measurements, sensitivities, cells=3),
+    ]
+    best = max(min(region.lower_bound_s for region in found) for found in candidates)
+    assert min(region.lower_bound_s for region in chosen) == pytest.approx(best)
+    assert sum(region.candidate_count for region in chosen) == (
+        space.candidate_count - len(measurements)
+    )

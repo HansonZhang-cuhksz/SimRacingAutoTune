@@ -437,7 +437,7 @@ def certifiable_epsilon(
     about the untested. That gap *is* the smallest epsilon a run holding this
     envelope could claim. None when there is nothing measured to certify.
     """
-    from .bounds import lipschitz_region_bounds
+    from .bounds import tightest_region_bounds
     from .search import certify
 
     found = tuple(measurements)
@@ -445,7 +445,7 @@ def certifiable_epsilon(
         return None
     for measurement in found:
         space.validate(measurement.point)
-    regions = lipschitz_region_bounds(
+    regions = tightest_region_bounds(
         space, found, sensitivities, noise_radius_s=noise_radius_s
     )
     confidence = min(measurement.confidence for measurement in found)

@@ -1692,7 +1692,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     from .optimization.bayesian import GaussianResidualPredictor
     from .optimization.bounds import (
         load_validated_sensitivity_envelope,
-        regionwise_lipschitz_bounds,
+        tightest_region_bounds,
     )
     from .optimization.predictor import PhysicsPrior
     from .optimization.pricing import make_pricer
@@ -1756,7 +1756,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             return 1
 
         def regions(measurements):
-            return regionwise_lipschitz_bounds(
+            return tightest_region_bounds(
                 space,
                 tuple(measurements),
                 sensitivities,

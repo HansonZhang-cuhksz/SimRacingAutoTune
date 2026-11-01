@@ -7,6 +7,7 @@ from tests.test_optimizer import _space
 from acautotune.optimization.bounds import (
     lipschitz_region_bounds,
     load_validated_sensitivity_envelope,
+    tightest_region_bounds,
 )
 from acautotune.optimization.envelope import (
     build_envelope,
@@ -416,12 +417,13 @@ def test_the_certifiable_epsilon_is_the_incumbents_worst_against_the_bound():
         space, measurements, document["sensitivities"]
     )
 
-    # The gap is the incumbent's slowest plausible lap against the strongest
-    # promise the evidence makes about everything it did not measure.
+    # The gap is the incumbent's slowest plausible lap against the best claim
+    # anything unmeasured still allows — the weakest region's promise, since
+    # a faster setup can only exist where the bound is most permissive.
     incumbent = min(measurements, key=lambda measurement: measurement.mean_lap_s)
-    regions = lipschitz_region_bounds(space, measurements, document["sensitivities"])
-    strongest_promise = max(region.lower_bound_s for region in regions)
-    assert epsilon == pytest.approx(incumbent.upper_s - strongest_promise)
+    regions = tightest_region_bounds(space, measurements, document["sensitivities"])
+    fastest_still_possible = min(region.lower_bound_s for region in regions)
+    assert epsilon == pytest.approx(incumbent.upper_s - fastest_still_possible)
 
 
 def test_certifiable_epsilon_needs_measurements():
