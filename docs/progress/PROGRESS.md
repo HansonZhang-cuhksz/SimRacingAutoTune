@@ -5246,6 +5246,22 @@ Clicking "Find optimal setup" launched Assetto Corsa and completed the driving s
 - `tests/test_the_gui.py`: Added `test_global_optimize_error_filtering_ignores_display_cleanup()` verifying error extraction ignores display restoration logs.
 
 
+## 2026-11-03 -- fix: correct repository root resolution for optimization evidence in web worker
+
+Clicking "Find optimal setup" in the web UI for the Cadillac CT5-V Blackwing completed the optimization and generated the setup, but raised the error:
+`[Errno 2] No such file or directory: 'C:\Users\zshha\Documents\SimRacingAutoTune\src\var\optimization\cadillac_ct5v_blackwing_c__magione.json'`.
+
+### Root Cause
+
+`src/acautotune/web/worker.py` used `Path(__file__).resolve().parents[2]` to construct paths into the `var/` directory. Because `worker.py` is nested three levels under `src/` (`src/acautotune/web/worker.py`), `.parents[2]` resolved to `<repo>/src` rather than `<repo>`, pointing paths to `src/var/` instead of `var/`. Consequently, when `_run_global_optimize` completed and attempted to read `evidence_path`, it failed with `FileNotFoundError` even though the optimization succeeded and wrote the setup and evidence to `var/optimization/`.
+
+### What changed in the code
+
+- `src/acautotune/web/worker.py`: Defined `_REPO_ROOT = Path(__file__).resolve().parents[3]`, pointing cleanly to the repository root. Replaced all occurrences of `Path(__file__).resolve().parents[2]` for `var/optimization`, `var/envelopes`, and `var/agent` with `_REPO_ROOT`.
+- `tests/test_the_gui.py`: Added `test_global_optimize_reads_evidence_from_repo_root()` verifying that `_run_global_optimize` finds and reads evidence from the true repo root without raising `FileNotFoundError`, and correctly updates page state.
+- Simulated end-to-end "find optimal setup" execution, verifying that `autotune-result.ini` and evidence JSON are correctly generated and that page state completes with `stage: done: best_measured` and `error: ""`.
+
+
 
 
 

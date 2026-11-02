@@ -286,3 +286,48 @@ def test_global_optimize_error_filtering_ignores_display_cleanup(monkeypatch, tm
     assert state.run.error is not None
     assert "optimization stopped: a setup needs at least 4 steady laps" in state.run.error
     assert "display settings are back" not in state.run.error
+
+
+def test_global_optimize_reads_evidence_from_repo_root(monkeypatch, tmp_path) -> None:
+    import json
+
+    from acautotune.paths import AcPaths
+    from acautotune.web import worker
+    from acautotune.web.state import PageState
+
+    paths = AcPaths(
+        install_root=tmp_path / "ac",
+        documents_root=tmp_path / "docs",
+        content_manager=None,
+    )
+    state = PageState()
+    car_id = "test_car_root"
+    track_id = "test_track_root"
+
+    evidence_dir = worker._REPO_ROOT / "var" / "optimization"
+    evidence_dir.mkdir(parents=True, exist_ok=True)
+    evidence_file = evidence_dir / f"{car_id}__{track_id}.json"
+    evidence_data = {
+        "car_id": car_id,
+        "track_id": track_id,
+        "incumbent": {"mean_lap_s": 73.456, "point": [23.0]},
+        "certificate": {"status": "best_measured", "reason": "simulated test"},
+    }
+    evidence_file.write_text(json.dumps(evidence_data), encoding="utf-8")
+
+    try:
+        def fake_cmd_optimize(args):
+            return 0
+
+        monkeypatch.setattr("acautotune.cli.cmd_optimize", fake_cmd_optimize)
+        monkeypatch.setattr("acautotune.web.worker._build_the_envelope", lambda *a, **k: None)
+
+        worker._run_global_optimize(state, paths, car_id, track_id, 8)
+
+        assert state.run.running is False
+        assert state.run.error == ""
+        assert state.run.stage == "done: best_measured"
+        assert state.run.best_s == 73.456
+        assert state.run.log == str(evidence_file)
+    finally:
+        evidence_file.unlink(missing_ok=True)

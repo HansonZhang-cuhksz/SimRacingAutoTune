@@ -17,6 +17,8 @@ from pathlib import Path
 
 from .state import PageState, locked
 
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
 #: How wide a sweep the one-click optimizer drives, either side of the value
 #: the car is running. Three values bracket a minimum on both sides when one
 #: is there, and the sweep's own yardstick says when they do not.
@@ -78,7 +80,7 @@ def _build_the_envelope(paths, car_id: str, track_id: str) -> Path | None:
     and not claiming more.
     """
     evidence_file = (
-        Path(__file__).resolve().parents[2]
+        _REPO_ROOT
         / "var"
         / "optimization"
         / f"{car_id}__{track_id}.json"
@@ -121,7 +123,7 @@ def _build_the_envelope(paths, car_id: str, track_id: str) -> Path | None:
     if status != 0:
         return None
     target = (
-        Path(__file__).resolve().parents[2]
+        _REPO_ROOT
         / "var"
         / "envelopes"
         / f"{car_id}__{track_id}.json"
@@ -248,7 +250,7 @@ def _run_global_optimize(
                 reason = "the global optimizer did not produce a setup"
             raise RuntimeError(reason)
         evidence_path = (
-            Path(__file__).resolve().parents[2]
+            _REPO_ROOT
             / "var"
             / "optimization"
             / f"{car_id}__{track_id}.json"
@@ -502,7 +504,7 @@ def _agent_say(paths, car_id: str, track_id: str, message: str, state: PageState
             ),
         )
         transcript = (
-            Path(__file__).resolve().parents[2]
+            _REPO_ROOT
             / "var"
             / "agent"
             / f"web__{car_id}__{track_id or 'generic'}.json"
