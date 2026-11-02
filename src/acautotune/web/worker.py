@@ -386,35 +386,6 @@ def _newest_log() -> Path | None:
     return logs[-1] if logs else None
 
 
-def start_chat(state: PageState, candidates, message: str, material_factory) -> None:
-    """Answer one message from the driver on a worker thread."""
-
-    def _run() -> None:
-        with locked():
-            state.chat.thinking = True
-            state.chat.said.append({"who": "you", "text": message})
-        try:
-            reply, used = _answer(candidates, message, material_factory())
-            with locked():
-                state.chat.said.append(
-                    {"who": "mechanic", "text": reply, "model": used.model}
-                )
-        except Exception as error:
-            with locked():
-                state.chat.said.append({"who": "mechanic", "text": f"error: {error}"})
-        finally:
-            with locked():
-                state.chat.thinking = False
-
-    threading.Thread(target=_run, daemon=True).start()
-
-
-def _answer(candidates, message: str, facts):
-    from acautotune.assistant.answer import answer
-
-    return answer(candidates, message, facts)
-
-
 #: The agent conversations the page has opened, one per car and track. A
 #: conversation is kept, because one that forgot what it did would do it
 #: again.

@@ -84,11 +84,7 @@
   </div>
 
   <div class="side">
-    <div class="chat-head"><strong>Mechanic</strong>
-      <label class="hint"><input type="checkbox" id="chat-agent"> agent mode:
-        it reads and changes the car and drives stints itself</label>
-      <div class="hint" id="chat-hint">Describe the car, or say <em>drive</em> to
-        have it driven and measured again.</div></div>
+    <div class="chat-head"><strong>Mechanic</strong></div>
     <div class="chat-log" id="chat-log"></div>
     <div class="chat-input">
       <input id="chat-text" placeholder="the car pushes on turn-in...">
@@ -172,17 +168,11 @@ async function sendChat() {
   const text = $("chat-text").value.trim(); if (!text) return;
   $("chat-text").value = "";
   const r = await postJSON("/api/chat", {
-    message:text, car:$("car").value, track:$("track").value,
-    agent:$("chat-agent").checked});
+    message:text, car:$("car").value, track:$("track").value});
   if (r.error) addMsg("mechanic", r.error);
 }
 $("chat-send").onclick = sendChat;
 $("chat-text").onkeydown = e => { if (e.key === "Enter") sendChat(); };
-$("chat-agent").onchange = () => {
-  $("chat-hint").textContent = $("chat-agent").checked
-    ? "Agent mode: ask for changes in your words and it makes them. It reads the car, drives the stints itself, and reports what came of each change."
-    : "Describe the car, or say drive to have it driven and measured again.";
-};
 
 async function poll() {
   const s = await getJSON("/api/state");

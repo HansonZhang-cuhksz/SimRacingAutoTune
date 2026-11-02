@@ -36,7 +36,6 @@ def _paths():
 
 class _Handler(BaseHTTPRequestHandler):
     state: PageState
-    candidates: list
 
     def log_message(self, *args):  # keep the console clean
         pass
@@ -130,35 +129,14 @@ class _Handler(BaseHTTPRequestHandler):
             return
         car = str(body.get("car", ""))
         track = str(body.get("track", ""))
-        if body.get("agent"):
-            if not car or not track:
-                self._send_json(
-                    {"error": "a car and a track are needed to talk with the agent"},
-                    400,
-                )
-                return
-            worker.start_agent_chat(self.state, _paths(), car, track, message)
-            self._send_json({"started": True})
-            return
-        if not self.candidates:
+        if not car or not track:
             self._send_json(
-                {
-                    "error": "no model can answer: the machine's provider "
-                    "configuration has no provider with a real key"
-                },
-                503,
+                {"error": "a car and a track are needed to talk with the mechanic"},
+                400,
             )
             return
-        car = str(body.get("car", ""))
-        track = str(body.get("track", ""))
-        worker.start_chat(
-            self.state, self.candidates, message,
-            lambda: _build_facts(car, track),
-        )
+        worker.start_agent_chat(self.state, _paths(), car, track, message)
         self._send_json({"started": True})
-
-    def _material_for(self):
-        return _build_facts()
 
     def _save_profile(self, body: dict) -> None:
         car = str(body.get("car", ""))
@@ -258,58 +236,9 @@ def _write_profile(paths, car: str, track: str, name: str, values: dict) -> Path
     return target
 
 
-def _build_facts(car_id: str, track_id: str):
-    """The facts the model is given, from the newest session of this car here.
-
-    Without a session the facts are empty and the model is told so, rather
-    than inventing numbers: an answer built on nothing it was given is a guess
-    dressed as a measurement.
-    """
-    from ..assistant.facts import Material, for_the_driver
-    from ..telemetry.features import analyse
-    from ..telemetry.ingest import read_log
-
-    log = _newest_log()
-    if log is None:
-        return for_the_driver(Material(car_id=car_id, measurements=(), evidence=(), laps=0))
-    try:
-        data = read_log(log)
-    except Exception:
-        return for_the_driver(Material(car_id=car_id, measurements=(), evidence=(), laps=0))
-    session = analyse(data)
-    measurements = []
-    if session.best_lap_s is not None:
-        measurements.append(("best_lap_s", session.best_lap_s))
-    if session.median_lap_s is not None:
-        measurements.append(("median_lap_s", session.median_lap_s))
-    evidence = [f"best lap {session.best_lap_s:.3f} s"] if session.best_lap_s else []
-    return for_the_driver(
-        Material(
-            car_id=car_id,
-            measurements=tuple(measurements),
-            evidence=tuple(evidence),
-            laps=len(session.valid_laps),
-        )
-    )
-
-
-def _newest_log() -> Path | None:
-    from acautotune.cli import _telemetry_folder
-
-    logs = sorted(_telemetry_folder().glob("*.csv"), key=lambda p: p.stat().st_mtime)
-    return logs[-1] if logs else None
-
-
-def build_candidates() -> list:
-    from ..assistant.client import LlmSettings
-
-    return LlmSettings.candidates()
-
-
 def main() -> int:
-    candidates = build_candidates()
     state = PageState()
-    handler = type("Handler", (_Handler,), {"state": state, "candidates": candidates})
+    handler = type("Handler", (_Handler,), {"state": state})
     server = ThreadingHTTPServer((HOST, PORT), handler)
     print(f"the GUI is at http://{HOST}:{PORT} -- open it in a browser")
     try:

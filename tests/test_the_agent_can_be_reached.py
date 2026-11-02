@@ -79,7 +79,7 @@ def test_the_assistant_still_needs_its_session(capsys) -> None:
 def client(tmp_path, monkeypatch):
     """A live server on an ephemeral port, with the game's own data."""
     state = PageState()
-    handler = type("Handler", (server._Handler,), {"state": state, "candidates": []})
+    handler = type("Handler", (server._Handler,), {"state": state})
     httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
@@ -102,10 +102,10 @@ def _post(client, path, payload):
     return response.status, body
 
 
-def test_the_page_sends_an_agent_message_to_the_agent(
+def test_the_page_sends_a_message_to_the_agent(
     client, monkeypatch
 ) -> None:
-    """Agent mode on the page reaches the agent's conversation, not the assistant.
+    """The mechanic chat on the page reaches the agent's conversation.
 
     Stood in for: the worker's own work, which would start the game. What
     the route is asked for is what it passes on.
@@ -115,11 +115,7 @@ def test_the_page_sends_an_agent_message_to_the_agent(
     def fake_agent(state, paths, car, track, message):
         seen.append((car, track, message))
 
-    def fake_chat(*args, **kwargs):
-        raise AssertionError("a message in agent mode is not the assistant's")
-
     monkeypatch.setattr(worker, "start_agent_chat", fake_agent)
-    monkeypatch.setattr(worker, "start_chat", fake_chat)
 
     status, body = _post(
         client,
@@ -128,7 +124,6 @@ def test_the_page_sends_an_agent_message_to_the_agent(
             "message": "make it turn in better",
             "car": "bmw_z4_gt3",
             "track": "magione",
-            "agent": True,
         },
     )
 
@@ -138,6 +133,6 @@ def test_the_page_sends_an_agent_message_to_the_agent(
 
 def test_agent_mode_needs_a_car_and_a_track(client) -> None:
     """The agent acts on one car on one track, so it asks for both."""
-    status, body = _post(client, "/api/chat", {"message": "hello", "agent": True})
+    status, body = _post(client, "/api/chat", {"message": "hello"})
     assert status == 400
     assert "car and a track" in body["error"]

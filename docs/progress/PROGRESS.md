@@ -5147,3 +5147,19 @@ Four refinements were made and verified across the agentic tuning and conversati
 3. **Session heartbeat lifecycle and desktop isolation.** `autotune()` now guarantees `toolkit._stop_the_heartbeat()` in a `finally:` block so background heartbeat threads do not leak. `screen.py` adds `_ensure_default_desktop()`, enabling `EnumWindows` and window management to find the game on the interactive user desktop even when invoked from an isolated desktop session.
 4. **Live conversation verified end-to-end with the real NVIDIA model.** Tested `Conversation` against `minimaxai/minimax-m3.1-flash`: the agent inspected the car parameters via `list_parameters`, read the running setup via `get_current_setup`, analysed front pressure and camber, and conversed with the user as an expert race engineer.
 
+
+## 2026-11-02 -- web UI: consolidate mechanic chat to pure race engineer agent
+
+The non-agent chat mode, the agent mode checkbox, and the mode descriptions were removed from the web interface, making the mechanic sidebar operate exclusively as an interactive AI race engineer agent that inspects telemetry, diagnoses the car, adjusts setups, and drives stints.
+
+### What changed in the code
+
+- `src/acautotune/web/page.html`: Removed `<input type="checkbox" id="chat-agent">`, the agent checkbox label, the hint text, and the onchange listener. Updated `sendChat()` to send `{message, car, track}` directly without the `agent` flag.
+- `src/acautotune/web/server.py`: `/api/chat` validates that `car` and `track` are selected (returning HTTP 400 if either is missing) and immediately invokes `worker.start_agent_chat()`. Removed legacy non-agent chat machinery (`candidates`, `_build_facts()`, `_material_for()`, and `build_candidates()`).
+- `src/acautotune/web/worker.py`: Removed unused `start_chat()` and `_answer()` legacy non-agent worker routines.
+- `tests/test_the_agent_can_be_reached.py`: Updated `test_the_page_sends_a_message_to_the_agent` and `test_agent_mode_needs_a_car_and_a_track` to verify that all web chat messages route directly to the agent and require car and track.
+- `tests/test_the_gui.py`: Updated `test_the_chat_refuses_without_car_and_track` to check HTTP 400 when car and track are missing, and removed obsolete `candidates` handler setup.
+
+All 920 unit and integration tests pass, and `ruff` checks pass cleanly.
+
+

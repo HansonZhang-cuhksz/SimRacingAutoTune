@@ -30,9 +30,7 @@ pytestmark = pytest.mark.skipif(
 def client(tmp_path, monkeypatch):
     """A live server on an ephemeral port, so the routes run for real."""
     state = PageState()
-    handler = type(
-        "Handler", (server._Handler,), {"state": state, "candidates": []}
-    )
+    handler = type("Handler", (server._Handler,), {"state": state})
     httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
@@ -153,9 +151,7 @@ def test_the_optimize_refuses_a_second_run_while_one_is_live(client, monkeypatch
     state = PageState()
     with state_module.locked():
         state.run.running = True
-    handler = type(
-        "Handler", (server._Handler,), {"state": state, "candidates": []}
-    )
+    handler = type("Handler", (server._Handler,), {"state": state})
     httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     code, body = _post(
@@ -209,7 +205,7 @@ def test_the_sweep_values_bracket_the_value_the_car_runs() -> None:
     assert 2 <= len(values) <= 3
 
 
-def test_the_chat_refuses_without_a_model(client) -> None:
+def test_the_chat_refuses_without_car_and_track(client) -> None:
     code, body = _post(client, "/api/chat", {"message": "hello"})
-    assert code == 503
-    assert "no model" in body["error"]
+    assert code == 400
+    assert "car and a track" in body["error"]
