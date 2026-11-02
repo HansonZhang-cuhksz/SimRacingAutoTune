@@ -40,13 +40,13 @@ from ..telemetry.features import SessionAnalysis
 SIGNIFICANCE = 2.0
 
 
-#: How long a lap may spend below racing speed and still be the car on the
+#: How long a lap may spend below crawling speed and still be the car on the
 #: track, in seconds.
 #:
-#: Measured on this machine: the racing laps of this car spent 0.64 to 0.92
-#: seconds below sixty kilometres an hour -- the slowest corner -- and the
-#: laps down the pit lane spent 7.5 to 7.6. Two seconds sits between the two
-#: with room on both sides.
+#: Racing laps across cars and tracks spend 0 seconds below thirty kilometres
+#: an hour, while a car standing still in the pits or spinning on track spends
+#: multiple seconds below it. Two seconds sits between the two with room on
+#: both sides.
 PIT_LAP_SLOW_S = 2.0
 
 

@@ -256,3 +256,33 @@ def test_optimize_endpoint_starts_global_search(client, monkeypatch) -> None:
     assert status == 200
     assert body.get("started") is True
     assert started_args == [("bmw_z4_gt3", "magione", 8)]
+
+
+def test_global_optimize_error_filtering_ignores_display_cleanup(monkeypatch, tmp_path) -> None:
+    from acautotune.paths import AcPaths
+    from acautotune.web import worker
+    from acautotune.web.state import PageState
+
+    paths = AcPaths(
+        install_root=tmp_path / "ac",
+        documents_root=tmp_path / "docs",
+        content_manager=None,
+    )
+    state = PageState()
+
+    def fake_cmd_optimize(args):
+        from acautotune import cli
+
+        cli.console.print("optimization stopped: a setup needs at least 4 steady laps")
+        cli.console.print("the owner's display settings are back")
+        return 1
+
+    monkeypatch.setattr("acautotune.cli.cmd_optimize", fake_cmd_optimize)
+    monkeypatch.setattr("acautotune.web.worker._build_the_envelope", lambda *a, **k: None)
+
+    worker._run_global_optimize(state, paths, "abarth500", "magione", 8)
+
+    assert state.run.running is False
+    assert state.run.error is not None
+    assert "optimization stopped: a setup needs at least 4 steady laps" in state.run.error
+    assert "display settings are back" not in state.run.error

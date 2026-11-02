@@ -2163,7 +2163,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     finally:
         channel.write_drive(False)
         rig.close()
-        if not _a_session_opened(paths, args):
+        if _STARTED_THE_GAME:
             _close_the_game_this_process_started()
         _give_the_session_back()
         _give_the_display_back()
@@ -2709,8 +2709,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
         # this machine, a stint that had finished going on past a hundred
         # laps. This is in the `finally` so that a run that fails, or that is
         # interrupted, hands the car back too.
-        if not _a_session_opened(paths, args):
-            _close_the_game_this_process_started()
+        _close_the_game_this_process_started()
         _give_the_session_back()
         _give_the_display_back()
         channel.write_drive(False)
@@ -3080,8 +3079,7 @@ def cmd_sweep(args: argparse.Namespace) -> int:
             "[dim]the car is handed back to the game, so it stops lapping[/]"
         )
         session_control.close()
-        if not _a_session_opened(paths, args):
-            _close_the_game_this_process_started()
+        _close_the_game_this_process_started()
         _give_the_session_back()
         _give_the_display_back()
 
@@ -4485,8 +4483,7 @@ def _drive_and_measure_again(
         return talk
 
     finally:
-        if not _a_session_opened(paths, args):
-            _close_the_game_this_process_started()
+        _close_the_game_this_process_started()
         _give_the_session_back()
         _give_the_display_back()
 
@@ -5172,8 +5169,7 @@ def cmd_drive(args: argparse.Namespace) -> int:
             "[dim]the car is handed back to the game, so it stops lapping[/]"
         )
         session_control.close()
-        if not _a_session_opened(paths, args):
-            _close_the_game_this_process_started()
+        _close_the_game_this_process_started()
         _give_the_session_back()
         _give_the_display_back()
 

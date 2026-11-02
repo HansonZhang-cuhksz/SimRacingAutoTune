@@ -465,13 +465,13 @@ def _commit_row(lap_counts: list[float | None], boundary: int, limit: int) -> in
     return None
 
 
-#: Below this the car is not lapping, in kilometres an hour.
+#: Below this the car is crawling or stopped, in kilometres an hour.
 #:
-#: A lap of the car on the track drops below it only into the slowest corner,
-#: for a fraction of a second. A lap that came down the pit lane or that
-#: stopped sits below it for seconds. Measured on this machine the two do not
-#: come near each other, so the time spent below it tells them apart.
-RACING_SPEED_KMH = 60.0
+#: A lap of the car on the track never drops below this even into the slowest
+#: hairpin of a tight circuit (which for slow road cars is 40 to 50 km/h).
+#: A lap where the car stopped, spun or sat in the pits sits below it for
+#: seconds. The time spent below it tells them apart across every car class.
+RACING_SPEED_KMH = 30.0
 
 IMPACT_G = 4.0
 """Acceleration beyond this is a contact, not driving.

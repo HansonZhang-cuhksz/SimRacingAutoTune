@@ -136,6 +136,15 @@ class StintRecord:
             return True
         if verdict == "worse":
             return False
+        my_steady = len(self.measurement.get("steady_laps_s") or ())
+        their_steady = len(other.measurement.get("steady_laps_s") or ())
+        if (
+            self.best_lap_s is not None
+            and other.best_lap_s is not None
+            and self.best_lap_s >= other.best_lap_s
+            and my_steady < their_steady
+        ):
+            return False
         if mine is not None and theirs is not None and abs(mine - theirs) > 1e-6:
             return mine < theirs
         if self.symptom_count != other.symptom_count:

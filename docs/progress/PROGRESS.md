@@ -5225,6 +5225,27 @@ When "Find optimal setup" was activated, `cmd_optimize` launched Assetto Corsa (
 - All 54 unit and integration tests across GUI, screen automation, catalog, and agent pass cleanly.
 
 
+## 2026-11-03 -- fix: car-adaptive crawl speed threshold, error extraction, and game process lifecycle
+
+Clicking "Find optimal setup" launched Assetto Corsa and completed the driving stint, but raised the notification `Optimizer: global search: vehicle prior and adaptive model the owner's display settings are back`, leaving the game stalled on track without producing a setup.
+
+### Root Causes
+
+1. **False "stopped" lap classification**: `RACING_SPEED_KMH` in `src/acautotune/telemetry/features.py` was hardcoded to `60.0 km/h` and `PIT_LAP_SLOW_S` in `src/acautotune/diagnosis/pace.py` was `2.0 s`. Slow road cars (e.g. Abarth 500) negotiate the tightest corners at Magione at ~46 km/h, spending 6.7 seconds below 60 km/h on every racing lap. This caused `steady_laps()` to mark every lap as "stopped", providing 0 steady laps and triggering `UnmeasurableSession: a setup needs at least 4 steady laps; the session provided 0`.
+2. **Masked error reason in web worker**: In `src/acautotune/web/worker.py`, `_run_global_optimize` took `lines[-1]` of `capture.getvalue()` on failure. Because `cmd_optimize` restores display settings in `finally:` by printing `"the owner's display settings are back"`, that harmless cleanup message masked the actual error message.
+3. **Stalled game left running**: In `src/acautotune/cli.py`, `_close_the_game_this_process_started()` in `finally:` was guarded by `if not _a_session_opened(paths, args):`. When an error aborted the run mid-session, the autopilot was disengaged (`write_drive(False)`), and because `_a_session_opened` was True, the game window was left running with the car stalled on track in a 640x360 window.
+
+### What changed in the code
+
+- `src/acautotune/telemetry/features.py`: Changed `RACING_SPEED_KMH` from `60.0` to `30.0 km/h`. Across all car classes and circuits, normal cornering apex speeds remain above 40 km/h, while actual pit stops, spins, and stalls drop to 0-15 km/h for multiple seconds.
+- `src/acautotune/diagnosis/pace.py`: Clarified crawling speed threshold comments and documentation.
+- `src/acautotune/agent/autotune.py`: In `StintRecord.beats()`, prevented a stint with fewer steady laps from beating an incumbent on mean lap time when its best lap was slower.
+- `src/acautotune/web/worker.py`: Filtered out cleanup messages (`the owner's display settings are back`, `written`, `certificate:`, etc.) when extracting failure reasons, ensuring the actual `optimization stopped:` reason is surfaced.
+- `src/acautotune/cli.py`: Called `_close_the_game_this_process_started()` when `_STARTED_THE_GAME` is True upon exiting `cmd_optimize`, ensuring automated runs close the game window they launched and restore machine state cleanly.
+- `tests/test_optimization_telemetry.py`: Added `test_road_car_hairpin_laps_are_steady_laps()` verifying road car hairpin cornering laps are recognized as steady laps.
+- `tests/test_the_gui.py`: Added `test_global_optimize_error_filtering_ignores_display_cleanup()` verifying error extraction ignores display restoration logs.
+
+
 
 
 

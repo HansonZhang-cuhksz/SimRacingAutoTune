@@ -225,7 +225,27 @@ def _run_global_optimize(
             cli.console = old_console
         if result != 0:
             lines = [line.strip() for line in capture.getvalue().splitlines() if line.strip()]
-            reason = lines[-1] if lines else "the global optimizer did not produce a setup"
+            cleanup_prefixes = (
+                "the owner's display settings are back",
+                "the game session file is back",
+                "the game this run started has been closed",
+                "the session was let go",
+                "written ",
+                "evidence: ",
+                "certificate: ",
+                "certificate reason: ",
+            )
+            filtered = [
+                line for line in lines
+                if not any(line.startswith(prefix) for prefix in cleanup_prefixes)
+            ]
+            stopped_lines = [line for line in filtered if "optimization stopped:" in line]
+            if stopped_lines:
+                reason = stopped_lines[-1]
+            elif filtered:
+                reason = filtered[-1]
+            else:
+                reason = "the global optimizer did not produce a setup"
             raise RuntimeError(reason)
         evidence_path = (
             Path(__file__).resolve().parents[2]
