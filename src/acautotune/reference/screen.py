@@ -236,29 +236,42 @@ def is_the_game(hwnd: int) -> bool:
     return title == GAME_TITLE
 
 
-def _ensure_default_desktop() -> None:
-    """Ensure this thread looks at the interactive desktop when running in an isolated desktop."""
-    try:
-        hdesk = _user32.OpenDesktopW("default", 0, False, 0x01FF)
-        if hdesk:
-            _user32.SetThreadDesktop(hdesk)
-    except Exception:
-        pass
+def _scan_windows_desktop_tolerant(collector) -> list:
+    """Enumerate windows matching a collector callback, checking the current desktop first,
+    and falling back to the interactive 'default' desktop when running in an isolated desktop.
+    """
+    found = collector()
+    if found:
+        return found
+    current_hdesk = _user32.GetThreadDesktop(_kernel32.GetCurrentThreadId())
+    hdesk_def = _user32.OpenDesktopW("default", 0, False, 0x01FF)
+    if hdesk_def:
+        try:
+            if _user32.SetThreadDesktop(hdesk_def):
+                found = collector()
+                if found:
+                    return found
+        finally:
+            if not found and current_hdesk:
+                _user32.SetThreadDesktop(current_hdesk)
+    return found
 
 
 def windows_of(program: str) -> list[int]:
     """Every visible window owned by the program of that name."""
-    _ensure_default_desktop()
-    found: list[int] = []
+    def _scan() -> list[int]:
+        found: list[int] = []
 
-    @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
-    def each(hwnd, _lparam):
-        if _user32.IsWindowVisible(hwnd) and the_program_behind(hwnd) == program:
-            found.append(int(hwnd))
-        return True
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+        def each(hwnd, _lparam):
+            if _user32.IsWindowVisible(hwnd) and the_program_behind(hwnd) == program:
+                found.append(int(hwnd))
+            return True
 
-    _user32.EnumWindows(each, 0)
-    return found
+        _user32.EnumWindows(each, 0)
+        return found
+
+    return _scan_windows_desktop_tolerant(_scan)
 
 
 def game_windows() -> list[int]:
@@ -268,17 +281,19 @@ def game_windows() -> list[int]:
     window of its own before it draws its interface, and a key sent to the
     small one is a key the menu never sees.
     """
-    _ensure_default_desktop()
-    found: list[int] = []
+    def _scan() -> list[int]:
+        found: list[int] = []
 
-    @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
-    def each(hwnd, _lparam):
-        if _user32.IsWindowVisible(hwnd) and is_the_game(hwnd):
-            found.append(int(hwnd))
-        return True
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+        def each(hwnd, _lparam):
+            if _user32.IsWindowVisible(hwnd) and is_the_game(hwnd):
+                found.append(int(hwnd))
+            return True
 
-    _user32.EnumWindows(each, 0)
-    return found
+        _user32.EnumWindows(each, 0)
+        return found
+
+    return _scan_windows_desktop_tolerant(_scan)
 
 
 def visible_windows() -> list[tuple[int, str, str]]:
@@ -287,17 +302,19 @@ def visible_windows() -> list[tuple[int, str, str]]:
     This is what a person would look at to see what is open, and it is what
     the tool says when it cannot find the game: the list of what was there.
     """
-    _ensure_default_desktop()
-    found: list[tuple[int, str, str]] = []
+    def _scan() -> list[tuple[int, str, str]]:
+        found: list[tuple[int, str, str]] = []
 
-    @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
-    def each(hwnd, _lparam):
-        if _user32.IsWindowVisible(hwnd):
-            found.append((int(hwnd), title_of(hwnd), the_program_behind(hwnd)))
-        return True
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+        def each(hwnd, _lparam):
+            if _user32.IsWindowVisible(hwnd):
+                found.append((int(hwnd), title_of(hwnd), the_program_behind(hwnd)))
+            return True
 
-    _user32.EnumWindows(each, 0)
-    return found
+        _user32.EnumWindows(each, 0)
+        return found
+
+    return _scan_windows_desktop_tolerant(_scan)
 
 
 def _area(hwnd: int) -> int:

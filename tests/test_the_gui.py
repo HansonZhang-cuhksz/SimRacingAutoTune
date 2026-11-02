@@ -241,3 +241,18 @@ def test_envelope_before_the_run_skips_when_evidence_missing() -> None:
     )
     result = _envelope_before_the_run(args)
     assert result is None
+
+
+def test_optimize_endpoint_starts_global_search(client, monkeypatch) -> None:
+    started_args = []
+
+    def mock_start_global(state, paths, car, track, laps):
+        started_args.append((car, track, laps))
+
+    monkeypatch.setattr("acautotune.web.worker.start_global_optimize", mock_start_global)
+    status, body = _post(
+        client, "/api/optimize", {"car": "bmw_z4_gt3", "track": "magione", "laps": 8}
+    )
+    assert status == 200
+    assert body.get("started") is True
+    assert started_args == [("bmw_z4_gt3", "magione", 8)]

@@ -5209,6 +5209,23 @@ Clicking "Find optimal setup" in the web UI for a car and track combination with
 - `tests/test_the_gui.py`: Added `test_build_the_envelope_skips_when_evidence_missing` and `test_envelope_before_the_run_skips_when_evidence_missing` to verify that both pre-flight checks cleanly return `None` when evidence does not exist.
 
 
+## 2026-11-03 -- fix: desktop-tolerant window discovery for automated stint launch
+
+When "Find optimal setup" was activated, `cmd_optimize` launched Assetto Corsa (`acs.exe`) but timed out after 120 seconds with:
+`the game did not come up within 120 seconds: its window did not appear, so the program has nothing to press Drive on`.
+
+### Root Cause
+
+`_ensure_default_desktop()` in `src/acautotune/reference/screen.py` unconditionally forced the calling thread onto desktop `"default"`. When the web worker thread or background process was running on an isolated desktop session, `subprocess.Popen` launched `acs.exe` on that session's desktop. Calling `_ensure_default_desktop()` permanently stranded the thread on `"default"`, preventing `EnumWindows` from seeing `acs.exe`'s window on the current desktop.
+
+### What changed in the code
+
+- `src/acautotune/reference/screen.py`: Added `_scan_windows_desktop_tolerant` which inspects the thread's current desktop first, and only falls back to `"default"` if no matching windows were found. Restores the original desktop handle if neither yields results. Updated `game_windows()`, `windows_of()`, and `visible_windows()` to use this desktop-tolerant scanning.
+- `tests/test_the_gui.py`: Added `test_optimize_endpoint_starts_global_search` verifying that `/api/optimize` starts global optimization with the requested car, track, and lap count and updates page state.
+- All 54 unit and integration tests across GUI, screen automation, catalog, and agent pass cleanly.
+
+
+
 
 
 
