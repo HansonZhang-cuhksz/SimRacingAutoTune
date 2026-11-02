@@ -12,6 +12,7 @@ from .client import (
     DEFAULT_CHAIN,
     ENV_API_KEY,
     chain_from_environment,
+    http_client,
     key_from_the_machine,
 )
 
@@ -96,7 +97,7 @@ def _endpoint(client: httpx.Client | None) -> Finding:
             where="set the key, then run this check again",
         )
     owner = client is None
-    http = client or httpx.Client(base_url=BASE_URL, timeout=20.0)
+    http = client or http_client(base_url=BASE_URL, timeout=20.0)
     try:
         response = http.get(
             "/models", headers={"Authorization": f"Bearer {key}"}

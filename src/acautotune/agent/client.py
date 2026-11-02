@@ -118,6 +118,22 @@ class ChatReply:
     tool_calls: tuple[ToolCall, ...] = field(default_factory=tuple)
 
 
+def http_client(**kwargs: Any) -> httpx.Client:
+    """An HTTP client that ignores a SOCKS ALL_PROXY when socksio is absent."""
+    try:
+        return httpx.Client(**kwargs)
+    except ImportError:
+        saved = {
+            name: os.environ.pop(name)
+            for name in ("ALL_PROXY", "all_proxy")
+            if name in os.environ
+        }
+        try:
+            return httpx.Client(**kwargs)
+        finally:
+            os.environ.update(saved)
+
+
 class NvidiaClient:
     """The chain of NVIDIA models, asked in order until one answers.
 
@@ -162,7 +178,7 @@ class NvidiaClient:
         self._slow: list[str] = []
         #: The model the probe found, which is asked first from then on.
         self._chosen: str | None = None
-        self._client = httpx.Client(
+        self._client = http_client(
             base_url=BASE_URL,
             timeout=self._timeout_s,
             transport=transport,

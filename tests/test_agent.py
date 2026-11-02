@@ -810,3 +810,45 @@ def test_a_timed_out_chain_stops_the_run(z4, tmp_path) -> None:
     client = ScriptedClient([EveryModelTimedOut("every model timed out")])
     with pytest.raises(EveryModelTimedOut):
         run("tune the car", toolkit, client, tmp_path / "agent.json")
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_a_parameter_stored_in_a_finer_unit_is_adopted_in_list_and_set(
+    z4, monkeypatch
+) -> None:
+    """Camber stored in tenths of a degree (`-27`) is listed and set in tenths (`ADR-0064`)."""
+    from acautotune.ac.setups import SetupValues, write_setup
+    from acautotune.reference import channel as channel_module
+
+    spec, paths = z4
+    monkeypatch.setattr(channel_module, "the_current_setup_for", lambda car_id: None)
+    last = paths.setups_root / "bmw_z4_gt3" / "generic" / "last.ini"
+    last.parent.mkdir(parents=True, exist_ok=True)
+    write_setup(
+        last,
+        SetupValues(
+            values={
+                "CAMBER_LF": -27.0,
+                "CAMBER_RF": -27.0,
+                "CAMBER_LR": -13.0,
+                "CAMBER_RR": -13.0,
+            }
+        ),
+    )
+    toolkit = _toolkit(z4, FakeRig())
+
+    by_key = {item["key"]: item for item in toolkit.list_parameters()["parameters"]}
+    assert by_key["CAMBER_LF"]["stored_min"] == pytest.approx(-50.0)
+    assert by_key["CAMBER_LF"]["stored_max"] == pytest.approx(-5.0)
+    assert by_key["CAMBER_LF"]["stored_scale"] == pytest.approx(0.1)
+
+    changed = toolkit.set_parameter("CAMBER_LF", -28)
+    assert changed["changed"] == "CAMBER_LF"
+    assert changed["before"] == pytest.approx(-27.0)
+    assert changed["stored_value"] == pytest.approx(-28.0)
+    assert changed["physical_value"] == pytest.approx(-2.8)
+
+    restored = toolkit.restore("CAMBER_LF", -27.0)
+    assert restored["restored"] == "CAMBER_LF"
+    assert restored["stored_value"] == pytest.approx(-27.0)
+

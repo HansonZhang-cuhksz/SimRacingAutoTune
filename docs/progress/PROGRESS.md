@@ -5136,3 +5136,14 @@ The owner recorded two binding requirements (`R16`, `R17`, `ADR-0070`):
 - `src/acautotune/cli.py` and `src/acautotune/web/worker.py`: `_reduce_the_display` is idempotent while active and registers `atexit.register(_give_the_display_back)` when applied; `cmd_drive`, `cmd_tune`, `cmd_sweep`, `_drive_and_measure_again`, and `web/worker.py` reduce the display before launching the game and restore `cfg/video.ini` byte for byte in their `finally:` blocks.
 
 The unit and integration tests in `tests/test_agent_autotune.py`, `tests/test_the_car_s_behaviour_steers_the_search.py`, and `tests/test_the_display_is_reduced_for_a_run.py` cover the new dynamic measurements, behavioural judging in `autotune`, multi-step guided search, and display reduction and byte-for-byte restoration.
+
+
+## 2026-11-02 -- steady laps, finer-unit adoption, desktop isolation, and live AI conversation
+
+Four refinements were made and verified across the agentic tuning and conversation layers:
+
+1. **Steady laps exclude out-laps and pit stops in `Toolkit._measure`.** `Toolkit._measure` now calls `steady_laps(stint)` (`..diagnosis.pace`), ensuring that `steady_laps_s`, `mean_steady_s`, `best_lap_s`, and `pace_variation` exclude pit out-laps (`game_lap_number == 1`), stopped laps, and post-stop pull-away laps, falling back to `selection` only when `steady` is empty.
+2. **Finer-unit parameter adoption in the agent toolkit (`ADR-0064`).** `Toolkit._stored_values()`, `Toolkit._adopted_parameter()`, and `_adopted_spec()` reconcile finer-unit parameter families (such as `CAMBER_LF = -27.0` stored in tenths of a degree against a `-5.0..-0.5` degree declaration) so that `list_parameters()`, `set_parameter()`, `restore()`, and `_rule_book_of()` operate on the adopted legal stored scale.
+3. **Session heartbeat lifecycle and desktop isolation.** `autotune()` now guarantees `toolkit._stop_the_heartbeat()` in a `finally:` block so background heartbeat threads do not leak. `screen.py` adds `_ensure_default_desktop()`, enabling `EnumWindows` and window management to find the game on the interactive user desktop even when invoked from an isolated desktop session.
+4. **Live conversation verified end-to-end with the real NVIDIA model.** Tested `Conversation` against `minimaxai/minimax-m3.1-flash`: the agent inspected the car parameters via `list_parameters`, read the running setup via `get_current_setup`, analysed front pressure and camber, and conversed with the user as an expert race engineer.
+

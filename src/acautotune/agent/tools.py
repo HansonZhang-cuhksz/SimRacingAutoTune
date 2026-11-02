@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import dataclasses
 import html
+import math
 import re
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -12,11 +13,12 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 
-from ..ac.cars import CarSpec
+from ..ac.cars import CarSpec, SetupParameter, derive_stored_scale, scaled, unscaled
 from ..ac.setups import SetupValues, last_setup_path, read_setup
 from ..ac.tracks import read_track
 from ..diagnosis.classify import Diagnosis, Symptom, diagnose
 from ..diagnosis.pace import compare as compare_pace
+from ..diagnosis.pace import steady_laps
 from ..diagnosis.playbook import plan as plan_from_playbook
 from ..diagnosis.prescribe import hypotheses
 from ..diagnosis.rules import Signature, default_rules
@@ -29,6 +31,7 @@ from ..telemetry.balance import DAMPER_SHARES, BalanceReport, Corner
 from ..telemetry.balance import measure as measure_balance
 from ..telemetry.features import SessionAnalysis, analyse, corner_columns, select_laps
 from ..telemetry.ingest import TelemetryLog, read_log
+from .client import http_client
 
 # The tunnel the agent acts through.
 #
@@ -204,28 +207,67 @@ class Toolkit:
 
     # -- the car ----------------------------------------------------------
 
+    def _stored_values(self) -> dict[str, float]:
+        current = self.get_current_setup()
+        values = current.get("values")
+        if isinstance(values, dict):
+            return {str(k).upper(): float(v) for k, v in values.items()}
+        return {}
+
+    def _adopted_parameter(
+        self,
+        key: str,
+        values: Mapping[str, float] | None = None,
+    ) -> tuple[SetupParameter, float]:
+        """The parameter in the unit the car's setup actually stores (`ADR-0064`)."""
+        parameter = self.spec.parameter(key)
+        if values is None:
+            values = self._stored_values()
+        stored = values.get(parameter.key)
+        if stored is None or parameter.is_legal(stored):
+            return parameter, 1.0
+        family = parameter.key.rsplit("_", 1)[0]
+        family_values = [
+            val
+            for other, val in values.items()
+            if other == parameter.key or other.rsplit("_", 1)[0] == family
+        ]
+        scale = derive_stored_scale(parameter, family_values)
+        if scale is None:
+            return parameter, 1.0
+        adopted = dataclasses.replace(
+            parameter,
+            minimum=unscaled(parameter.minimum, scale),
+            maximum=unscaled(parameter.maximum, scale),
+            step=1.0,
+        )
+        return adopted, scale
+
     def list_parameters(self) -> dict[str, Any]:
         """Every adjustment the car declares, in the stored representation."""
+        values = self._stored_values()
         parameters = []
         for key in self.spec.parameter_keys:
-            parameter = self.spec.parameter(key)
+            raw = self.spec.parameter(key)
+            parameter, scale = self._adopted_parameter(key, values)
             if parameter.stores_click_index:
                 stored_min, stored_max = 0, parameter.click_count - 1
             else:
                 stored_min, stored_max = parameter.minimum, parameter.maximum
-            parameters.append(
-                {
-                    "key": key,
-                    "name": parameter.name,
-                    "tab": parameter.tab,
-                    "stored_as": "click_index" if parameter.stores_click_index else "physical_value",
-                    "stored_min": stored_min,
-                    "stored_max": stored_max,
-                    "physical_min": parameter.minimum,
-                    "physical_max": parameter.maximum,
-                    "physical_step": parameter.step,
-                }
-            )
+            entry: dict[str, Any] = {
+                "key": key,
+                "name": raw.name,
+                "tab": raw.tab,
+                "stored_as": "click_index" if parameter.stores_click_index else "physical_value",
+                "stored_min": stored_min,
+                "stored_max": stored_max,
+                "physical_min": raw.minimum,
+                "physical_max": raw.maximum,
+                "physical_step": raw.step,
+            }
+            if scale != 1.0:
+                entry["stored_scale"] = scale
+            parameters.append(entry)
         return {"car": self.car_id, "parameters": parameters}
 
     def get_current_setup(self) -> dict[str, Any]:
@@ -258,10 +300,16 @@ class Toolkit:
                 "error": f"{wanted} is not an adjustment this car declares; "
                 "list_parameters names what the car has"
             }
-        parameter = self.spec.parameter(wanted)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return {"error": f"the value has to be a number, not {value!r}"}
         value = float(value)
+        before = self.get_current_setup()
+        before_values = (
+            {str(k).upper(): float(v) for k, v in before["values"].items()}
+            if isinstance(before.get("values"), dict)
+            else {}
+        )
+        parameter, scale = self._adopted_parameter(wanted, before_values)
         if not parameter.is_legal(value):
             if parameter.stores_click_index:
                 legal = f"a whole click index from 0 to {parameter.click_count - 1}"
@@ -273,7 +321,6 @@ class Toolkit:
                 "error": f"one change at a time: {self._pending} was changed and the stint "
                 "that measures it has not run yet; call run_stint first"
             }
-        before = self.get_current_setup()
         self._request += 1
         answer = self.rig.ask(wanted, value, self._request)
         if answer is None:
@@ -281,11 +328,14 @@ class Toolkit:
         if answer.get("result") not in {"applied", "ok"}:
             return {"error": f"the game refused the change: {answer}"}
         self._pending = wanted
+        physical_value = (
+            scaled(value, scale) if scale != 1.0 else parameter.to_physical(value)
+        )
         self._last_change = {
             "key": wanted,
-            "before": before.get("values", {}).get(wanted) if "values" in before else None,
+            "before": before_values.get(wanted) if before_values else None,
             "stored_value": value,
-            "physical_value": parameter.to_physical(value),
+            "physical_value": physical_value,
         }
         # The mark of the measurement: the lap that is in progress now is a
         # lap of both setups, so the laps that count are the ones that begin
@@ -306,7 +356,7 @@ class Toolkit:
         wanted = str(key).strip().upper()
         if not self.spec.has(wanted):
             return {"error": f"{wanted} is not an adjustment this car declares"}
-        parameter = self.spec.parameter(wanted)
+        parameter, _scale = self._adopted_parameter(wanted)
         if not parameter.is_legal(float(value)):
             return {"error": f"{value} is not a legal stored value for {wanted}"}
         self._request += 1
@@ -359,6 +409,7 @@ class Toolkit:
             else:
                 self.rig.wait(self.wait_s, "")
         except DriveError as error:
+            self._stop_the_heartbeat()
             return {"error": str(error)}
         self._launched = True
         return {"session": "open", "car": self.car_id, "track": self.track_id}
@@ -548,7 +599,7 @@ class Toolkit:
 
     def _http(self) -> httpx.Client:
         if self.http is None:
-            self.http = httpx.Client(timeout=30.0)
+            self.http = http_client(timeout=30.0)
         return self.http
 
     def _corners(self) -> tuple[Corner, ...]:
@@ -577,6 +628,23 @@ class Toolkit:
         stint_laps = tuple(lap for lap in analysis.laps if lap.start_row >= from_row)
         stint = dataclasses.replace(analysis, laps=stint_laps)
         selection = select_laps(stint)
+        steady = steady_laps(stint)
+        steady_times = (
+            [round(lap_s, 3) for lap_s in steady]
+            if steady
+            else [round(lap.lap_time_s, 3) for lap in selection.laps]
+        )
+        mean_steady = (
+            round(sum(steady) / len(steady), 3)
+            if steady
+            else _mean_of(selection.laps)
+        )
+        best_lap = round(min(steady), 3) if steady else selection.best_lap_s
+        pace_variation = (
+            _pace_variation_of(steady)
+            if len(steady) >= 2
+            else selection.pace_variation
+        )
         corners = self._corners()
         current_setup = self.get_current_setup()
         setup_values = current_setup.get("values") if "values" in current_setup else None
@@ -598,10 +666,10 @@ class Toolkit:
             "log": str(log),
             "counted_laps": len(stint.valid_laps),
             "lap_times_s": [round(lap.lap_time_s, 3) for lap in stint.valid_laps],
-            "steady_laps_s": [round(lap.lap_time_s, 3) for lap in selection.laps],
-            "mean_steady_s": _mean_of(selection.laps),
-            "best_lap_s": selection.best_lap_s,
-            "pace_variation": round(selection.pace_variation, 4),
+            "steady_laps_s": steady_times,
+            "mean_steady_s": mean_steady,
+            "best_lap_s": best_lap,
+            "pace_variation": round(pace_variation, 4),
             "rejected_laps": [
                 f"lap {lap.number}: {why}" for lap, why in selection.rejected
             ],
@@ -612,6 +680,17 @@ class Toolkit:
         if rule_book is not None:
             measured["rule_book"] = rule_book
         return measured
+
+
+def _pace_variation_of(times: Sequence[float]) -> float:
+    valid = [float(t) for t in times if t > 0]
+    if len(valid) < 2:
+        return 0.0
+    mean = sum(valid) / len(valid)
+    if mean <= 0:
+        return 0.0
+    variance = sum((t - mean) ** 2 for t in valid) / len(valid)
+    return math.sqrt(variance) / mean
 
 
 def _rounded(value: float | None, digits: int = 4) -> float | None:
@@ -823,6 +902,32 @@ def _grip_of(
     return measured.mu_corrected if measured.mu_corrected is not None else measured.mu
 
 
+def _adopted_spec(spec: CarSpec, setup_values: Mapping[str, float]) -> CarSpec:
+    """The car's specification with any finer-unit family reconciled (`ADR-0064`)."""
+    adopted_parameters = dict(spec.parameters)
+    upper_values = {str(k).upper(): float(v) for k, v in setup_values.items()}
+    for key in spec.parameter_keys:
+        parameter = spec.parameter(key)
+        stored = upper_values.get(key)
+        if stored is None or parameter.is_legal(stored):
+            continue
+        family = key.rsplit("_", 1)[0]
+        family_values = [
+            val
+            for other, val in upper_values.items()
+            if other == key or other.rsplit("_", 1)[0] == family
+        ]
+        scale = derive_stored_scale(parameter, family_values)
+        if scale is not None:
+            adopted_parameters[key] = dataclasses.replace(
+                parameter,
+                minimum=unscaled(parameter.minimum, scale),
+                maximum=unscaled(parameter.maximum, scale),
+                step=1.0,
+            )
+    return dataclasses.replace(spec, parameters=adopted_parameters)
+
+
 def _rule_book_of(
     spec: CarSpec,
     setup_values: dict[str, float] | None,
@@ -832,7 +937,8 @@ def _rule_book_of(
     if not diagnosis.actionable or setup_values is None:
         return None
     try:
-        planned = plan_from_playbook(spec, SetupValues(values=dict(setup_values)), diagnosis)
+        reconciled = _adopted_spec(spec, setup_values)
+        planned = plan_from_playbook(reconciled, SetupValues(values=dict(setup_values)), diagnosis)
     except Exception:
         return None
     if planned.made and planned.change is not None and planned.prescription is not None and planned.candidate is not None:

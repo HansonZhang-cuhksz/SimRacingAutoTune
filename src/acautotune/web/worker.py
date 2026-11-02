@@ -455,7 +455,10 @@ def _agent_say(paths, car_id: str, track_id: str, message: str, state: PageState
     key = (car_id, track_id)
     conversation = _CONVERSATIONS.get(key)
     if conversation is None:
+        from acautotune.cli import _wait_for_the_session
+
         spec = read_car(paths.install_root, car_id)
+        rig = the_game()
         # The rig lives as long as the conversation: it is the conversation's
         # hands, and the game takes the car back when the word that the
         # program is driving goes stale, so hands left open are hands the
@@ -464,8 +467,11 @@ def _agent_say(paths, car_id: str, track_id: str, message: str, state: PageState
             paths=paths,
             car_id=car_id,
             track_id=track_id,
-            rig=the_game(),
+            rig=rig,
             spec=spec,
+            wait_for_session=lambda: _wait_for_the_session(
+                rig.wait, paths, 300, 0
+            ),
         )
         transcript = (
             Path(__file__).resolve().parents[2]

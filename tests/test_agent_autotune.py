@@ -732,3 +732,78 @@ def test_a_message_never_answered_in_words_is_stopped(session, tmp_path) -> None
     talk = Conversation(toolkit, model, tmp_path / "chat.json")
     with pytest.raises(AgentError, match="did not answer"):
         talk.say("go")
+
+
+def test_steady_laps_leave_out_the_out_lap(session, tmp_path) -> None:
+    """`steady_laps_s` and `mean_steady_s` exclude lap 1 (`game_lap_number == 1`)."""
+    spec, paths, _ = session
+    raw, laps = _recorded_session()
+    chosen = laps[0:6]
+    speed_col = raw.columns.index("speed_kmh")
+    lines = [",".join(raw.columns)]
+    for row in range(chosen[0].start_row, chosen[-1].end_row + 1):
+        values = list(raw.rows[row])
+        values[speed_col] = 80.0
+        lines.append(",".join("" if value is None else repr(value) for value in values))
+    log = tmp_path / "with_outlap.csv"
+    log.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    rig = ScriptedRig([log])
+    toolkit = Toolkit(
+        paths=paths,
+        car_id="bmw_z4_gt3",
+        track_id="magione",
+        rig=rig,
+        spec=spec,
+        laps=5,
+    )
+    toolkit.take_the_session()
+    try:
+        measured = toolkit.run_stint(5)
+    finally:
+        toolkit.close()
+
+    assert measured["counted_laps"] == 5
+    assert len(measured["lap_times_s"]) == 5
+    assert len(measured["steady_laps_s"]) == 4
+    assert measured["steady_laps_s"] == measured["lap_times_s"][1:]
+    assert measured["mean_steady_s"] == pytest.approx(
+        sum(measured["steady_laps_s"]) / len(measured["steady_laps_s"]), abs=0.001
+    )
+
+
+def test_the_conversation_drives_and_verifies_dynamics_and_behavior(
+    session, tmp_path
+) -> None:
+    """A conversational tuning session measures dynamics and checks behaviour (`R16`)."""
+    toolkit = _toolkit(session)
+    toolkit.take_the_session()
+    try:
+        model = ScriptedModel(
+            [
+                _call("run_stint", {"laps": 6}),
+                _call("set_parameter", {"key": "PRESSURE_LF", "value": 24.0}),
+                _call("run_stint", {"laps": 6}),
+                _say("The entry understeer was checked after raising PRESSURE_LF to 24 psi."),
+            ]
+        )
+        talk = Conversation(toolkit, model, tmp_path / "chat.json")
+        steps: list = []
+
+        reply = talk.say("measure the car and fix the turn-in push", on_step=steps.append)
+    finally:
+        toolkit.close()
+
+    assert "understeer" in reply
+    assert [step.call.name for step in steps] == [
+        "run_stint",
+        "set_parameter",
+        "run_stint",
+    ]
+    baseline_result = steps[0].result
+    after_result = steps[2].result
+    assert "dynamics" in baseline_result
+    assert "rule_book" in baseline_result
+    assert "dynamics" in after_result
+    assert "behavior_check" in after_result
+    assert "verdict" in after_result["behavior_check"]
+

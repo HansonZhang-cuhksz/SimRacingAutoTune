@@ -192,123 +192,126 @@ def autotune(
     if "error" in taken:
         raise AutotuneError(taken["error"])
 
-    # The setup the run leaves behind is built from the one the car stands
-    # in, so a run that cannot read it cannot finish its own job: it would
-    # spend the stints and then have no file to write. Said here, before a
-    # stint is driven, rather than after.
-    baseline_values = _values_of(toolkit.get_current_setup())
-    if baseline_values is None:
-        raise AutotuneError(
-            "the car's own setup cannot be read, so the run has no baseline to "
-            "build the result from. Load a setup for this car, or start the "
-            "session so the game publishes the one it is running"
-        )
-    current = dict(baseline_values)
-    baseline = _stint_or_stop(toolkit, None, 1, on_event)
-    records: list[StintRecord] = [
-        StintRecord(number=1, change=None, measurement=baseline, values=dict(current))
-    ]
-    incumbent = records[0]
-    changes: list[dict[str, Any]] = []
-
-    messages: list[dict[str, Any]] = [
-        {"role": "system", "content": SYSTEM + AUTOMATIC_RUN},
-        {
-            "role": "user",
-            "content": (
-                (goal.strip() + "\n\n")
-                if goal.strip()
-                else "Improve this car's lap time and driveability.\n\n"
+    try:
+        # The setup the run leaves behind is built from the one the car stands
+        # in, so a run that cannot read it cannot finish its own job: it would
+        # spend the stints and then have no file to write. Said here, before a
+        # stint is driven, rather than after.
+        baseline_values = _values_of(toolkit.get_current_setup())
+        if baseline_values is None:
+            raise AutotuneError(
+                "the car's own setup cannot be read, so the run has no baseline to "
+                "build the result from. Load a setup for this car, or start the "
+                "session so the game publishes the one it is running"
             )
-            + "The program drives the stints and gives you each measurement; "
-            "you prescribe. Work one change at a time in the order a race "
-            "engineer works, state what you expect each change to do, and "
-            "judge each stint's result before the next change. "
-            "This is the baseline measurement:\n"
-            + json.dumps(baseline)
-        },
-    ]
+        current = dict(baseline_values)
+        baseline = _stint_or_stop(toolkit, None, 1, on_event)
+        records: list[StintRecord] = [
+            StintRecord(number=1, change=None, measurement=baseline, values=dict(current))
+        ]
+        incumbent = records[0]
+        changes: list[dict[str, Any]] = []
 
-    remaining = stints - 1
-    while remaining > 0:
-        change = _prescribe(messages, toolkit, client, remaining, changes, on_event)
-        if change is None:
-            break  # the model said it is done, with stints unspent
-        remaining -= 1
-        current[change["key"]] = float(change["after"])
-        number = stints - remaining
-        measurement = _stint_or_stop(toolkit, change, number, on_event)
-        record = StintRecord(
-            number=number, change=change, measurement=measurement, values=dict(current)
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": SYSTEM + AUTOMATIC_RUN},
+            {
+                "role": "user",
+                "content": (
+                    (goal.strip() + "\n\n")
+                    if goal.strip()
+                    else "Improve this car's lap time and driveability.\n\n"
+                )
+                + "The program drives the stints and gives you each measurement; "
+                "you prescribe. Work one change at a time in the order a race "
+                "engineer works, state what you expect each change to do, and "
+                "judge each stint's result before the next change. "
+                "This is the baseline measurement:\n"
+                + json.dumps(baseline)
+            },
+        ]
+
+        remaining = stints - 1
+        while remaining > 0:
+            change = _prescribe(messages, toolkit, client, remaining, changes, on_event)
+            if change is None:
+                break  # the model said it is done, with stints unspent
+            remaining -= 1
+            current[change["key"]] = float(change["after"])
+            number = stints - remaining
+            measurement = _stint_or_stop(toolkit, change, number, on_event)
+            record = StintRecord(
+                number=number, change=change, measurement=measurement, values=dict(current)
+            )
+            records.append(record)
+            verdict = _judge(record, incumbent, toolkit, current, on_event)
+            if verdict["kept"]:
+                incumbent = record
+            _write_evidence(
+                evidence_path,
+                toolkit=toolkit,
+                records=records,
+                incumbent=incumbent,
+                changes=changes,
+                report="",
+            )
+            messages.append(
+                {
+                    "role": "user",
+                    "content": (
+                        f"Stint {number} of {stints} is measured. "
+                        f"Here is what the car did:\n"
+                        + json.dumps(measurement)
+                        + "\nThe program's own judgement of it:\n"
+                        + json.dumps(verdict)
+                        + f"\nThe best setup measured so far is stint {incumbent.number} "
+                        f"({_best_text(incumbent)}). Decide the next single change."
+                    ),
+                }
+            )
+
+        _put_the_best_setup_back(toolkit, current, incumbent, on_event)
+
+        messages.append(
+            {
+                "role": "user",
+                "content": (
+                    "The stint budget is spent and the car has been put back to the "
+                    f"best setup the stints measured (stint {incumbent.number}, "
+                    f"{_best_text(incumbent)}). Write the final report now: the setup "
+                    "you leave the car in, every change you made, what each did, and "
+                    "what you would try next."
+                ),
+            }
         )
-        records.append(record)
-        verdict = _judge(record, incumbent, toolkit, current, on_event)
-        if verdict["kept"]:
-            incumbent = record
+        report, model = _report(messages, toolkit, client, on_event)
+        write_transcript(transcript_path, messages, model=model, steps=len(records))
+
+        path = (
+            toolkit.paths.setups_root
+            / toolkit.car_id
+            / (toolkit.track_id or "generic")
+            / "autotune-result.ini"
+        )
+        write_setup(path, SetupValues(values=dict(incumbent.values)))
         _write_evidence(
             evidence_path,
             toolkit=toolkit,
             records=records,
             incumbent=incumbent,
             changes=changes,
-            report="",
+            report=report,
         )
-        messages.append(
-            {
-                "role": "user",
-                "content": (
-                    f"Stint {number} of {stints} is measured. "
-                    f"Here is what the car did:\n"
-                    + json.dumps(measurement)
-                    + "\nThe program's own judgement of it:\n"
-                    + json.dumps(verdict)
-                    + f"\nThe best setup measured so far is stint {incumbent.number} "
-                    f"({_best_text(incumbent)}). Decide the next single change."
-                ),
-            }
+        return AutotuneResult(
+            report=report,
+            stints=len(records),
+            setup_path=path,
+            changes=tuple(changes),
+            records=tuple(records),
+            incumbent=incumbent.number,
+            evidence_path=evidence_path,
         )
-
-    _put_the_best_setup_back(toolkit, current, incumbent, on_event)
-
-    messages.append(
-        {
-            "role": "user",
-            "content": (
-                "The stint budget is spent and the car has been put back to the "
-                f"best setup the stints measured (stint {incumbent.number}, "
-                f"{_best_text(incumbent)}). Write the final report now: the setup "
-                "you leave the car in, every change you made, what each did, and "
-                "what you would try next."
-            ),
-        }
-    )
-    report, model = _report(messages, toolkit, client, on_event)
-    write_transcript(transcript_path, messages, model=model, steps=len(records))
-
-    path = (
-        toolkit.paths.setups_root
-        / toolkit.car_id
-        / (toolkit.track_id or "generic")
-        / "autotune-result.ini"
-    )
-    write_setup(path, SetupValues(values=dict(incumbent.values)))
-    _write_evidence(
-        evidence_path,
-        toolkit=toolkit,
-        records=records,
-        incumbent=incumbent,
-        changes=changes,
-        report=report,
-    )
-    return AutotuneResult(
-        report=report,
-        stints=len(records),
-        setup_path=path,
-        changes=tuple(changes),
-        records=tuple(records),
-        incumbent=incumbent.number,
-        evidence_path=evidence_path,
-    )
+    finally:
+        toolkit._stop_the_heartbeat()
 
 
 def _judge(
