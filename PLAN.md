@@ -25,9 +25,10 @@ Ranked, with the requirement IDs from `AGENTS.md`.
 
 1. **Index space, always** (R1, R2). The car's own files are the only authority.
 2. **Measure before you model** (R9). No surrogate is trusted until it has been checked against real telemetry from this machine.
-3. **The mechanic's discipline over the searcher's** (R3, R4). One change, right order, hard gate.
+3. **The mechanic's discipline over the searcher's** (R3, R4, R16). One change, right order, hard gate, judged by the car's dynamics and behaviour before the clock.
 4. **The LLM narrates; the mathematics decides** (R5, R6, R7).
 5. **Look before you build.** Reference implementations exist for the file formats, the telemetry parsing and the racing-line work.
+6. **Leave the owner's machine as it was found** (R8, R17). Every real run reduces the game window and quality to spare the machine, and puts the owner's session and display files back byte for byte when the run ends.
 
 ## Phases
 

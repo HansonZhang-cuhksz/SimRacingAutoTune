@@ -5108,3 +5108,20 @@ write lands after the program says it has stopped.
 
 Checked: the whole suite green, ruff clean, and the display reduction
 verified on the owner's own file.
+
+
+## 2026-11-02 -- requirements R16 and R17: tune by dynamics across every loop, and restore the display after every run
+
+The owner recorded two binding requirements (`R16`, `R17`, `ADR-0070`):
+
+- **R16**: every tuning loop — the rule-book loop, the global optimizer, and
+  the agentic run — tunes and judges the car from its dynamics and behaviour
+  (corner-phase understeer ratios, per-corner balance, roll share, braking share
+  and slip, power rear slip, tyre temperature spread and middle excess, hot
+  tyre pressures, ride height, rake, dive, squat, bottoming, damper bands, and
+  tyre grip), checking whether a change's predicted dynamic signature was
+  confirmed or falsified before falling back to lap time.
+- **R17** (and `R8` updated for `cfg/video.ini`): every real run, in testing or
+  after deployment, runs the game in windowed mode at minimal resolution and
+  quality with a physics-safe framerate limit, and restores the owner's
+  `cfg/video.ini` byte for byte when the run ends.
