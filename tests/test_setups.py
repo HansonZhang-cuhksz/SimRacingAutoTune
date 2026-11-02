@@ -175,3 +175,16 @@ def test_diff_reports_physical_changes(z4, saved) -> None:
 def test_finds_the_setups_saved_for_a_car_and_track() -> None:
     found = list_setups(DOCS_ROOT / "setups", "bmw_z4_gt3", "generic")
     assert any(path.name == "last.ini" for path in found)
+
+
+def test_default_setup_synthesizes_legal_setup_when_no_setup_on_disk() -> None:
+    from acautotune.ac.setups import default_setup
+
+    abarth = read_car(AC_ROOT, "abarth500")
+    setup = default_setup(abarth)
+    assert setup.model == "abarth500"
+    for key, val in setup.values.items():
+        param = abarth.parameter(key)
+        assert param.is_legal(val)
+    assert setup.get("PRESSURE_LF") == pytest.approx(32.0)
+    assert setup.get("PRESSURE_LR") == pytest.approx(30.0)

@@ -115,6 +115,8 @@ async function loadCars() {
     const id = t.id || t, name = t.name || t;
     return `<option value="${id}">${name}</option>`;
   }).join("");
+  if (cars.some(c => (c.id || c) === "bmw_z4_gt3")) $("car").value = "bmw_z4_gt3";
+  if (tracks.some(t => (t.id || t) === "magione")) $("track").value = "magione";
   await loadProfiles();
 }
 

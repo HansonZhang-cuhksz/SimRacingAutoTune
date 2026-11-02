@@ -243,9 +243,15 @@ def _list_parameters(car: str) -> list[dict]:
 
 
 def _write_profile(paths, car: str, track: str, name: str, values: dict) -> Path:
-    from ..ac.setups import last_setup_path, read_setup, write_setup
+    from ..ac.cars import read_car
+    from ..ac.setups import default_setup, last_setup_path, read_setup, write_setup
 
-    base = read_setup(last_setup_path(paths.setups_root, car))
+    last = last_setup_path(paths.setups_root, car)
+    if last is not None:
+        base = read_setup(last)
+    else:
+        spec = read_car(paths.install_root, car)
+        base = default_setup(spec)
     updated = base
     for key, value in values.items():
         updated = updated.with_value(key.upper(), float(value))

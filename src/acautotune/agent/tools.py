@@ -281,9 +281,11 @@ class Toolkit:
                 "source": f"the driver's saved setup {last.name}",
                 "values": dict(read_setup(last).values),
             }
+        from ..ac.setups import default_setup
+
         return {
-            "error": "no setup has been published by the running game and the driver "
-            "has no saved setup for this car; launch the session first"
+            "source": "car default declaration",
+            "values": dict(default_setup(self.spec).values),
         }
 
     def set_parameter(self, key: str, value: Any) -> dict[str, Any]:

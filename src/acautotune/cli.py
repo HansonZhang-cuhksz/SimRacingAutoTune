@@ -1973,7 +1973,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             f"({', '.join(space.keys)}); the others were not searched"
         )
     sensitivity_path = args.sensitivity_file
-    if args.envelope and not sensitivity_path:
+    if getattr(args, "envelope", False) and not sensitivity_path:
         # The same head start the page gives a run: build the envelope from
         # the evidence on disk, and certify on what came before this run. A
         # file named explicitly always wins over the convenience build.
@@ -2133,7 +2133,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             # because that is what an envelope is built from: without this
             # the bootstrap deadlocks -- no envelope means no exploration,
             # and no exploration means evidence too sparse to validate one.
-            explore_unmeasured=bool(args.envelope or sensitivity_path),
+            explore_unmeasured=bool(getattr(args, "envelope", False) or sensitivity_path),
             judge=judge,
             metadata={
                 "track_id": args.track,
@@ -3294,7 +3294,16 @@ def _fitted_setup(paths: AcPaths, car_id: str):
     path = last_setup_path(paths.setups_root, car_id)
     setup = read_setup(path) if path is not None else None
     current = channel.the_current_setup_for(car_id)
+    if not current and setup is not None:
+        return setup
     if not current:
+        try:
+            from .ac.cars import read_car
+            from .ac.setups import default_setup
+
+            return default_setup(read_car(paths.install_root, car_id))
+        except Exception:
+            return None
         return setup
     if setup is None:
         from .ac.setups import SetupValues

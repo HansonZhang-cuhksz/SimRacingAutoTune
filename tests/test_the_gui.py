@@ -93,9 +93,9 @@ def test_the_parameters_come_from_the_car(client) -> None:
 
 
 def test_the_profiles_are_the_drivers_own_files(client) -> None:
-    _, body = _get(client, "/api/profiles?car=bmw_z4_gt3&track=magione")
+    _, body = _get(client, "/api/profiles?car=bmw_z4_gt3&track=generic")
     names = [p["name"] for p in body["profiles"]]
-    assert any("sweep" in name for name in names)
+    assert "last.ini" in names
     sample = body["profiles"][0]
     assert "PRESSURE_LF" in sample["values"] or "values" in sample
 

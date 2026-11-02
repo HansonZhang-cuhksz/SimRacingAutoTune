@@ -182,14 +182,29 @@ def _run_global_optimize(
             model_radius=0.25,
             epsilon=None,
             sensitivity_file=str(envelope_path) if envelope_path is not None else None,
+            envelope=False,
             bound_noise=0.0,
             wait=300.0,
             car_index=0,
             launch=True,
         )
-        result = cmd_optimize(args)
+        from io import StringIO
+
+        from rich.console import Console
+
+        from acautotune import cli
+
+        capture = StringIO()
+        old_console = cli.console
+        cli.console = Console(file=capture, force_terminal=False, width=120)
+        try:
+            result = cmd_optimize(args)
+        finally:
+            cli.console = old_console
         if result != 0:
-            raise RuntimeError("the global optimizer did not produce a setup")
+            lines = [line.strip() for line in capture.getvalue().splitlines() if line.strip()]
+            reason = lines[-1] if lines else "the global optimizer did not produce a setup"
+            raise RuntimeError(reason)
         evidence_path = (
             Path(__file__).resolve().parents[2]
             / "var"

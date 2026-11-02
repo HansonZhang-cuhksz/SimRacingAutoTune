@@ -344,7 +344,47 @@ def find_setup(setups_root: Path, car_id: str, track_id: str, name: str) -> Path
 def last_setup_path(setups_root: Path, car_id: str) -> Path | None:
     """Where the game keeps the setup the car was last running."""
     candidate = setups_root / car_id / "generic" / "last.ini"
-    return candidate if candidate.is_file() else None
+    if candidate.is_file():
+        return candidate
+    car_folder = setups_root / car_id
+    if car_folder.is_dir():
+        for track_folder in car_folder.iterdir():
+            if track_folder.is_dir():
+                track_last = track_folder / "last.ini"
+                if track_last.is_file():
+                    return track_last
+                ini_files = sorted(track_folder.glob("*.ini"))
+                if ini_files:
+                    return ini_files[0]
+    return None
+
+
+def default_setup(spec: CarSpec) -> SetupValues:
+    """A legal baseline setup synthesized from the car's own declarations.
+
+    When the driver has not yet saved a setup for this car, this produces a
+    valid baseline setup respecting each parameter's declared representation
+    (physical or click index), using the car's static tyre pressures from its
+    tyres compound definition.
+    """
+    values: dict[str, float] = {}
+    for key, param in spec.parameters.items():
+        if param.stores_click_index:
+            values[key] = float((param.click_count - 1) // 2)
+        else:
+            floor = pressure_floor(spec, key)
+            if floor is not None and param.physical_is_legal(floor):
+                values[key] = float(floor)
+            elif param.step > 0:
+                mid = (
+                    param.minimum
+                    + round(((param.maximum - param.minimum) / 2) / param.step)
+                    * param.step
+                )
+                values[key] = float(mid)
+            else:
+                values[key] = float((param.minimum + param.maximum) / 2)
+    return SetupValues(values=values, model=spec.car_id)
 
 
 _LOG_NAME = re.compile(r"ac-(\d{8})-(\d{6})")

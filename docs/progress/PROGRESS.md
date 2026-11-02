@@ -5176,4 +5176,22 @@ The car and track dropdowns in the web user interface previously displayed raw d
 - `tests/test_catalog.py` and `tests/test_the_gui.py`: Added unit and integration tests for catalog loading, display name alignment, natural sorting, and identifier resolution.
 
 
+## 2026-11-02 -- fix: baseline setup synthesis and error propagation in web optimizer
+
+When "Find optimal setup" was clicked in the web user interface, the run failed with `"the global optimizer did not produce a setup"`. Two root causes were identified and resolved:
+
+1. **No fitted setup for unplayed cars:** When optimizing a car for which the driver had not yet saved a setup file on disk (`setups/<car>/generic/last.ini`), `_fitted_setup` returned `None`, halting `cmd_optimize` before the session could start.
+2. **Missing `envelope` attribute and swallowed errors in the web worker:** The optimizer accessed `args.envelope` directly without fallback, and `_run_global_optimize` discarded the optimizer's console output upon failure, replacing the real error with a generic message.
+
+### What changed in the code
+
+- `src/acautotune/ac/setups.py`: Added `default_setup(spec: CarSpec) -> SetupValues` to synthesize a 100% legal baseline setup for any playable car from its declaration and tyres file, and expanded `last_setup_path` to search track-specific setup subdirectories.
+- `src/acautotune/cli.py`: Updated `_fitted_setup` to fall back to `default_setup(spec)` when no setup file exists on disk and no game is live. Updated `cmd_optimize` to safely check `getattr(args, "envelope", False)`.
+- `src/acautotune/web/worker.py`: Provided `envelope=False` in `args = Namespace(...)`, captured console output from `cmd_optimize`, and propagated the real error message to the web state on failure.
+- `src/acautotune/agent/tools.py` and `src/acautotune/web/server.py`: Integrated `default_setup` fallback into `get_current_setup` and `_write_profile`.
+- `src/acautotune/web/page.html`: Preselected the benchmark car (`BMW Z4 GT3`) and track (`Magione`) on startup if available in the dropdowns.
+- `tests/test_setups.py`: Added tests verifying that `default_setup` synthesizes valid and legal baseline parameters across physical and click-index values.
+
+
+
 
