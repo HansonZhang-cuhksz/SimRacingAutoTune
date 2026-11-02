@@ -77,8 +77,21 @@ def _build_the_envelope(paths, car_id: str, track_id: str) -> Path | None:
     goes ahead without a certificate, measuring the fastest setup it tries
     and not claiming more.
     """
-    from argparse import Namespace
+    evidence_file = (
+        Path(__file__).resolve().parents[2]
+        / "var"
+        / "optimization"
+        / f"{car_id}__{track_id}.json"
+    )
+    if not evidence_file.is_file():
+        return None
 
+    from argparse import Namespace
+    from io import StringIO
+
+    from rich.console import Console
+
+    from acautotune import cli
     from acautotune.cli import cmd_envelope
 
     args = Namespace(
@@ -91,20 +104,29 @@ def _build_the_envelope(paths, car_id: str, track_id: str) -> Path | None:
         track=track_id,
         parameters="",
         driver="project_reference_ai",
-        evidence=(),
+        evidence=(str(evidence_file),),
         out=None,
         margin=1.0,
         bound_noise=0.0,
         no_sweeps=False,
     )
-    if cmd_envelope(args) != 0:
+    capture = StringIO()
+    old_console = cli.console
+    cli.console = Console(file=capture, force_terminal=False, width=120)
+    try:
+        status = cmd_envelope(args)
+    finally:
+        cli.console = old_console
+
+    if status != 0:
         return None
-    return (
+    target = (
         Path(__file__).resolve().parents[2]
         / "var"
         / "envelopes"
         / f"{car_id}__{track_id}.json"
     )
+    return target if target.is_file() else None
 
 
 def _first_stage_domain(car_id: str, paths) -> str:

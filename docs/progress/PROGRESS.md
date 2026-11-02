@@ -5193,5 +5193,22 @@ When "Find optimal setup" was clicked in the web user interface, the run failed 
 - `tests/test_setups.py`: Added tests verifying that `default_setup` synthesizes valid and legal baseline parameters across physical and click-index values.
 
 
+## 2026-11-03 -- fix: skip pre-flight envelope build when optimization evidence does not exist
+
+Clicking "Find optimal setup" in the web UI for a car and track combination without prior optimization evidence produced a red error message in the CLI:
+`no evidence file was found at .../var/optimization/<car>__<track>.json; run optimize first or name the evidence with --evidence`.
+
+### Root Cause
+
+`_run_global_optimize` in `src/acautotune/web/worker.py` attempts a pre-flight build of the sensitivity envelope via `_build_the_envelope(paths, car_id, track_id)`. `_build_the_envelope` invoked `cmd_envelope(args)` unconditionally with empty `evidence=()`. `cmd_envelope` checks if `var/optimization/<car>__<track>.json` exists on disk, and when missing, prints an error directly to `cli.console` in red and returns 1. A similar check was missing in `cli.py` (`_envelope_before_the_run`).
+
+### What changed in the code
+
+- `src/acautotune/web/worker.py`: In `_build_the_envelope`, checked whether `var/optimization/{car_id}__{track_id}.json` exists on disk before invoking `cmd_envelope`. If not found, it returns `None` immediately. If present, it specifies `evidence=(str(evidence_file),)` and suppresses CLI console output during the pre-flight build so that envelope validation refusals do not pollute the terminal.
+- `src/acautotune/cli.py`: In `_envelope_before_the_run`, checked whether `var/optimization/{car}__{track}.json` exists and whether `getattr(args, "evidence", ())` is non-empty before invoking `cmd_envelope`. If missing, returns `None` immediately. Forwarded `getattr(args, "evidence", ())` into `envelope_args`.
+- `tests/test_the_gui.py`: Added `test_build_the_envelope_skips_when_evidence_missing` and `test_envelope_before_the_run_skips_when_evidence_missing` to verify that both pre-flight checks cleanly return `None` when evidence does not exist.
+
+
+
 
 

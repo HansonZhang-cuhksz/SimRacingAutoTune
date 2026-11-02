@@ -214,3 +214,30 @@ def test_the_chat_refuses_without_car_and_track(client) -> None:
     code, body = _post(client, "/api/chat", {"message": "hello"})
     assert code == 400
     assert "car and a track" in body["error"]
+
+
+def test_build_the_envelope_skips_when_evidence_missing(tmp_path) -> None:
+    from acautotune.paths import AcPaths
+    from acautotune.web.worker import _build_the_envelope
+
+    paths = AcPaths(
+        install_root=tmp_path / "ac",
+        documents_root=tmp_path / "docs",
+        content_manager=None,
+    )
+    result = _build_the_envelope(paths, "nonexistent_car_1234", "nonexistent_track_1234")
+    assert result is None
+
+
+def test_envelope_before_the_run_skips_when_evidence_missing() -> None:
+    from argparse import Namespace
+
+    from acautotune.cli import _envelope_before_the_run
+
+    args = Namespace(
+        envelope=True,
+        car="nonexistent_car_1234",
+        track="nonexistent_track_1234",
+    )
+    result = _envelope_before_the_run(args)
+    assert result is None

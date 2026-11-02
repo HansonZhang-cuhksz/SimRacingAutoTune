@@ -1872,6 +1872,14 @@ def _envelope_before_the_run(args: argparse.Namespace) -> str | None:
     """
     if not getattr(args, "envelope", False):
         return None
+    default_evidence = (
+        Path(__file__).resolve().parents[2]
+        / "var"
+        / "optimization"
+        / f"{args.car}__{args.track}.json"
+    )
+    if not default_evidence.is_file() and not getattr(args, "evidence", ()):
+        return None
     envelope_args = argparse.Namespace(
         install=args.install,
         documents=args.documents,
@@ -1880,7 +1888,7 @@ def _envelope_before_the_run(args: argparse.Namespace) -> str | None:
         track=args.track,
         parameters=args.parameters,
         driver="project_reference_ai",
-        evidence=(),
+        evidence=getattr(args, "evidence", ()),
         out=None,
         margin=1.0,
         bound_noise=args.bound_noise,
