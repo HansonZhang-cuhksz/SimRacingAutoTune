@@ -216,3 +216,45 @@ def test_every_reduced_setting_is_a_setting_the_game_has(machine) -> None:
         assert section.isupper()
         assert key.isupper()
         assert value != ""
+
+
+def test_launching_a_run_reduces_the_display_and_ending_it_restores_the_owners_file(
+    machine, monkeypatch
+) -> None:
+    """`_start_the_game_if_asked` reduces `cfg/video.ini` before starting the
+    game, is idempotent while active, and `_give_the_display_back` restores
+    the owner's file byte for byte."""
+    from argparse import Namespace
+
+    from acautotune import cli
+
+    video = machine.documents_root / "cfg" / "video.ini"
+    monkeypatch.setattr("acautotune.reference.csp.public_state", lambda _index: None)
+    monkeypatch.setattr("acautotune.reference.screen.the_game_window", lambda: None)
+    monkeypatch.setattr(cli, "_REDUCED_DISPLAY", None)
+    monkeypatch.setattr(cli, "_TAKEN_OVER", None)
+    monkeypatch.setattr(cli, "_STARTED_THE_GAME", False)
+
+    seen_at_launch: list[dict[str, str]] = []
+
+    def fake_start(_install_root, timeout_s=0.0) -> None:
+        seen_at_launch.append(_values(video))
+
+    monkeypatch.setattr("acautotune.reference.game.start_game", fake_start)
+
+    args = Namespace(launch=True, car=None, track=None, car_index=0)
+    try:
+        assert cli._start_the_game_if_asked(machine, args) is True
+        assert len(seen_at_launch) == 1
+        assert seen_at_launch[0]["VIDEO.FULLSCREEN"] == "0"
+        assert seen_at_launch[0]["VIDEO.WIDTH"] == str(REDUCED_WIDTH)
+        assert seen_at_launch[0]["VIDEO.HEIGHT"] == str(REDUCED_HEIGHT)
+        assert seen_at_launch[0]["VIDEO.FPS_CAP_MS"] == "0"
+        # A second call while the run is active does not overwrite the saved
+        # original bytes with the already-reduced file.
+        cli._reduce_the_display(machine)
+    finally:
+        cli._give_the_display_back()
+        cli._give_the_session_back()
+
+    assert video.read_bytes() == OWNER_FILE.encode("utf-8")

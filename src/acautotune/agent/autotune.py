@@ -80,23 +80,76 @@ class StintRecord:
     def symptom_count(self) -> int:
         return len(self.measurement.get("symptoms") or ())
 
+    @property
+    def dynamics(self) -> dict[str, Any]:
+        raw = self.measurement.get("dynamics")
+        return dict(raw) if isinstance(raw, dict) else {}
+
+    @property
+    def behavior_check(self) -> dict[str, Any] | None:
+        raw = self.measurement.get("behavior_check")
+        return dict(raw) if isinstance(raw, dict) else None
+
+    @property
+    def balance_distance(self) -> float | None:
+        """How far the car's balance sits from neutral."""
+        ratio = self.dynamics.get("understeer_ratio")
+        if ratio is None:
+            return None
+        return abs(float(ratio) - 1.0)
+
+    def behavior_against(self, other: StintRecord) -> str:
+        """Whether the car's behaviour says this stint is better, worse, or unclear."""
+        check = self.behavior_check
+        if isinstance(check, dict):
+            verdict = check.get("verdict")
+            if verdict == "falsified":
+                return "worse"
+            if verdict in {"confirmed", "partly confirmed"}:
+                return "better"
+            pace = check.get("pace")
+            if isinstance(pace, dict):
+                if pace.get("is_a_gain"):
+                    return "better"
+                if pace.get("is_a_loss"):
+                    return "worse"
+        return "unclear"
+
     def beats(self, other: StintRecord) -> bool:
         """Whether this stint is the better one to hand over.
 
-        The mean of the steady laps is the scoreboard: a stint whose mean is
-        quicker is better. Two stints the clock cannot tell apart are
-        separated by what the car said it was doing, which is the same order
-        `optimize` uses when the clock has stopped speaking. A stint with no
-        lap at all is not better than one with a lap.
+        The car's behaviour is checked first: a change whose predicted
+        dynamic signature was confirmed is kept even when the lap time has
+        not caught up yet, and a change whose signature was falsified is
+        refused even when a lap was quicker. When the behaviour is
+        inconclusive, the mean of the steady laps, the diagnosed symptoms,
+        and the distance from neutral balance decide in order. A stint with
+        no lap at all is not better than one with a lap.
         """
         mine, theirs = self.mean_s, other.mean_s
-        if mine is None:
+        if mine is None and self.best_lap_s is None:
             return False
-        if theirs is None:
+        if theirs is None and other.best_lap_s is None:
             return True
-        if abs(mine - theirs) > 1e-6:
+        verdict = self.behavior_against(other)
+        if verdict == "better":
+            return True
+        if verdict == "worse":
+            return False
+        if mine is not None and theirs is not None and abs(mine - theirs) > 1e-6:
             return mine < theirs
-        return self.symptom_count < other.symptom_count
+        if self.symptom_count != other.symptom_count:
+            return self.symptom_count < other.symptom_count
+        my_distance, their_distance = self.balance_distance, other.balance_distance
+        if (
+            my_distance is not None
+            and their_distance is not None
+            and abs(my_distance - their_distance) > 1e-6
+        ):
+            return my_distance < their_distance
+        if self.best_lap_s is not None and other.best_lap_s is not None:
+            return self.best_lap_s < other.best_lap_s
+        return False
 
 
 @dataclass(frozen=True)
@@ -272,10 +325,17 @@ def _judge(
     on top of one that was already shown to be worse. The verdict is given to
     the model unchanged, so it judges the change by the same numbers.
     """
+    behavior = record.behavior_against(incumbent)
+    check = record.behavior_check
+    reason_suffix = ""
+    if isinstance(check, dict) and check.get("reason"):
+        reason_suffix = f" ({check['reason']})"
     if record.beats(incumbent):
+        toolkit.keep_last_stint()
         verdict = {
             "kept": True,
-            "why": f"stint {record.number} is the best measured so far",
+            "behavior": behavior,
+            "why": f"stint {record.number} is the best measured so far{reason_suffix}",
             "mean_steady_s": record.mean_s,
             "previous_mean_steady_s": incumbent.mean_s,
             "best_lap_s": record.best_lap_s,
@@ -285,12 +345,15 @@ def _judge(
         put_back = _put_back_one(record, incumbent, toolkit, current)
         verdict = {
             "kept": False,
-            "why": put_back,
+            "behavior": behavior,
+            "why": f"{put_back}{reason_suffix}",
             "mean_steady_s": record.mean_s,
             "previous_mean_steady_s": incumbent.mean_s,
             "best_lap_s": record.best_lap_s,
             "previous_best_lap_s": incumbent.best_lap_s,
         }
+    if check is not None:
+        verdict["behavior_check"] = check
     if on_event is not None:
         on_event("verdict", {"stint": record.number, **verdict})
     return verdict
@@ -510,6 +573,9 @@ def _write_evidence(
                         "lap_times_s": record.measurement.get("lap_times_s"),
                         "symptoms": record.measurement.get("symptoms"),
                         "diagnosis": record.measurement.get("diagnosis"),
+                        "dynamics": record.measurement.get("dynamics"),
+                        "rule_book": record.measurement.get("rule_book"),
+                        "behavior_check": record.measurement.get("behavior_check"),
                         "values": record.values,
                     }
                     for record in records

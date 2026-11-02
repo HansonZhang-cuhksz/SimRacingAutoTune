@@ -58,10 +58,12 @@ def indication_from_plan(plan, symptom: str) -> Indication | None:
     change = getattr(plan, "change", None)
     if candidate is None or prescription is None or change is None:
         return None
+    before_raw = getattr(change, "before_stored", getattr(change, "before_physical", None))
+    after_raw = getattr(change, "after_stored", getattr(change, "after_physical", None))
     try:
-        before = float(change.before_physical)
-        after = float(change.after_physical)
-    except (AttributeError, TypeError, ValueError):
+        before = float(before_raw)
+        after = float(after_raw)
+    except (TypeError, ValueError):
         return None
     direction = 0
     if after > before:
@@ -102,10 +104,17 @@ class DiagnosisGuidedPredictor:
         self.space = space
         self.inner = inner
         self.indication: Indication | None = None
+        self.from_point: SetupPoint | None = None
 
-    def guide(self, indication: Indication | None) -> None:
+    def guide(
+        self,
+        indication: Indication | None,
+        from_point: SetupPoint | None = None,
+    ) -> None:
         """Take the engineer's current reading of the car."""
         self.indication = indication
+        if from_point is not None:
+            self.from_point = from_point
 
     def observe(self, measurement) -> None:
         """Pass a measurement on, so an inner adaptive model still learns.
@@ -120,7 +129,8 @@ class DiagnosisGuidedPredictor:
     def __call__(self, point: SetupPoint) -> Prediction:
         prediction = self.inner(point)
         indication = self.indication
-        if indication is None or point == self.space.baseline:
+        anchor = self.from_point if self.from_point is not None else self.space.baseline
+        if indication is None or point == anchor:
             return prediction
         for index, axis in enumerate(self.space.axes):
             names = axis.members or (axis.key,)
@@ -128,7 +138,7 @@ class DiagnosisGuidedPredictor:
                 name.upper() == indication.parameter.upper() for name in names
             ):
                 continue
-            before = self.space.baseline.values[index]
+            before = anchor.values[index]
             after = point.values[index]
             if indication.matches(axis.key, before, after):
                 return Prediction(

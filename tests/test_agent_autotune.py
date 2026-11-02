@@ -10,6 +10,7 @@ real reader and diagnosis, and the setup file the run leaves behind.
 
 from __future__ import annotations
 
+import functools
 import json
 from pathlib import Path
 
@@ -35,6 +36,26 @@ pytestmark = [
 ]
 
 
+@functools.lru_cache(maxsize=1)
+def _recorded_session():
+    from acautotune.telemetry.features import analyse
+    from acautotune.telemetry.ingest import read_log
+
+    log = read_log(FULL_LOG)
+    return log, analyse(log).valid_laps
+
+
+@functools.lru_cache(maxsize=32)
+def _slice_text(first: int, last: int) -> str:
+    log, laps = _recorded_session()
+    chosen = laps[first:last]
+    lines = [",".join(log.columns)]
+    for row in range(chosen[0].start_row, chosen[-1].end_row + 1):
+        values = log.rows[row]
+        lines.append(",".join("" if value is None else repr(value) for value in values))
+    return "\n".join(lines) + "\n"
+
+
 def _stint_files(folder: Path, count: int) -> list[Path]:
     """`count` sessions cut from the recorded one, each a run of counted laps.
 
@@ -48,23 +69,13 @@ def _stint_files(folder: Path, count: int) -> list[Path]:
     times differ the way two stints of one car differ -- which is what the
     incumbent rule has to be tested against.
     """
-    from acautotune.telemetry.features import analyse
-    from acautotune.telemetry.ingest import read_log
-
     folder.mkdir(parents=True, exist_ok=True)
-    log = read_log(FULL_LOG)
-    laps = analyse(log).valid_laps
     windows = [(2, 8), (4, 10), (12, 17), (8, 14), (6, 12), (10, 16)]
     written = []
     for number in range(count):
         first, last = windows[number % len(windows)]
-        chosen = laps[first:last]
-        lines = [",".join(log.columns)]
-        for row in range(chosen[0].start_row, chosen[-1].end_row + 1):
-            values = log.rows[row]
-            lines.append(",".join("" if value is None else repr(value) for value in values))
         path = folder / f"ac-20261101-1200{number:02d}.csv"
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+        path.write_text(_slice_text(first, last), encoding="utf-8", newline="\n")
         written.append(path)
     return written
 
@@ -178,6 +189,8 @@ def session(tmp_path, monkeypatch):
 
 
 def _toolkit(session) -> Toolkit:
+    import httpx
+
     spec, paths, rig = session
     return Toolkit(
         paths=paths,
@@ -186,6 +199,10 @@ def _toolkit(session) -> Toolkit:
         rig=rig,
         spec=spec,
         laps=6,
+        http=httpx.Client(
+            transport=httpx.MockTransport(lambda _request: httpx.Response(200, text="")),
+            timeout=5.0,
+        ),
     )
 
 
@@ -361,6 +378,112 @@ def test_a_faster_change_is_the_setup_handed_over(session, tmp_path) -> None:
     assert read_setup(result.setup_path).get("PRESSURE_LF") == 24.0
     # Only the change itself was asked for; nothing was put back.
     assert len(rig.asks) == 1
+
+
+def test_a_stint_measurement_reports_dynamics_and_the_rule_book(session) -> None:
+    """The measurement handed to the model carries the car's dynamic state and
+    the causal rule book's prescription, not only the lap times."""
+    toolkit = _toolkit(session)
+    toolkit.take_the_session()
+    try:
+        out = toolkit.run_stint(laps=6)
+    finally:
+        toolkit.close()
+
+    dynamics = out["dynamics"]
+    assert dynamics["understeer_ratio"] is not None
+    assert dynamics["entry_understeer_ratio"] is not None
+    assert dynamics["midcorner_understeer_ratio"] is not None
+    assert dynamics["exit_understeer_ratio"] is not None
+    assert dynamics["front_roll_share"] is not None
+    assert dynamics["rear_roll_share"] is not None
+    assert dynamics["braking_front_share"] is not None
+    assert dynamics["power_rear_slip"] is not None
+    assert dynamics["min_ride_height_front_mm"] is not None
+    assert dynamics["mean_rake_mm"] is not None
+    assert "dampers" in dynamics
+    assert "corners" in dynamics and len(dynamics["corners"]) > 0
+    assert "rule_book" in out
+    assert out["rule_book"]["rule_id"]
+    assert out["rule_book"]["mechanism"]
+    assert out["rule_book"]["falsifier"]
+
+
+def test_a_change_that_cured_the_symptom_is_kept_despite_a_slower_lap(
+    session, tmp_path
+) -> None:
+    """When a change cures the car's diagnosed entry understeer as predicted,
+    it is kept even though the second stint's mean lap time is slower."""
+    from acautotune.ac.setups import SetupValues, write_setup
+
+    toolkit = _toolkit(session)
+    spec, paths, rig = session
+    # Start ARB_FRONT at click 2 so softening it to click 1 tests the
+    # entry-understeer mechanical rule (`entry_understeer_ratio falls`).
+    saved_path = paths.setups_root / "bmw_z4_gt3" / "generic" / "last.ini"
+    saved = dict(read_setup(saved_path).values)
+    saved["ARB_FRONT"] = 2.0
+    write_setup(saved_path, SetupValues(values=saved))
+
+    logs = _stint_files(tmp_path / "telemetry" / "sessions", 8)
+    understeering_fast = next(path for path in logs if path.name.endswith("04.csv"))
+    balanced_slow = next(path for path in logs if path.name.endswith("02.csv"))
+    rig._logs = [understeering_fast, balanced_slow]
+    model = ScriptedModel(
+        [
+            _call("set_parameter", {"key": "ARB_FRONT", "value": 1.0}),
+            _say("the softer front bar cured the entry understeer"),
+        ]
+    )
+
+    result = autotune(toolkit, model, stints=2, transcript_path=tmp_path / "a.json")
+
+    assert result.records[0].mean_s < result.records[1].mean_s
+    check = result.records[1].behavior_check
+    assert check is not None
+    assert check["verdict"] in {"confirmed", "partly confirmed"}
+    assert result.incumbent == 2
+    assert read_setup(result.setup_path).get("ARB_FRONT") == 1.0
+    assert len(rig.asks) == 1
+
+
+def test_a_change_whose_dynamic_prediction_was_falsified_is_put_back_despite_a_faster_lap(
+    session, tmp_path
+) -> None:
+    """A change that worsened the car's diagnosed understeer is refused and
+    restored even when the stint's lap time was faster."""
+    toolkit = _toolkit(session)
+    spec, paths, rig = session
+
+    def write_slice(name: str, first: int, last: int) -> Path:
+        out = tmp_path / "telemetry" / "sessions" / name
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(_slice_text(first, last), encoding="utf-8", newline="\n")
+        return out
+
+    # Slice 1 (`laps[12:17]`) has milder understeer and a slower mean lap time;
+    # slice 2 (`laps[0:6]`) has a faster mean lap time and significantly worse
+    # understeer, falsifying the prediction that understeer falls.
+    milder_slow = write_slice("ac-20261101-140001.csv", 12, 17)
+    worse_fast = write_slice("ac-20261101-140002.csv", 0, 6)
+    rig._logs = [milder_slow, worse_fast]
+    model = ScriptedModel(
+        [
+            _call("set_parameter", {"key": "PRESSURE_LF", "value": 24.0}),
+            _say("the understeer worsened so the change was put back"),
+        ]
+    )
+
+    result = autotune(toolkit, model, stints=2, transcript_path=tmp_path / "a.json")
+
+    assert result.records[1].mean_s < result.records[0].mean_s
+    check = result.records[1].behavior_check
+    assert check is not None
+    assert check["verdict"] == "falsified"
+    assert result.incumbent == 1
+    baseline_value = result.records[0].values["PRESSURE_LF"]
+    assert read_setup(result.setup_path).get("PRESSURE_LF") == baseline_value
+    assert rig.asks[-1] == ("PRESSURE_LF", baseline_value, 2)
 
 
 def test_the_run_writes_what_it_measured(session, tmp_path) -> None:

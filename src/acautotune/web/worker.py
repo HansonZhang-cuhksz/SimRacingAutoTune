@@ -25,6 +25,7 @@ SWEEP_SPREAD = 1
 
 def _start_the_game(paths) -> None:
     """Start the game when it is not running, the way the sweep does."""
+    from acautotune.cli import _give_the_display_back, _reduce_the_display
     from acautotune.reference.csp import public_state
     from acautotune.reference.screen import the_game_window
 
@@ -32,7 +33,12 @@ def _start_the_game(paths) -> None:
         return
     from acautotune.reference.game import start_game
 
-    start_game(paths.install_root)
+    _reduce_the_display(paths)
+    try:
+        start_game(paths.install_root)
+    except Exception:
+        _give_the_display_back()
+        raise
 
 
 def _telemetry_folder() -> Path:
@@ -362,8 +368,11 @@ def _optimize(
             previous = log
         return {"best_s": best_s, "log": previous.name if previous else "", "points": points}
     finally:
+        from acautotune.cli import _give_the_display_back
+
         channel.write_drive(False)
         rig.close()
+        _give_the_display_back()
 
 
 def _laps_in_the_session() -> int:

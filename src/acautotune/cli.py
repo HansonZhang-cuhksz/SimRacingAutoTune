@@ -1705,13 +1705,20 @@ def _reduce_the_display(paths: AcPaths) -> None:
     global _REDUCED_DISPLAY
     from .reference.display import DisplayError, ReducedDisplay
 
+    if _REDUCED_DISPLAY is not None:
+        return
+    import atexit
+
     _REDUCED_DISPLAY = ReducedDisplay(paths, cap_framerate=False)
     # A run before this one may have left the reduced settings on disk,
     # because the game writes its own when it closes. The copy is the
     # authority, and it is put back before the reduction is made.
     _REDUCED_DISPLAY.restore_a_later_run_would_have_left()
     try:
-        _REDUCED_DISPLAY.apply()
+        if not _REDUCED_DISPLAY.apply():
+            _REDUCED_DISPLAY = None
+            return
+        atexit.register(_give_the_display_back)
     except DisplayError as error:
         console.print(f"[yellow]{error}[/]")
         _REDUCED_DISPLAY = None
@@ -2052,6 +2059,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             # answer steers the next proposal; the laps still decide whether
             # the change worked, unless the behaviour has already said it did
             # not.
+            proposal_model.from_point = point
             heard_by_the_car = _steer_the_search(
                 proposal_model,
                 spec,
@@ -2093,7 +2101,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             """
             from .diagnosis.verify import verify
 
-            signature = predicted.get(after, ())
+            signature = predicted.get(before) or predicted.get(after, ())
             was = behaviour.get(before)
             now = behaviour.get(after)
             if not signature or was is None or now is None:
@@ -2104,7 +2112,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
                     f"  [yellow]the change is refused: {verdict.reason}[/]"
                 )
                 return "worse"
-            if verdict.confirmed:
+            if verdict.confirmed or verdict.partly:
                 console.print(f"  [green]the change did what the rule said: {verdict.reason}[/]")
                 return "better"
             return "unclear"
@@ -2347,6 +2355,8 @@ def _steer_the_search(
     if diagnosis.symptom is None:
         console.print(f"[dim]the car is not saying anything to change: {diagnosis.reason}[/]")
         return report, ()
+    if getattr(proposal_model, "from_point", None) is not None and getattr(proposal_model, "space", None) is not None:
+        setup = proposal_model.space.setup_for(proposal_model.from_point)
     found = plan(spec, setup, diagnosis)
     indication = indication_from_plan(found, diagnosis.symptom.symptom_class)
     if indication is None:
@@ -2691,6 +2701,10 @@ def cmd_tune(args: argparse.Namespace) -> int:
         # this machine, a stint that had finished going on past a hundred
         # laps. This is in the `finally` so that a run that fails, or that is
         # interrupted, hands the car back too.
+        if not _a_session_opened(paths, args):
+            _close_the_game_this_process_started()
+        _give_the_session_back()
+        _give_the_display_back()
         channel.write_drive(False)
         console.print(
             "[dim]the car is handed back to the game, so it stops lapping[/]"
@@ -3058,6 +3072,10 @@ def cmd_sweep(args: argparse.Namespace) -> int:
             "[dim]the car is handed back to the game, so it stops lapping[/]"
         )
         session_control.close()
+        if not _a_session_opened(paths, args):
+            _close_the_game_this_process_started()
+        _give_the_session_back()
+        _give_the_display_back()
 
     sweep = Sweep(parameter=key, points=tuple(points), notes=tuple(notes))
     console.print()
@@ -3514,8 +3532,8 @@ def _verify_round(
 
     before_session = analyse(before_log_data)
     after_session = analyse(after_log_data)
-    before = measure(before_log_data, before_session, zones=zones)
-    after = measure(after_log_data, after_session, zones=zones)
+    before = measure(before_log_data, before_session, corners=_corners_for(paths, args.track), zones=zones)
+    after = measure(after_log_data, after_session, corners=_corners_for(paths, args.track), zones=zones)
 
     signature = ()
     for rule in default_rules():
@@ -4449,6 +4467,12 @@ def _drive_and_measure_again(
         console.print(f"[red]the car could not be driven: {error}[/]")
         return talk
 
+    finally:
+        if not _a_session_opened(paths, args):
+            _close_the_game_this_process_started()
+        _give_the_session_back()
+        _give_the_display_back()
+
     if driven.log is None:
         console.print(
             f"[red]the car drove no lap: {driven.reason or 'the game counted nothing'}[/]"
@@ -5073,8 +5097,14 @@ def cmd_drive(args: argparse.Namespace) -> int:
         if the_game_window() is None:
             console.print("starting the game")
             try:
+                _reduce_the_display(paths)
+                _take_the_session_over(paths, args)
                 start_game(paths.install_root)
-            except GameError as error:
+                global _STARTED_THE_GAME
+                _STARTED_THE_GAME = True
+            except (GameError, Exception) as error:
+                _give_the_session_back()
+                _give_the_display_back()
                 console.print(f"[red]{error}[/]")
                 return 1
         else:
@@ -5125,6 +5155,10 @@ def cmd_drive(args: argparse.Namespace) -> int:
             "[dim]the car is handed back to the game, so it stops lapping[/]"
         )
         session_control.close()
+        if not _a_session_opened(paths, args):
+            _close_the_game_this_process_started()
+        _give_the_session_back()
+        _give_the_display_back()
 
     if not report.laps:
         console.print("[yellow]the car did not finish a lap[/]")

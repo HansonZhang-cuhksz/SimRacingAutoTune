@@ -13,17 +13,22 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 
 from ..ac.cars import CarSpec
-from ..ac.setups import last_setup_path, read_setup
+from ..ac.setups import SetupValues, last_setup_path, read_setup
 from ..ac.tracks import read_track
-from ..diagnosis.classify import diagnose
+from ..diagnosis.classify import Diagnosis, Symptom, diagnose
+from ..diagnosis.pace import compare as compare_pace
+from ..diagnosis.playbook import plan as plan_from_playbook
+from ..diagnosis.prescribe import hypotheses
+from ..diagnosis.rules import Signature, default_rules
+from ..diagnosis.verify import verify
 from ..paths import AcPaths
 from ..reference import channel
 from ..reference.rig import Rig
 from ..reference.session import DriveError
-from ..telemetry.balance import Corner
+from ..telemetry.balance import DAMPER_SHARES, BalanceReport, Corner
 from ..telemetry.balance import measure as measure_balance
-from ..telemetry.features import analyse, select_laps
-from ..telemetry.ingest import read_log
+from ..telemetry.features import SessionAnalysis, analyse, corner_columns, select_laps
+from ..telemetry.ingest import TelemetryLog, read_log
 
 # The tunnel the agent acts through.
 #
@@ -127,6 +132,20 @@ class Toolkit:
     _from_row: int = field(default=0, init=False)
     #: The log the mark was taken in.
     _from_log: Path | None = field(default=None, init=False)
+    #: The stint the next change is judged against, and the stint that just ran.
+    _reference_stint: SessionAnalysis | None = field(default=None, init=False)
+    _reference_balance: BalanceReport | None = field(default=None, init=False)
+    _reference_diagnosis: Diagnosis | None = field(default=None, init=False)
+    _latest_stint: SessionAnalysis | None = field(default=None, init=False)
+    _latest_balance: BalanceReport | None = field(default=None, init=False)
+    _latest_diagnosis: Diagnosis | None = field(default=None, init=False)
+
+    def keep_last_stint(self) -> None:
+        """Make the last measured stint the reference for the next change."""
+        if self._latest_balance is not None:
+            self._reference_stint = self._latest_stint
+            self._reference_balance = self._latest_balance
+            self._reference_diagnosis = self._latest_diagnosis
 
     # -- the surface the model sees --------------------------------------
 
@@ -430,8 +449,20 @@ class Toolkit:
         result["session_restarts"] = report.restarts
         if changed:
             result["change_measured"] = self._last_change
+            if self._reference_balance is not None and self._latest_balance is not None:
+                result["behavior_check"] = _check_the_change(
+                    self.spec,
+                    self._last_change,
+                    self._reference_stint,
+                    self._reference_balance,
+                    self._reference_diagnosis,
+                    self._latest_stint,
+                    self._latest_balance,
+                )
             self._pending = None
             self._last_change = {}
+        if self._reference_balance is None or self.drives_itself:
+            self.keep_last_stint()
         return result
 
     def _rows_now(self) -> int:
@@ -547,18 +578,23 @@ class Toolkit:
         stint = dataclasses.replace(analysis, laps=stint_laps)
         selection = select_laps(stint)
         corners = self._corners()
-        symptoms: list[dict[str, Any]] = []
-        if corners:
-            balance = measure_balance(telemetry, stint, corners, self.spec.damper_zones)
-            diagnosis = diagnose(balance, stint)
-            symptoms = [dataclasses.asdict(symptom) for symptom in diagnosis.symptoms]
-            reason = diagnosis.reason
-        else:
+        current_setup = self.get_current_setup()
+        setup_values = current_setup.get("values") if "values" in current_setup else None
+        balance = measure_balance(telemetry, stint, corners, self.spec.damper_zones)
+        diagnosis = diagnose(balance, stint)
+        symptoms = [dataclasses.asdict(symptom) for symptom in diagnosis.symptoms]
+        reason = diagnosis.reason
+        if not corners and not reason:
             reason = (
-                "this track has no named corners, so the balance could not be read; "
-                "lap times only"
+                "this track has no named corners, so corner phases are read from "
+                "braking and throttle"
             )
-        return {
+        self._latest_stint = stint
+        self._latest_balance = balance
+        self._latest_diagnosis = diagnosis
+        dynamics = _dynamics_of(self.paths, self.car_id, telemetry, stint, balance, self.spec, setup_values)
+        rule_book = _rule_book_of(self.spec, setup_values, diagnosis)
+        measured: dict[str, Any] = {
             "log": str(log),
             "counted_laps": len(stint.valid_laps),
             "lap_times_s": [round(lap.lap_time_s, 3) for lap in stint.valid_laps],
@@ -571,7 +607,403 @@ class Toolkit:
             ],
             "symptoms": symptoms,
             "diagnosis": reason,
+            "dynamics": dynamics,
         }
+        if rule_book is not None:
+            measured["rule_book"] = rule_book
+        return measured
+
+
+def _rounded(value: float | None, digits: int = 4) -> float | None:
+    if value is None:
+        return None
+    return round(float(value), digits)
+
+
+def _median_of_floats(values: list[float]) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / 2.0
+
+
+def _dynamics_of(
+    paths: AcPaths,
+    car_id: str,
+    telemetry: TelemetryLog,
+    stint: SessionAnalysis,
+    balance: BalanceReport,
+    spec: CarSpec,
+    setup_values: dict[str, float] | None,
+) -> dict[str, Any]:
+    """The dynamic behaviour of the car across the stint's counted laps."""
+    valid = stint.valid_laps
+    declared_bias = None
+    if setup_values is not None and "FRONT_BIAS" in setup_values:
+        declared_bias = float(setup_values["FRONT_BIAS"]) / 100.0
+
+    front_heights = [
+        lap.min_ride_height_front_m * 1000.0
+        for lap in valid
+        if lap.min_ride_height_front_m is not None
+    ]
+    rear_heights = [
+        lap.min_ride_height_rear_m * 1000.0
+        for lap in valid
+        if lap.min_ride_height_rear_m is not None
+    ]
+    rakes = [lap.mean_rake_m * 1000.0 for lap in valid if lap.mean_rake_m is not None]
+    dives = [
+        lap.dive_under_braking_m * 1000.0
+        for lap in valid
+        if lap.dive_under_braking_m is not None
+    ]
+    squats = [
+        lap.squat_under_braking_m * 1000.0
+        for lap in valid
+        if lap.squat_under_braking_m is not None
+    ]
+
+    damper_shares: dict[str, float] = {}
+    for name, _axle, _band in DAMPER_SHARES:
+        values = [float(value) for value in balance.attribute(name)]
+        median = _median_of_floats(values)
+        if median is not None:
+            damper_shares[name] = round(median, 4)
+
+    hot_pressures = _hot_pressures_of(telemetry, valid)
+    ideal_pressures = _ideal_pressures_of(spec, setup_values)
+    corner_summaries = _corner_summaries_of(balance)
+    grip = _grip_of(paths, car_id, telemetry, spec)
+
+    dynamics: dict[str, Any] = {
+        "understeer_ratio": _rounded(balance.understeer_ratio, 4),
+        "entry_understeer_ratio": _rounded(balance.entry_understeer_ratio, 4),
+        "midcorner_understeer_ratio": _rounded(balance.midcorner_understeer_ratio, 4),
+        "exit_understeer_ratio": _rounded(balance.exit_understeer_ratio, 4),
+        "front_roll_share": _rounded(balance.front_roll_share, 4),
+        "rear_roll_share": _rounded(balance.rear_roll_share, 4),
+        "braking_front_share": _rounded(balance.braking_front_share, 4),
+        "declared_brake_bias": _rounded(declared_bias, 4),
+        "braking_front_slip": _rounded(balance.braking_front_slip, 4),
+        "braking_rear_slip": _rounded(balance.braking_rear_slip, 4),
+        "power_rear_slip": _rounded(balance.power_rear_slip, 4),
+        "tyre_temperature_spread_c": _rounded(balance.tyre_temperature_spread, 2),
+        "tyre_temperature_middle_excess_c": _rounded(balance.tyre_temperature_middle_excess, 2),
+        "bottoming_events": balance.bottoming_events,
+        "min_ride_height_front_mm": _rounded(min(front_heights) if front_heights else None, 2),
+        "min_ride_height_rear_mm": _rounded(min(rear_heights) if rear_heights else None, 2),
+        "mean_rake_mm": _rounded(sum(rakes) / len(rakes) if rakes else None, 2),
+        "dive_under_braking_mm": _rounded(sum(dives) / len(dives) if dives else None, 2),
+        "squat_under_braking_mm": _rounded(sum(squats) / len(squats) if squats else None, 2),
+        "max_lat_g": _rounded(max((lap.max_lat_g for lap in valid), default=None), 3),
+        "max_brake_g": _rounded(max((lap.max_brake_g for lap in valid), default=None), 3),
+        "mean_top_speed_kmh": _rounded(stint.mean_top_speed_kmh, 2),
+        "mean_accel_ms2": _rounded(stint.mean_accel_ms2, 3),
+        "contacts": stint.contacts,
+        "kerb_strikes": stint.kerb_strikes,
+        "wheel_lifts": sum(lap.wheel_lift_events for lap in valid),
+    }
+    if grip is not None:
+        dynamics["tyre_grip"] = _rounded(grip, 4)
+    if hot_pressures:
+        dynamics["hot_tyre_pressures_psi"] = hot_pressures
+    if ideal_pressures:
+        dynamics["ideal_tyre_pressures_psi"] = ideal_pressures
+    if damper_shares:
+        dynamics["dampers"] = damper_shares
+    if corner_summaries:
+        dynamics["corners"] = corner_summaries
+    if balance.notes:
+        dynamics["notes"] = list(balance.notes)
+    return dynamics
+
+
+def _hot_pressures_of(telemetry: TelemetryLog, valid_laps: tuple) -> dict[str, float]:
+    """Median hot tyre pressure per wheel across the stint's counted laps."""
+    columns = corner_columns(telemetry, "pressure_psi")
+    if len(columns) != 4 or not valid_laps:
+        return {}
+    names = ("FL", "FR", "RL", "RR")
+    pressures: dict[str, float] = {}
+    for label, column_name in zip(names, columns, strict=True):
+        series = telemetry.column(column_name)
+        samples: list[float] = []
+        for lap in valid_laps:
+            for row in range(lap.start_row, min(lap.end_row + 1, len(series))):
+                value = series[row]
+                if value is not None and value > 0:
+                    samples.append(float(value))
+        median = _median_of_floats(samples)
+        if median is not None:
+            pressures[label] = round(median, 2)
+    return pressures
+
+
+def _ideal_pressures_of(
+    spec: CarSpec, setup_values: dict[str, float] | None
+) -> dict[str, float]:
+    """The compound's declared ideal hot pressure per axle, when available."""
+    if not spec.compounds:
+        return {}
+    index = 0
+    if setup_values is not None and "TYRE_COMPOUND" in setup_values:
+        candidate = int(setup_values["TYRE_COMPOUND"])
+        if 0 <= candidate < len(spec.compounds):
+            index = candidate
+    compound = spec.compounds[index]
+    out: dict[str, float] = {}
+    if compound.ideal_pressure_front is not None:
+        out["front"] = round(float(compound.ideal_pressure_front), 2)
+    if compound.ideal_pressure_rear is not None:
+        out["rear"] = round(float(compound.ideal_pressure_rear), 2)
+    return out
+
+
+def _corner_summaries_of(balance: BalanceReport) -> list[dict[str, Any]]:
+    """Per-corner understeer ratios by phase across the stint's laps."""
+    by_name: dict[str, dict[str, list[float]]] = {}
+    order: list[str] = []
+    for lap in balance.laps:
+        for corner in lap.corners:
+            if corner.name not in by_name:
+                order.append(corner.name)
+                by_name[corner.name] = {
+                    "entry": [],
+                    "mid": [],
+                    "exit": [],
+                    "speed": [],
+                }
+            bucket = by_name[corner.name]
+            if corner.entry_ratio is not None:
+                bucket["entry"].append(float(corner.entry_ratio))
+            if corner.midcorner_ratio is not None:
+                bucket["mid"].append(float(corner.midcorner_ratio))
+            if corner.exit_ratio is not None:
+                bucket["exit"].append(float(corner.exit_ratio))
+            if corner.mean_speed_kmh > 0:
+                bucket["speed"].append(float(corner.mean_speed_kmh))
+    summaries: list[dict[str, Any]] = []
+    for name in order:
+        bucket = by_name[name]
+        summaries.append(
+            {
+                "name": name,
+                "entry_understeer_ratio": _rounded(_median_of_floats(bucket["entry"]), 4),
+                "midcorner_understeer_ratio": _rounded(_median_of_floats(bucket["mid"]), 4),
+                "exit_understeer_ratio": _rounded(_median_of_floats(bucket["exit"]), 4),
+                "mean_speed_kmh": _rounded(_median_of_floats(bucket["speed"]), 1),
+            }
+        )
+    return summaries
+
+
+def _grip_of(
+    paths: AcPaths, car_id: str, telemetry: TelemetryLog, spec: CarSpec
+) -> float | None:
+    """The tyre grip the car used in the stint, when mass and tyres can be read."""
+    if not spec.mass_kg:
+        return None
+    from ..ac.cars import read_car_file
+    from ..ac.tyres import read_tyres
+    from ..optimization.grip import GripError
+    from ..optimization.grip import measure as measure_grip
+
+    try:
+        tyres = read_tyres(lambda name: read_car_file(paths.install_root, car_id, name))
+        curve = None
+        if tyres and tyres[0].performance_curve.points:
+            curve = tyres[0].performance_curve
+        measured = measure_grip(telemetry, spec.mass_kg, curve)
+    except (GripError, Exception):
+        return None
+    return measured.mu_corrected if measured.mu_corrected is not None else measured.mu
+
+
+def _rule_book_of(
+    spec: CarSpec,
+    setup_values: dict[str, float] | None,
+    diagnosis: Diagnosis,
+) -> dict[str, Any] | None:
+    """What the causal rule book prescribes for this stint's symptoms."""
+    if not diagnosis.actionable or setup_values is None:
+        return None
+    try:
+        planned = plan_from_playbook(spec, SetupValues(values=dict(setup_values)), diagnosis)
+    except Exception:
+        return None
+    if planned.made and planned.change is not None and planned.prescription is not None and planned.candidate is not None:
+        return {
+            "rule_id": planned.prescription.rule_id,
+            "order": planned.prescription.order,
+            "mechanism": planned.prescription.mechanism,
+            "falsifier": planned.prescription.falsifier,
+            "parameter": planned.change.parameter,
+            "direction": planned.change.direction,
+            "before_stored": planned.change.before_stored,
+            "after_stored": planned.change.after_stored,
+            "expected": planned.change.expected,
+            "counter_effect": planned.change.counter_effect,
+            "signature": [
+                {"measure": item.measure, "direction": item.direction}
+                for item in planned.candidate.signature
+            ],
+        }
+    if planned.prescription is not None:
+        return {
+            "rule_id": planned.prescription.rule_id,
+            "order": planned.prescription.order,
+            "mechanism": planned.prescription.mechanism,
+            "falsifier": planned.prescription.falsifier,
+            "skipped": [
+                {"parameter": candidate.parameter, "why": why}
+                for candidate, why in planned.skipped
+            ],
+        }
+    return None
+
+
+def _symptom_signature(symptom: Symptom, balance: BalanceReport) -> tuple[Signature, ...]:
+    """The dynamic signature that tests whether a diagnosed symptom improved."""
+    if symptom.symptom_class == "understeer":
+        if symptom.phase == "entry":
+            return (
+                Signature("entry_understeer_ratio", "falls"),
+                Signature("understeer_ratio", "falls"),
+            )
+        if symptom.phase == "mid_corner":
+            return (
+                Signature("midcorner_understeer_ratio", "falls"),
+                Signature("understeer_ratio", "falls"),
+            )
+        if symptom.phase == "exit":
+            return (
+                Signature("exit_understeer_ratio", "falls"),
+                Signature("understeer_ratio", "falls"),
+            )
+        return (Signature("understeer_ratio", "falls"),)
+    if symptom.symptom_class == "oversteer":
+        if symptom.phase == "entry":
+            return (
+                Signature("entry_understeer_ratio", "rises"),
+                Signature("understeer_ratio", "rises"),
+            )
+        if symptom.phase == "mid_corner":
+            return (
+                Signature("midcorner_understeer_ratio", "rises"),
+                Signature("understeer_ratio", "rises"),
+            )
+        if symptom.phase == "exit":
+            return (
+                Signature("exit_understeer_ratio", "rises"),
+                Signature("understeer_ratio", "rises"),
+            )
+        return (Signature("understeer_ratio", "rises"),)
+    if symptom.symptom_class == "ride":
+        return (Signature("bottoming_events", "falls"),)
+    if symptom.symptom_class == "braking" and balance.braking_front_slip is not None:
+        return (Signature("braking_front_slip", "falls"),)
+    return ()
+
+
+def _signature_for_change(
+    spec: CarSpec,
+    change: dict[str, Any],
+    reference_balance: BalanceReport,
+    reference_diagnosis: Diagnosis | None,
+) -> tuple[tuple[Signature, ...], str, str, str]:
+    """The signature, rule id, expected prose, and falsifier for a change."""
+    key = str(change.get("key") or "").strip().upper()
+    before = change.get("before")
+    after = change.get("stored_value", change.get("after"))
+    actionable = [
+        symptom
+        for symptom in (reference_diagnosis.symptoms if reference_diagnosis is not None else ())
+        if symptom.is_actionable
+    ]
+    active_classes = {symptom.symptom_class for symptom in actionable}
+    active_phases = {(symptom.symptom_class, symptom.phase) for symptom in actionable}
+
+    if key and spec.has(key) and before is not None and after is not None and active_classes:
+        matched = hypotheses(spec.parameter(key), default_rules(), float(before), float(after))
+        relevant = [
+            (rule, candidate)
+            for rule, candidate in matched
+            if rule.symptom_class in active_classes and candidate.signature
+        ]
+        if relevant:
+            relevant.sort(
+                key=lambda pair: (
+                    0
+                    if (pair[0].symptom_class, pair[0].phase) in active_phases
+                    or pair[0].phase == "any"
+                    else 1,
+                    pair[0].order,
+                )
+            )
+            rule, candidate = relevant[0]
+            return candidate.signature, rule.id, candidate.expected, rule.falsifier
+
+    if actionable:
+        primary = actionable[0]
+        signature = _symptom_signature(primary, reference_balance)
+        return (
+            signature,
+            f"symptom:{primary.symptom_class}:{primary.phase}",
+            f"the {primary.symptom_class} in {primary.phase} eases",
+            f"the {primary.symptom_class} measure moves the wrong way",
+        )
+    return (), "", "", ""
+
+
+def _check_the_change(
+    spec: CarSpec,
+    change: dict[str, Any],
+    reference_stint: SessionAnalysis | None,
+    reference_balance: BalanceReport,
+    reference_diagnosis: Diagnosis | None,
+    latest_stint: SessionAnalysis | None,
+    latest_balance: BalanceReport,
+) -> dict[str, Any]:
+    """Check what the change did to the car's behaviour and pace."""
+    signature, rule_id, expected, falsifier = _signature_for_change(
+        spec, change, reference_balance, reference_diagnosis
+    )
+    verdict = verify(reference_balance, latest_balance, signature)
+    out: dict[str, Any] = {
+        "verdict": verdict.verdict,
+        "reason": verdict.reason,
+        "rule_id": rule_id,
+        "expected": expected,
+        "falsifier": falsifier,
+        "measurements": [
+            {
+                "measure": item.measure,
+                "before": round(item.before, 4),
+                "after": round(item.after, 4),
+                "direction": item.direction,
+                "moved_as_expected": item.moved,
+                "significant": item.significant,
+            }
+            for item in verdict.measurements
+        ],
+    }
+    if reference_stint is not None and latest_stint is not None:
+        pace = compare_pace(reference_stint, latest_stint)
+        if pace is not None:
+            out["pace"] = {
+                "before_mean_s": round(pace.before_mean_s, 3),
+                "after_mean_s": round(pace.after_mean_s, 3),
+                "difference_s": round(pace.difference_s, 3),
+                "limit_s": round(pace.limit_s, 3),
+                "is_a_gain": pace.is_a_gain,
+                "is_a_loss": pace.is_a_loss,
+                "reason": pace.reason(),
+            }
+    return out
 
 
 def _mean_of(laps: tuple) -> float | None:
