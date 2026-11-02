@@ -76,8 +76,13 @@ def test_the_page_is_served(client) -> None:
 def test_the_cars_and_tracks_come_from_the_game(client) -> None:
     _, cars = _get(client, "/api/cars")
     _, tracks = _get(client, "/api/tracks")
-    assert "bmw_z4_gt3" in cars["cars"]
-    assert "magione" in tracks["tracks"]
+    car_ids = [c["id"] if isinstance(c, dict) else c for c in cars["cars"]]
+    track_ids = [t["id"] if isinstance(t, dict) else t for t in tracks["tracks"]]
+    assert "bmw_z4_gt3" in car_ids
+    assert "magione" in track_ids
+    bmw = next(c for c in cars["cars"] if (c["id"] if isinstance(c, dict) else c) == "bmw_z4_gt3")
+    if isinstance(bmw, dict):
+        assert bmw["name"] == "BMW Z4 GT3"
 
 
 def test_the_parameters_come_from_the_car(client) -> None:

@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from ..ac.catalog import Catalog
 from ..paths import discover
 from . import worker
 from .state import PageState, locked
@@ -28,17 +29,38 @@ HOST = "127.0.0.1"
 PORT = 8471
 
 _PAGE = Path(__file__).resolve().parent / "page.html"
+_CATALOG: Catalog | None = None
 
 
 def _paths():
     return discover()
 
 
+def load_catalog(install_root: Path | None = None) -> Catalog:
+    global _CATALOG
+    if _CATALOG is None:
+        root = install_root or _paths().install_root
+        _CATALOG = Catalog.load(root)
+    return _CATALOG
+
+
 class _Handler(BaseHTTPRequestHandler):
     state: PageState
+    catalog: Catalog | None = None
 
     def log_message(self, *args):  # keep the console clean
         pass
+
+    def _get_catalog(self) -> Catalog:
+        return self.catalog if self.catalog is not None else load_catalog()
+
+    def _resolve_car(self, car: str) -> str:
+        resolved = self._get_catalog().resolve_car(car)
+        return resolved or car
+
+    def _resolve_track(self, track: str) -> str:
+        resolved = self._get_catalog().resolve_track(track)
+        return resolved or track
 
     # -- helpers ---------------------------------------------------------
 
@@ -68,17 +90,19 @@ class _Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/state":
             self._send_json(self.state.snapshot())
         elif url.path == "/api/cars":
-            self._send_json({"cars": _list_cars()})
+            catalog = self._get_catalog()
+            self._send_json({"cars": [c.as_dict() for c in catalog.cars]})
         elif url.path == "/api/tracks":
-            self._send_json({"tracks": _list_tracks()})
+            catalog = self._get_catalog()
+            self._send_json({"tracks": [t.as_dict() for t in catalog.tracks]})
         elif url.path == "/api/profiles":
             query = parse_qs(url.query)
-            car = query.get("car", [""])[0]
-            track = query.get("track", [""])[0]
+            car = self._resolve_car(query.get("car", [""])[0])
+            track = self._resolve_track(query.get("track", [""])[0])
             self._send_json({"profiles": _list_profiles(car, track)})
         elif url.path == "/api/parameters":
             query = parse_qs(url.query)
-            car = query.get("car", [""])[0]
+            car = self._resolve_car(query.get("car", [""])[0])
             self._send_json({"parameters": _list_parameters(car)})
         else:
             self._send_json({"error": "not found"}, 404)
@@ -113,8 +137,8 @@ class _Handler(BaseHTTPRequestHandler):
             if self.state.run.running:
                 self._send_json({"error": "a run is already in progress"}, 409)
                 return
-        car = str(body.get("car", ""))
-        track = str(body.get("track", ""))
+        car = self._resolve_car(str(body.get("car", "")))
+        track = self._resolve_track(str(body.get("track", "")))
         laps = int(body.get("laps", 8) or 8)
         if not car or not track:
             self._send_json({"error": "car and track are needed"}, 400)
@@ -127,8 +151,8 @@ class _Handler(BaseHTTPRequestHandler):
         if not message:
             self._send_json({"error": "a message is needed"}, 400)
             return
-        car = str(body.get("car", ""))
-        track = str(body.get("track", ""))
+        car = self._resolve_car(str(body.get("car", "")))
+        track = self._resolve_track(str(body.get("track", "")))
         if not car or not track:
             self._send_json(
                 {"error": "a car and a track are needed to talk with the mechanic"},
@@ -139,8 +163,8 @@ class _Handler(BaseHTTPRequestHandler):
         self._send_json({"started": True})
 
     def _save_profile(self, body: dict) -> None:
-        car = str(body.get("car", ""))
-        track = str(body.get("track", ""))
+        car = self._resolve_car(str(body.get("car", "")))
+        track = self._resolve_track(str(body.get("track", "")))
         name = str(body.get("name", "")).strip()
         values = body.get("values", {})
         if not car or not name:
@@ -154,8 +178,8 @@ class _Handler(BaseHTTPRequestHandler):
         self._send_json({"saved": str(path)})
 
     def _delete_profile(self, body: dict) -> None:
-        car = str(body.get("car", ""))
-        track = str(body.get("track", ""))
+        car = self._resolve_car(str(body.get("car", "")))
+        track = self._resolve_track(str(body.get("track", "")))
         name = str(body.get("name", "")).strip()
         if not car or not name:
             self._send_json({"error": "car and name are needed"}, 400)
@@ -181,16 +205,12 @@ class _Handler(BaseHTTPRequestHandler):
 # -- the data the routes read ---------------------------------------------
 
 
-def _list_cars() -> list[str]:
-    from ..ac.cars import list_cars_with_physics
-
-    return list_cars_with_physics(_paths().install_root)
+def _list_cars() -> list[dict[str, str]]:
+    return [c.as_dict() for c in load_catalog().cars]
 
 
-def _list_tracks() -> list[str]:
-    from ..ac.tracks import list_tracks
-
-    return list_tracks(_paths().install_root)
+def _list_tracks() -> list[dict[str, str]]:
+    return [t.as_dict() for t in load_catalog().tracks]
 
 
 def _list_profiles(car: str, track: str) -> list[dict]:
@@ -237,9 +257,14 @@ def _write_profile(paths, car: str, track: str, name: str, values: dict) -> Path
 
 
 def main() -> int:
+    paths = _paths()
+    catalog = load_catalog(paths.install_root)
     state = PageState()
-    handler = type("Handler", (_Handler,), {"state": state})
+    handler = type("Handler", (_Handler,), {"state": state, "catalog": catalog})
     server = ThreadingHTTPServer((HOST, PORT), handler)
+    print(
+        f"loaded {len(catalog.cars)} cars and {len(catalog.tracks)} tracks from {paths.install_root}"
+    )
     print(f"the GUI is at http://{HOST}:{PORT} -- open it in a browser")
     try:
         server.serve_forever()

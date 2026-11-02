@@ -106,9 +106,15 @@ async function postJSON(url, body) {
 
 async function loadCars() {
   const {cars} = await getJSON("/api/cars");
-  $("car").innerHTML = cars.map(c => `<option>${c}</option>`).join("");
+  $("car").innerHTML = cars.map(c => {
+    const id = c.id || c, name = c.name || c;
+    return `<option value="${id}">${name}</option>`;
+  }).join("");
   const {tracks} = await getJSON("/api/tracks");
-  $("track").innerHTML = tracks.map(t => `<option>${t}</option>`).join("");
+  $("track").innerHTML = tracks.map(t => {
+    const id = t.id || t, name = t.name || t;
+    return `<option value="${id}">${name}</option>`;
+  }).join("");
   await loadProfiles();
 }
 

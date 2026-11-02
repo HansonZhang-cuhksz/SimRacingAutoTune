@@ -5163,3 +5163,17 @@ The non-agent chat mode, the agent mode checkbox, and the mode descriptions were
 All 920 unit and integration tests pass, and `ruff` checks pass cleanly.
 
 
+## 2026-11-02 -- catalog: load car and track list on startup and align display names (ADR-0071)
+
+The car and track dropdowns in the web user interface previously displayed raw directory names from the game installation (`ks_ferrari_488_gt3`, `ks_barcelona`, `bmw_z4_gt3`, `monza`), resulting in inconsistent `ks_` prefixes, non-alphabetical grouping under "K", and on-demand disk rescans on each request.
+
+### What changed in the code
+
+- `src/acautotune/ac/catalog.py`: Added `Catalog`, `CarEntry`, and `TrackEntry` to read and cache all playable cars and tracks from the game install. Display names and brands are loaded from each item's `ui/ui_car.json` or `ui/ui_track.json`, stripping internal `ks_` prefixes, normalizing track layout names (e.g. `Barcelona GP`, `Brands Hatch GP`), and sorting alphabetically by aligned display name. Added tolerant resolution (`resolve_car`, `resolve_track`) to match canonical IDs, unprefixed IDs, or display names.
+- `src/acautotune/web/server.py`: Server startup (`main()`) loads the `Catalog` upfront (taking ~50 ms for 98 cars and 22 tracks). `/api/cars` and `/api/tracks` return the preloaded entries with both canonical `id` and aligned `name`. Handlers resolve input car and track identifiers through `Catalog`.
+- `src/acautotune/web/page.html`: Populated car and track select options with `<option value="${id}">${name}</option>`, displaying the clean aligned name while sending the canonical game ID in `select.value`.
+- `docs/decisions/ADR-0071-catalog-car-and-track-names-on-startup.md`: Recorded context, architectural decision, and consequences.
+- `tests/test_catalog.py` and `tests/test_the_gui.py`: Added unit and integration tests for catalog loading, display name alignment, natural sorting, and identifier resolution.
+
+
+
