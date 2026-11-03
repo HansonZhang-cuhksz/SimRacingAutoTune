@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..telemetry.live import LiveLaps
+from ..telemetry.live import MOVING_KMH, LiveLaps
 from . import channel
 from .csp import CarControls, Controls, CspError, PublicState
 from .driver import Driver
@@ -44,12 +44,8 @@ LAP_FRACTION = 0.95
 #: program's hands, so it says when the car is being driven.
 CAR_TAKEN_TIMEOUT_S = 90.0
 
-#: The speed above which the car counts as moving, in km/h.
-#:
-#: A session that starts again puts the car back at the line, and the
-#: fraction of the lap jumps with it. A lap is only a lap when the car has
-#: been moving.
-MOVING_KMH = 5.0
+#: The speed above which the car counts as moving, in km/h, imported from
+#: live.py (10.0 km/h) to distinguish driving from suspension settling in pits.
 
 #: How long the program waits for the game to count a lap before it says the
 #: car is not driving, in seconds.
@@ -498,13 +494,22 @@ def drive_the_laps(
             counted = watcher.laps
             last_progress = now
 
-        if not moved and on_menu is not None:
-            # If the car has not moved after 5 seconds, or if 8 seconds have
-            # passed since the last menu press, drive the menu up to 3 times.
+        if (
+            not moved
+            or (
+                counted == 0
+                and (
+                    watcher.speed_kmh is None
+                    or watcher.speed_kmh <= MOVING_KMH
+                )
+            )
+        ) and on_menu is not None:
+            # If the car has not moved after 3 seconds, or if 6 seconds have
+            # passed since the last menu press, drive the menu up to 4 times.
             if (
-                now - started > 5.0
-                and menu_attempts < 3
-                and (menu_attempts == 0 or now - last_menu_at > 8.0)
+                now - started > 3.0
+                and menu_attempts < 4
+                and (menu_attempts == 0 or now - last_menu_at > 6.0)
             ):
                 menu_attempts += 1
                 last_menu_at = now
@@ -538,6 +543,8 @@ def drive_the_laps(
             moved_at = now
             rows_at = now
             last_progress = now
+            menu_attempts = 0
+            last_menu_at = now
             restart()
         elif now - rows_at > STALL_BEFORE_ASKING_S and not stalled_once:
             # The log is not growing, so the game is not simulating. The

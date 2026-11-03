@@ -161,3 +161,31 @@ def test_an_empty_folder_gives_no_laps(tmp_path: Path) -> None:
 
     assert watcher.read() == 0
     assert watcher.times_ms == []
+
+
+def test_suspension_settling_in_pit_does_not_count_as_moved(tmp_path: Path) -> None:
+    """When a car spawns in the pit box, suspension bounce produces transient
+    speeds (e.g. 4.7 km/h) while the car is stationary with brakes locked.
+    This must not be treated as the car moving."""
+    _log(
+        tmp_path / "ac-20261103-settling.csv",
+        [
+            "0.00,2.8,0,0",
+            "0.29,4.7,0,0",
+            "0.82,0.0,0,0",
+        ],
+    )
+    watcher = LiveLaps(tmp_path)
+    watcher.read()
+
+    assert not watcher.moved
+    assert watcher.speed_kmh == 0.0
+
+    # Once the car actually drives (speed > MOVING_KMH):
+    with (tmp_path / "ac-20261103-settling.csv").open("a", encoding="utf-8") as handle:
+        handle.write("1.50,25.0,0,0\n")
+    watcher.read()
+
+    assert watcher.moved
+    assert watcher.speed_kmh == 25.0
+

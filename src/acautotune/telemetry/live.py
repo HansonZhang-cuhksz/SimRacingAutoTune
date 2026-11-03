@@ -22,6 +22,13 @@ from pathlib import Path
 #: The prefix of the files the bridge writes.
 LOG_PREFIX = "ac-"
 
+#: The speed above which the car counts as moving, in km/h.
+#:
+#: Settling of the suspension when the car spawns in the pit box can produce
+#: transient wheel speeds up to ~5 km/h while stationary. A moving car drives
+#: well above this.
+MOVING_KMH = 10.0
+
 
 @dataclass
 class LiveLaps:
@@ -153,7 +160,7 @@ class LiveLaps:
         speed = self._value(values, "speed_kmh")
         if speed is not None:
             self.speed_kmh = speed
-            if speed > 0.0:
+            if speed > MOVING_KMH:
                 self.moved = True
         self.rows += 1
         count = self._value(values, "lap_count")
