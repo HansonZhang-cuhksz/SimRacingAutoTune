@@ -37,6 +37,7 @@ def optimize(
     metadata: dict[str, object] | None = None,
     explore_unmeasured: bool | None = None,
     judge=None,
+    on_step: Callable[[int, Measurement, Measurement], None] | None = None,
 ) -> OptimizationArtifact:
     # Coverage buys two different things, and only one of them needs bounds.
     # With a bound provider it tightens this run's certificate; without one
@@ -64,9 +65,9 @@ def optimize(
         best = min(seen, key=lambda m: m.mean_lap_s)
         write_setup(setup_path, space.setup_for(best.point))
         _write_evidence(evidence_path, seen, space, setup_path, metadata or {}, partial=True)
-        on_step = metadata.get("on_step") if metadata else None
-        if callable(on_step):
-            on_step(len(seen), best, measurement)
+        step_callback = on_step or (metadata.get("on_step") if metadata and callable(metadata.get("on_step")) else None)
+        if callable(step_callback):
+            step_callback(len(seen), best, measurement)
 
     optimizer = StructuredOptimizer(
         space,
@@ -112,6 +113,10 @@ def optimize(
     return OptimizationArtifact(setup_path, evidence_path, run)
 
 
+def _clean_metadata(metadata: dict[str, object]) -> dict[str, object]:
+    return {k: v for k, v in metadata.items() if not callable(v)}
+
+
 def _write_evidence(
     path: Path,
     measurements: list[Measurement],
@@ -123,7 +128,7 @@ def _write_evidence(
 ) -> None:
     """Write the evidence gathered so far, marked while a run is still going."""
     document = {
-        **metadata,
+        **_clean_metadata(metadata),
         "car_id": space.car_id,
         "setup_path": str(setup_path),
         "measurements": [_measurement(measurement) for measurement in measurements],
@@ -139,7 +144,7 @@ def _evidence(
     metadata: dict[str, object],
 ) -> dict[str, object]:
     return {
-        **metadata,
+        **_clean_metadata(metadata),
         "car_id": space.car_id,
         # Written while the run was going as `partial: true`, and finished
         # here as false, so a reader can tell a completed run from one that

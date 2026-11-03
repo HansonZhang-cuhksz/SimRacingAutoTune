@@ -208,6 +208,17 @@ def _run_global_optimize(
             elif kind == "step":
                 state.run.stage = text
                 state.run.step += 1
+                if starting_profile:
+                    try:
+                        res_ini = paths.setups_root / car_id / track_id / "autotune-result.ini"
+                        target_ini = paths.setups_root / car_id / (starting_folder or track_id) / (
+                            starting_profile if starting_profile.endswith(".ini") else f"{starting_profile}.ini"
+                        )
+                        if res_ini.is_file():
+                            import shutil
+                            shutil.copyfile(res_ini, target_ini)
+                    except Exception:
+                        pass
     try:
         # The envelope is what upgrades the run's certificate from
         # best_measured to certified: it prices every setup the run never
@@ -438,24 +449,27 @@ def _optimize(
                 before = None
             else:
                 before = _newest_log()
-                session_control.restart()
-                import time
-
-                time.sleep(3.0)
             _wait_for_the_session(
                 lambda timeout, hint: wait_for_the_session(0, timeout_s=timeout, hint=hint),
                 paths,
                 300,
                 0,
             )
-            report = rig.drive(laps, _telemetry_folder(), before)
+            try:
+                report = rig.drive(laps, _telemetry_folder(), before, restart_expected=False)
+            except TypeError:
+                report = rig.drive(laps, _telemetry_folder(), before)
             with locked():
                 state.run.counted = len(report.laps)
             if not report.laps:
                 continue
             log = report.log if report.log is not None else _newest_log()
             session = analyse(read_log(log))
-            timed = session.valid_laps
+            timed = (
+                session.valid_laps[-len(report.laps):]
+                if len(session.valid_laps) >= len(report.laps)
+                else session.valid_laps
+            )
             best = min((lap.lap_time_s for lap in timed), default=None)
             points.append({"value": value, "best_s": best})
             if best is not None and (best_s is None or best < best_s):

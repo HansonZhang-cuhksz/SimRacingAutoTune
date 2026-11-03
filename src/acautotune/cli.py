@@ -2055,18 +2055,31 @@ def cmd_optimize(args: argparse.Namespace) -> int:
 
         def drive(point):
             nonlocal previous_log
-            if point != space.baseline:
-                rig.restart()
-                time.sleep(RESTART_SETTLE_S)
+            from_log = previous_log
             if callable(on_progress):
                 on_progress("stage", f"driving stint: {args.laps} laps on track...")
-            report = rig.drive(args.laps, _telemetry_folder(), previous_log)
+            try:
+                report = rig.drive(
+                    args.laps,
+                    _telemetry_folder(),
+                    previous_log,
+                    restart_expected=False,
+                )
+            except TypeError:
+                report = rig.drive(args.laps, _telemetry_folder(), previous_log)
             log = report.log if report.log is not None else _newest_log(paths)
             if log is None:
                 raise SearchSpaceError("the bridge wrote no telemetry log")
             previous_log = log
             telemetry = read_log(log)
             analysis = analyse(telemetry)
+            if report.laps and len(analysis.laps) > len(report.laps):
+                import dataclasses
+
+                analysis = dataclasses.replace(
+                    analysis,
+                    laps=tuple(analysis.laps[-len(report.laps):]),
+                )
             # What the car's behaviour says the next change should be. The
             # rule book is asked in the same terms `diagnose` uses, and its
             # answer steers the next proposal; the laps still decide whether
@@ -2165,15 +2178,15 @@ def cmd_optimize(args: argparse.Namespace) -> int:
                 # made of it: the reasoning the run followed, kept where it
                 # can be read afterwards.
                 "behaviour": heard,
-                "on_step": lambda step_num, best, current: (
-                    on_progress(
-                        "step",
-                        f"Stint {step_num} complete: mean lap {current.mean_lap_s:.3f} s (best {best.mean_lap_s:.3f} s)",
-                    )
-                    if callable(on_progress)
-                    else None
-                ),
             },
+            on_step=lambda step_num, best, current: (
+                on_progress(
+                    "step",
+                    f"Stint {step_num} complete: mean lap {current.mean_lap_s:.3f} s (best {best.mean_lap_s:.3f} s)",
+                )
+                if callable(on_progress)
+                else None
+            ),
         )
     except (SearchSpaceError, DriveError) as error:
         console.print(f"[red]optimization stopped: {error}[/]")

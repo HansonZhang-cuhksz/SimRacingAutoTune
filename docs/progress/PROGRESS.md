@@ -5350,6 +5350,36 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
   - Added `test_drive_the_laps_drives_menu_when_car_has_not_moved`, verifying that a stationary car invokes `on_menu()`.
   - All 69 session/screen tests and all 29 GUI tests pass cleanly.
 
+## 2026-11-03 -- fix: Resolve session restart timeout between optimization stints
+
+### Root Causes
+
+1. **Unnecessary session restart wait**:
+   Assetto Corsa with Content Manager / CSP does not create a new session or new telemetry CSV file when continuing stints during a running session; the car remains active on track and appends telemetry rows to the ongoing session log file.
+   However, `cmd_optimize` in `src/acautotune/cli.py` called `rig.restart()` and invoked `rig.drive(...)` with default `restart_expected=True`.
+   In `drive_the_laps` (`src/acautotune/reference/session.py`), `if restart_expected and previous_log is not None and watcher.path == previous_log:` waited up to 120 seconds (`SESSION_RESTART_TIMEOUT_S`) for a new CSV file to appear. Because the game kept the existing session file, it timed out with:
+   `DriveError: the session did not start again: the game kept the session it was in, so the laps of this round are not there to be counted`.
+
+2. **JSON serialization error during evidence export**:
+   `on_step` callback was passed inside `metadata`, causing `_write_evidence` and `_evidence` to fail with `TypeError: Object of type function is not JSON serializable` when serializing `metadata` to `var/optimization/*.json`.
+
+### Changes Landed
+
+- **`src/acautotune/cli.py`**:
+  - Removed `rig.restart()` between stints in `cmd_optimize`.
+  - Passed `restart_expected=False` to `rig.drive(...)`.
+  - Sliced `analysis.laps` by `[-len(report.laps):]` so metrics and behaviour are evaluated only on the laps driven for that specific stint.
+  - Passed `on_step` as an explicit parameter to `optimize(...)`.
+- **`src/acautotune/optimization/run.py`**:
+  - Added `on_step: Callable[[int, Measurement, Measurement], None] | None = None` parameter to `optimize(...)`.
+  - Added `_clean_metadata` to exclude callables from serialized JSON evidence documents.
+- **`src/acautotune/web/worker.py`**:
+  - In `_optimize`, removed redundant `session_control.restart()`, passed `restart_expected=False` to `rig.drive(...)`, and sliced `timed` to the current stint's valid laps.
+  - In `_run_global_optimize`, copied `autotune-result.ini` to the active starting profile on each step.
+- **`tests/test_optimize_stints.py`**:
+  - Added end-to-end test verifying multi-stint `cmd_optimize` execution with ongoing session continuation (`restart_expected=False` and 0 restarts).
+
+
 
 
 
