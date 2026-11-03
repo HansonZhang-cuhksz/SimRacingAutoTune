@@ -13,6 +13,7 @@ reached a different way.
 
 from __future__ import annotations
 
+import contextlib
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -116,6 +117,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._start_chat(body)
         elif url.path == "/api/profile":
             self._save_profile(body)
+        elif url.path == "/api/profile/apply":
+            self._apply_profile(body)
         elif url.path == "/api/profile/delete":
             self._delete_profile(body)
         else:
@@ -167,24 +170,83 @@ class _Handler(BaseHTTPRequestHandler):
         track = self._resolve_track(str(body.get("track", "")))
         name = str(body.get("name", "")).strip()
         values = body.get("values", {})
+        source_profile = str(body.get("source_profile", "")).strip()
+        source_folder = str(body.get("source_folder", "")).strip()
         if not car or not name:
             self._send_json({"error": "car and name are needed"}, 400)
             return
         try:
-            path = _write_profile(_paths(), car, track, name, values)
+            path = _write_profile(
+                _paths(),
+                car,
+                track,
+                name,
+                values=values,
+                source_profile=source_profile,
+                source_folder=source_folder,
+            )
         except Exception as error:
             self._send_json({"error": str(error)}, 400)
             return
         self._send_json({"saved": str(path)})
 
-    def _delete_profile(self, body: dict) -> None:
+    def _apply_profile(self, body: dict) -> None:
         car = self._resolve_car(str(body.get("car", "")))
         track = self._resolve_track(str(body.get("track", "")))
+        folder_name = str(body.get("folder", "")).strip() or (track or "generic")
         name = str(body.get("name", "")).strip()
         if not car or not name:
             self._send_json({"error": "car and name are needed"}, 400)
             return
-        folder = _paths().setups_root / car / (track or "generic")
+        from ..ac.setups import read_setup, write_setup
+
+        paths = _paths()
+        source_folder = paths.setups_root / car / folder_name
+        source_path = source_folder / (name if name.endswith(".ini") else f"{name}.ini")
+        if not source_path.is_file():
+            alt_folder = "generic" if folder_name != "generic" else (track or "generic")
+            alt_path = (
+                paths.setups_root
+                / car
+                / alt_folder
+                / (name if name.endswith(".ini") else f"{name}.ini")
+            )
+            if alt_path.is_file():
+                source_path = alt_path
+            else:
+                self._send_json({"error": "setup profile not found"}, 404)
+                return
+        try:
+            setup = read_setup(source_path)
+        except Exception as error:
+            self._send_json({"error": f"could not read setup: {error}"}, 400)
+            return
+
+        targets = []
+        if track and track != "generic":
+            track_folder = paths.setups_root / car / track
+            track_folder.mkdir(parents=True, exist_ok=True)
+            t_path = track_folder / "last.ini"
+            write_setup(t_path, setup)
+            targets.append(str(t_path))
+
+        gen_folder = paths.setups_root / car / "generic"
+        gen_folder.mkdir(parents=True, exist_ok=True)
+        g_path = gen_folder / "last.ini"
+        write_setup(g_path, setup)
+        targets.append(str(g_path))
+
+        self._send_json({"applied": True, "name": name, "targets": targets})
+
+    def _delete_profile(self, body: dict) -> None:
+        car = self._resolve_car(str(body.get("car", "")))
+        track = self._resolve_track(str(body.get("track", "")))
+        folder_name = str(body.get("folder", "")).strip() or (track or "generic")
+        name = str(body.get("name", "")).strip()
+        if not car or not name:
+            self._send_json({"error": "car and name are needed"}, 400)
+            return
+        folder = _paths().setups_root / car / folder_name
         target = folder / (name if name.endswith(".ini") else f"{name}.ini")
         # Only a file this program would have written is removed: one inside
         # the car's own setups folder, never the file the game keeps.
@@ -214,23 +276,63 @@ def _list_tracks() -> list[dict[str, str]]:
 
 
 def _list_profiles(car: str, track: str) -> list[dict]:
+    from datetime import datetime
+
     from ..ac.setups import list_setups, read_setup
 
-    root = _paths().setups_root / car / (track or "generic")
-    if not root.is_dir():
+    if not car:
         return []
+    setups_root = _paths().setups_root
     found = []
-    for path in list_setups(_paths().setups_root, car, track or "generic"):
-        try:
-            setup = read_setup(path)
-        except Exception:
+    seen: set[str] = set()
+
+    folders_to_check: list[str] = []
+    if track and track != "generic":
+        folders_to_check.append(track)
+    folders_to_check.append("generic")
+
+    for folder_name in folders_to_check:
+        folder = setups_root / car / folder_name
+        if not folder.is_dir():
             continue
-        found.append(
-            {
-                "name": path.name,
-                "values": {k: v for k, v in sorted(setup.values.items())},
-            }
-        )
+        for path in list_setups(setups_root, car, folder_name):
+            try:
+                setup = read_setup(path)
+            except Exception:
+                continue
+            key = f"{folder_name}/{path.name}"
+            if key in seen:
+                continue
+            seen.add(key)
+
+            if path.name == "autotune-result.ini":
+                tag = "optimal"
+            elif path.name == "last.ini":
+                tag = "active"
+            elif folder_name == "generic":
+                tag = "generic"
+            else:
+                tag = "track"
+
+            try:
+                mod_str = datetime.fromtimestamp(path.stat().st_mtime).strftime(
+                    "%Y-%m-%d %H:%M"
+                )
+            except Exception:
+                mod_str = ""
+
+            found.append(
+                {
+                    "name": path.name,
+                    "folder": folder_name,
+                    "tag": tag,
+                    "modified": mod_str,
+                    "values": {k: v for k, v in sorted(setup.values.items())},
+                }
+            )
+
+    tag_priority = {"optimal": 0, "track": 1, "active": 2, "generic": 3}
+    found.sort(key=lambda p: (tag_priority.get(p["tag"], 9), p["name"]))
     return found
 
 
@@ -242,19 +344,67 @@ def _list_parameters(car: str) -> list[dict]:
     return [{"key": key} for key in spec.parameter_keys]
 
 
-def _write_profile(paths, car: str, track: str, name: str, values: dict) -> Path:
+def _write_profile(
+    paths,
+    car: str,
+    track: str,
+    name: str,
+    values: dict | None = None,
+    source_profile: str = "",
+    source_folder: str = "",
+) -> Path:
     from ..ac.cars import read_car
     from ..ac.setups import default_setup, last_setup_path, read_setup, write_setup
 
-    last = last_setup_path(paths.setups_root, car)
-    if last is not None:
-        base = read_setup(last)
-    else:
+    values = values or {}
+    base = None
+
+    if source_profile:
+        s_folder = source_folder or (track or "generic")
+        cand = (
+            paths.setups_root
+            / car
+            / s_folder
+            / (
+                source_profile
+                if source_profile.endswith(".ini")
+                else f"{source_profile}.ini"
+            )
+        )
+        if cand.is_file():
+            with contextlib.suppress(Exception):
+                base = read_setup(cand)
+
+    if base is None:
+        candidates = [
+            paths.setups_root / car / (track or "generic") / "autotune-result.ini",
+            paths.setups_root / car / (track or "generic") / "last.ini",
+            paths.setups_root / car / "generic" / "autotune-result.ini",
+            paths.setups_root / car / "generic" / "last.ini",
+        ]
+        for cand in candidates:
+            if cand.is_file():
+                try:
+                    base = read_setup(cand)
+                    break
+                except Exception:
+                    continue
+
+    if base is None:
+        last = last_setup_path(paths.setups_root, car)
+        if last is not None:
+            with contextlib.suppress(Exception):
+                base = read_setup(last)
+
+    if base is None:
         spec = read_car(paths.install_root, car)
         base = default_setup(spec)
+
     updated = base
     for key, value in values.items():
-        updated = updated.with_value(key.upper(), float(value))
+        with contextlib.suppress(Exception):
+            updated = updated.with_value(key.upper(), float(value))
+
     folder = paths.setups_root / car / (track or "generic")
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / (name if name.endswith(".ini") else f"{name}.ini")

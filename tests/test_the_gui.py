@@ -331,3 +331,106 @@ def test_global_optimize_reads_evidence_from_repo_root(monkeypatch, tmp_path) ->
         assert state.run.log == str(evidence_file)
     finally:
         evidence_file.unlink(missing_ok=True)
+
+
+def test_list_profiles_combines_track_and_generic_with_tags(tmp_path, monkeypatch, client) -> None:
+    from acautotune.ac.setups import SetupValues, write_setup
+    from acautotune.paths import AcPaths
+
+    docs = tmp_path / "documents"
+    car = "bmw_z4_gt3"
+    track = "magione"
+
+    # Setup files in track and generic folders
+    track_opt = docs / "setups" / car / track / "autotune-result.ini"
+    write_setup(track_opt, SetupValues(values={"PRESSURE_LF": 24.0}))
+
+    gen_last = docs / "setups" / car / "generic" / "last.ini"
+    write_setup(gen_last, SetupValues(values={"PRESSURE_LF": 22.0}))
+
+    fake_paths = AcPaths(
+        install_root=AC_ROOT,
+        documents_root=docs,
+        content_manager=None,
+    )
+    monkeypatch.setattr(server, "_paths", lambda: fake_paths)
+
+    code, body = _get(client, f"/api/profiles?car={car}&track={track}")
+    assert code == 200
+    profiles = body["profiles"]
+    assert len(profiles) == 2
+    assert profiles[0]["name"] == "autotune-result.ini"
+    assert profiles[0]["tag"] == "optimal"
+    assert profiles[0]["folder"] == "magione"
+    assert profiles[0]["values"]["PRESSURE_LF"] == 24.0
+
+    assert profiles[1]["name"] == "last.ini"
+    assert profiles[1]["tag"] == "active"
+    assert profiles[1]["folder"] == "generic"
+
+
+def test_profile_apply_writes_last_ini(tmp_path, monkeypatch, client) -> None:
+    from acautotune.ac.setups import SetupValues, read_setup, write_setup
+    from acautotune.paths import AcPaths
+
+    docs = tmp_path / "documents"
+    car = "bmw_z4_gt3"
+    track = "magione"
+
+    # Write a custom profile
+    custom_profile = docs / "setups" / car / track / "my-quali.ini"
+    write_setup(custom_profile, SetupValues(values={"PRESSURE_LF": 25.5}))
+
+    fake_paths = AcPaths(
+        install_root=AC_ROOT,
+        documents_root=docs,
+        content_manager=None,
+    )
+    monkeypatch.setattr(server, "_paths", lambda: fake_paths)
+
+    code, body = _post(
+        client,
+        "/api/profile/apply",
+        {"car": car, "track": track, "name": "my-quali.ini", "folder": track},
+    )
+    assert code == 200
+    assert body["applied"] is True
+
+    # Check track last.ini and generic last.ini were updated
+    track_last = docs / "setups" / car / track / "last.ini"
+    gen_last = docs / "setups" / car / "generic" / "last.ini"
+    assert track_last.is_file()
+    assert read_setup(track_last).values["PRESSURE_LF"] == 25.5
+    assert gen_last.is_file()
+    assert read_setup(gen_last).values["PRESSURE_LF"] == 25.5
+
+
+def test_save_profile_uses_optimal_setup_as_base(tmp_path, monkeypatch, client) -> None:
+    from acautotune.ac.setups import SetupValues, read_setup, write_setup
+    from acautotune.paths import AcPaths
+
+    docs = tmp_path / "documents"
+    car = "bmw_z4_gt3"
+    track = "magione"
+
+    # autotune-result is present
+    opt_file = docs / "setups" / car / track / "autotune-result.ini"
+    write_setup(opt_file, SetupValues(values={"PRESSURE_LF": 26.0, "PRESSURE_RF": 26.0}))
+
+    fake_paths = AcPaths(
+        install_root=AC_ROOT,
+        documents_root=docs,
+        content_manager=None,
+    )
+    monkeypatch.setattr(server, "_paths", lambda: fake_paths)
+
+    code, body = _post(
+        client,
+        "/api/profile",
+        {"car": car, "track": track, "name": "saved-race"},
+    )
+    assert code == 200
+    saved_path = Path(body["saved"])
+    assert saved_path.is_file()
+    assert read_setup(saved_path).values["PRESSURE_LF"] == 26.0
+

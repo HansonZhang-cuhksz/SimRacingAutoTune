@@ -5262,6 +5262,42 @@ Clicking "Find optimal setup" in the web UI for the Cadillac CT5-V Blackwing com
 - Simulated end-to-end "find optimal setup" execution, verifying that `autotune-result.ini` and evidence JSON are correctly generated and that page state completes with `stage: done: best_measured` and `error: ""`.
 
 
+## 2026-11-03 -- fix: WebUI profile synchronization, profile lifecycle, and frontend alignment
+
+When "Find optimal setup" finished in the web UI, the status banner displayed the optimization result (`result 74.956 s ...`), but the newly generated setup profile (`autotune-result.ini`) did not appear in the setup profiles table below.
+
+### Root Causes
+
+1. **Missing profile refresh on run completion**: In `src/acautotune/web/page.html`, `poll()` updated `#run-card` with the optimizer stage and lap count, but never invoked `loadProfiles()` when a run finished. The profile list remained completely static.
+2. **Car dropdown reset on reload**: In `page.html` `loadCars()`, the car dropdown was unconditionally reset to `bmw_z4_gt3` on page load. When navigating or reloading after optimizing the Cadillac CT5-V, the car dropdown switched to the BMW, which had no setups in `magione/`, rendering an empty profile table.
+3. **Setup visibility restriction**: In `src/acautotune/web/server.py`, `_list_profiles` only queried `setups_root / car / (track or "generic")`. If a track was selected, setups in `setups_root / car / generic/` (including `last.ini` and universal presets) were hidden; if a track directory did not exist yet, the profile list was empty even when generic setups existed.
+4. **No-op profile selection**: In `page.html`, `pickProfile` only added a local chat message without showing the setup parameters, highlighting the profile, or applying the setup to the game.
+5. **Profile cloning and save misalignment**: In `server.py`, `_write_profile()` defaulted to `generic/last.ini` as the base setup when saving a profile, ignoring `autotune-result.ini` and the track folder. Saving the newly tuned setup saved the un-tuned default instead.
+6. **Dead code**: `loadParameters()` in `page.html` referenced a non-existent `parameter` DOM element from legacy non-agent mode.
+7. **Chat thinking and synchronization desynchronization**: `poll()` sliced backend messages based on the DOM children count of `#chat-log`, causing local messages to throw off the message index and swallow mechanic replies. Backend thinking state was not rendered.
+
+### What changed in the code
+
+- `src/acautotune/web/server.py`:
+  - `_list_profiles()`: Aggregates setups from both track-specific and generic directories. Tags profiles as `optimal` (`autotune-result.ini`), `active` (`last.ini`), `track`, or `generic`, with ISO modified timestamps, sorting optimal setups to the top.
+  - `_write_profile()`: Intelligently falls back through candidates (`autotune-result.ini` -> `last.ini` -> default setup) and respects `source_profile` / `values` so saving "current as profile" correctly clones the optimal setup.
+  - Added `POST /api/profile/apply`: Reads the specified profile and writes it as `last.ini` in the track and generic setups folders, so Assetto Corsa immediately loads the setup on launch or track entry.
+  - `_delete_profile()`: Accepts `folder` to delete profiles in either track or generic folders while preventing deletion of protected `last.ini`.
+- `src/acautotune/web/page.html`:
+  - Automatically calls `loadProfiles()` when a background run completes (`wasRunning && !s.run.running`).
+  - Persists car and track selections in `localStorage` across page reloads.
+  - Added full setup inspector panel: clicking any profile row or "Inspect" button displays its parameter values and allows one-click "Apply to Game".
+  - Tags profiles with clear colored badges (`Optimal`, `Active`, `Track`, `Generic`).
+  - Disables the "Find optimal setup" button while a run is in progress and shows loading text.
+  - Decoupled mechanic chat syncing from DOM child counts, added thinking indicator bubble, and disabled send button while the mechanic model is processing.
+  - Removed dead `loadParameters()` and non-existent element references.
+- `tests/test_the_gui.py`:
+  - Added `test_list_profiles_combines_track_and_generic_with_tags` verifying track and generic setups are unified with tags and values.
+  - Added `test_profile_apply_writes_last_ini` verifying `/api/profile/apply` writes to `last.ini`.
+  - Added `test_save_profile_uses_optimal_setup_as_base` verifying saving current profile without explicit values captures `autotune-result.ini`.
+  - All 18 GUI tests pass cleanly.
+
+
 
 
 
