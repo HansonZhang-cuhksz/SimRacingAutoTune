@@ -501,6 +501,7 @@ let currentProfiles = [];
 let selectedProfile = null;
 let carParameters = {};
 let carParametersList = [];
+let allCarsParametersCache = {};
 let editedValues = {};
 let activeCategory = "ALL";
 let searchFilter = "";
@@ -529,6 +530,11 @@ async function loadCarParameters(car) {
     carParametersList = [];
     return;
   }
+  if (allCarsParametersCache[car]) {
+    carParameters = allCarsParametersCache[car];
+    carParametersList = Object.values(carParameters);
+    return;
+  }
   try {
     const data = await getJSON(`/api/parameters?car=${encodeURIComponent(car)}`);
     carParametersList = data.parameters || [];
@@ -538,10 +544,28 @@ async function loadCarParameters(car) {
         carParameters[p.key.toUpperCase()] = p;
       }
     }
+    allCarsParametersCache[car] = carParameters;
   } catch (err) {
     carParameters = {};
     carParametersList = [];
   }
+}
+
+function prefetchCarBoundaries(cars) {
+  cars.forEach(c => {
+    const id = c.id || c;
+    if (id !== $("car").value && !allCarsParametersCache[id]) {
+      getJSON(`/api/parameters?car=${encodeURIComponent(id)}`).then(data => {
+        if (data && data.parameters) {
+          const map = {};
+          for (const p of data.parameters) {
+            if (p && p.key) map[p.key.toUpperCase()] = p;
+          }
+          allCarsParametersCache[id] = map;
+        }
+      }).catch(() => {});
+    }
+  });
 }
 
 async function loadCars() {
@@ -577,6 +601,7 @@ async function loadCars() {
 
   await loadCarParameters($("car").value);
   await loadProfiles();
+  prefetchCarBoundaries(cars);
 }
 
 function tagBadge(tag) {
@@ -867,10 +892,15 @@ window.onParamInput = (key, val) => {
     const isAngle = key.startsWith("CAMBER") || key.startsWith("TOE");
     const fallbackMin = isAngle ? null : 0;
     const minBound = (def && def.min_stored != null) ? def.min_stored : (def ? def.min : fallbackMin);
+    const maxBound = (def && def.max_stored != null) ? def.max_stored : (def ? def.max : null);
     if (minBound != null && num < minBound) {
       editedValues[key] = minBound;
       const inputEl = document.getElementById("input-" + key);
       if (inputEl) inputEl.value = minBound;
+    } else if (maxBound != null && num > maxBound) {
+      editedValues[key] = maxBound;
+      const inputEl = document.getElementById("input-" + key);
+      if (inputEl) inputEl.value = maxBound;
     } else {
       editedValues[key] = num;
     }

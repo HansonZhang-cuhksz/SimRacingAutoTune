@@ -240,6 +240,30 @@ def test_abs_and_electronics_parameters_are_listed_with_legal_bounds(client) -> 
     assert "TYRES" in bmw_params
 
 
+def test_car_parameter_boundaries_preloaded_at_startup() -> None:
+    from acautotune.paths import discover
+
+    paths = discover()
+    server.load_catalog(paths.install_root)
+    assert len(server._CAR_BOUNDARIES) > 0
+    assert "bmw_z4_gt3" in server._CAR_BOUNDARIES
+    assert "cadillac_ct5v_blackwing_c" in server._CAR_BOUNDARIES
+
+    bmw_bounds = server._CAR_BOUNDARIES["bmw_z4_gt3"]
+    assert "ABS" in bmw_bounds
+    assert bmw_bounds["ABS"].minimum == 0.0
+    assert bmw_bounds["ABS"].maximum == 11.0
+    assert bmw_bounds["PRESSURE_LF"].minimum <= 20.0
+    assert bmw_bounds["PRESSURE_LF"].maximum >= 40.0
+
+    cad_bounds = server._CAR_BOUNDARIES["cadillac_ct5v_blackwing_c"]
+    assert "ABS" in cad_bounds
+    assert cad_bounds["ABS"].minimum == 0.0
+    assert cad_bounds["ABS"].maximum == 1.0
+    assert cad_bounds["FUEL"].minimum == 0.0
+    assert cad_bounds["FUEL"].maximum == 66.0
+
+
 def test_negative_abs_is_refused_on_save_and_apply(client, tmp_path, monkeypatch) -> None:
     from acautotune.paths import AcPaths, discover
 

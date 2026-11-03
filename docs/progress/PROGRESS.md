@@ -5313,8 +5313,11 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
 - **Backend enforcement**:
   - Upgraded `/api/parameters` in `src/acautotune/web/server.py` to use `car_all_parameters`.
   - Added strict validation in `_write_profile` and `_apply_profile` refusing negative values or out-of-range click indices with HTTP 400.
-- **Tests**:
-  - Added `test_abs_and_electronics_parameters_are_listed_with_legal_bounds` and `test_negative_abs_is_refused_on_save_and_apply` in `tests/test_the_gui.py`. All 28 GUI tests pass cleanly.
+- **Startup pre-reading of parameter boundaries**:
+  - In `src/acautotune/web/server.py`, added `preload_all_car_boundaries` and `get_car_boundaries`. At server startup (`load_catalog`), the server pre-reads and caches the possible range of parameters for all cars in the catalog into an indexed boundary table (`_CAR_BOUNDARIES`).
+  - In `src/acautotune/web/page.html`, right at startup (`loadCars`), parameter boundaries are loaded for the active car and pre-cached across the catalog (`allCarsParametersCache`), setting strict bounds (`min`, `max`, `step`, discrete click intervals) on every interactive widget.
+  - Number inputs immediately clamp to `[minBound, maxBound]` on direct typing and blur, and steppers disable when at boundaries.
+  - Added `test_car_parameter_boundaries_preloaded_at_startup` in `tests/test_the_gui.py`. All 29 GUI tests pass cleanly.
 
 
 

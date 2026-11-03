@@ -17,12 +17,16 @@ import contextlib
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlparse
 
 from ..ac.catalog import Catalog
 from ..paths import discover
 from . import worker
 from .state import PageState, locked
+
+if TYPE_CHECKING:
+    from ..ac.cars import SetupParameter
 
 #: The address the server binds. Loopback only, so nothing it serves is
 #: reachable from anywhere but this machine.
@@ -31,10 +35,36 @@ PORT = 8471
 
 _PAGE = Path(__file__).resolve().parent / "page.html"
 _CATALOG: Catalog | None = None
+_CAR_BOUNDARIES: dict[str, dict[str, SetupParameter]] = {}
 
 
 def _paths():
     return discover()
+
+
+def get_car_boundaries(install_root: Path, car: str) -> dict[str, SetupParameter]:
+    """Retrieve pre-read parameter boundaries for a car, loading and caching if needed."""
+    from ..ac.cars import car_all_parameters
+
+    if car not in _CAR_BOUNDARIES:
+        try:
+            _CAR_BOUNDARIES[car] = car_all_parameters(install_root, car)
+        except Exception:
+            _CAR_BOUNDARIES[car] = {}
+    return _CAR_BOUNDARIES[car]
+
+
+def preload_all_car_boundaries(install_root: Path, catalog: Catalog) -> int:
+    """Read the possible range of parameters at startup for all cars in the catalog."""
+    from ..ac.cars import car_all_parameters
+
+    count = 0
+    for car in catalog.cars:
+        if car.id not in _CAR_BOUNDARIES:
+            with contextlib.suppress(Exception):
+                _CAR_BOUNDARIES[car.id] = car_all_parameters(install_root, car.id)
+                count += 1
+    return count
 
 
 def load_catalog(install_root: Path | None = None) -> Catalog:
@@ -42,6 +72,7 @@ def load_catalog(install_root: Path | None = None) -> Catalog:
     if _CATALOG is None:
         root = install_root or _paths().install_root
         _CATALOG = Catalog.load(root)
+        preload_all_car_boundaries(root, _CATALOG)
     return _CATALOG
 
 
@@ -257,11 +288,7 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             setup = read_setup(source_path)
             if values:
-                from ..ac.cars import car_all_parameters
-
-                all_params = {}
-                with contextlib.suppress(Exception):
-                    all_params = car_all_parameters(paths.install_root, car)
+                all_params = get_car_boundaries(paths.install_root, car)
                 for key, val in values.items():
                     val_float = float(val)
                     key_upper = key.upper()
@@ -403,12 +430,7 @@ def _list_profiles(car: str, track: str) -> list[dict]:
 
 def _list_parameters(car: str) -> list[dict]:
     """The adjustable parameters the car declares, with ranges and step sizes."""
-    from ..ac.cars import car_all_parameters
-
-    try:
-        params = car_all_parameters(_paths().install_root, car)
-    except Exception:
-        return []
+    params = get_car_boundaries(_paths().install_root, car)
 
     result = []
     for p in params.values():
@@ -440,7 +462,7 @@ def _write_profile(
     source_profile: str = "",
     source_folder: str = "",
 ) -> Path:
-    from ..ac.cars import car_all_parameters, read_car
+    from ..ac.cars import read_car
     from ..ac.setups import SetupError, default_setup, last_setup_path, read_setup, write_setup
 
     values = values or {}
@@ -493,9 +515,7 @@ def _write_profile(
         else:
             raise SetupError(f"could not determine a base setup for {car}")
 
-    all_params = {}
-    with contextlib.suppress(Exception):
-        all_params = car_all_parameters(paths.install_root, car)
+    all_params = get_car_boundaries(paths.install_root, car)
 
     updated = base
     for key, value in values.items():
@@ -529,6 +549,7 @@ def main() -> int:
     print(
         f"loaded {len(catalog.cars)} cars and {len(catalog.tracks)} tracks from {paths.install_root}"
     )
+    print(f"pre-read parameter boundaries for {len(_CAR_BOUNDARIES)} cars at startup")
     print(f"the GUI is at http://{HOST}:{PORT} -- open it in a browser")
     try:
         server.serve_forever()
