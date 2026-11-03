@@ -5379,6 +5379,38 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
 - **`tests/test_optimize_stints.py`**:
   - Added end-to-end test verifying multi-stint `cmd_optimize` execution with ongoing session continuation (`restart_expected=False` and 0 restarts).
 
+## 2026-11-03 -- fix: Resolve baseline reporting gap and live stint lap tracking in optimizer
+
+### Root Causes
+
+1. **Baseline omitted from `on_measured` callback in `StructuredOptimizer`**:
+   `StructuredOptimizer.run` evaluated `baseline = evaluate(self.space.baseline)` but only called `self.on_measured(measured)` inside the subsequent proposal loop. Consequently, when Stint 1 (the baseline) completed:
+   - `remember(baseline)` was never called.
+   - `seen` remained empty during Stint 2.
+   - `on_step` was never triggered for Stint 1, leaving the Web UI's step counter frozen at `0`.
+   - No setup or evidence was recorded for Stint 1 if the run was interrupted during Stint 2.
+
+2. **Missing live lap progress and stint context during driving**:
+   In `drive_the_laps` and `Rig.drive`, lap completion (`watcher.laps`) was not reported to any callback, and `state.run.counted` in `cmd_optimize` was never updated.
+   Because stints continue within the running session without restarting CSP (avoiding session restart timeouts), Stint 2 was driving laps 9-16. But with the Web UI frozen at `0 / 8 laps` on step 0, seeing the game on cumulative lap 13 appeared as if Stint 1 was stuck in an endless loop.
+
+### Changes Landed
+
+- **`src/acautotune/optimization/optimizer.py`**:
+  - Invoked `self.on_measured(baseline)` immediately after baseline evaluation, recording baseline evidence, updating `autotune-result.ini`, advancing the step counter, and refreshing the active profile.
+- **`src/acautotune/reference/session.py` & `src/acautotune/reference/rig.py`**:
+  - Added `on_lap` callback parameter to `drive_the_laps` and `Rig.drive`, invoked whenever a new lap is recorded with `(counted, laps, watcher.count)`.
+- **`src/acautotune/cli.py`**:
+  - Added `stint_index` and informative stint labels (`Stint 1 (baseline)`, `Stint 2 (parameter=value)`).
+  - Passed `_on_lap` to `rig.drive`, updating lap counts and status stage text (`Stint N (...): lap X of Y (session lap Z)`).
+- **`src/acautotune/web/worker.py`**:
+  - Handled `kind == "lap"` events to update `state.run.counted` and `state.run.laps` live.
+  - Reset `state.run.counted = 0` on `"step"` events.
+- **`tests/test_optimize_stints.py` & `tests/test_the_gui.py`**:
+  - Updated `test_optimize_stints.py` to assert live lap events and step events across stints.
+  - Added `test_run_global_optimize_end_to_end` in `tests/test_the_gui.py` verifying full end-to-end optimal setup search execution, profile synchronization, evidence generation, and state transitions.
+
+
 
 
 

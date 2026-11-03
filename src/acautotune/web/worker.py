@@ -199,15 +199,20 @@ def _run_global_optimize(
             step=0,
         )
 
-    def on_progress(kind: str, text: str) -> None:
+    def on_progress(kind: str, text: object) -> None:
         with locked():
             if kind == "thought":
-                state.run.thought = text
+                state.run.thought = str(text)
             elif kind == "stage":
-                state.run.stage = text
+                state.run.stage = str(text)
+            elif kind == "lap":
+                if isinstance(text, (tuple, list)) and len(text) >= 2:
+                    state.run.counted = int(text[0])
+                    state.run.laps = int(text[1])
             elif kind == "step":
-                state.run.stage = text
+                state.run.stage = str(text)
                 state.run.step += 1
+                state.run.counted = 0
                 if starting_profile:
                     try:
                         res_ini = paths.setups_root / car_id / track_id / "autotune-result.ini"

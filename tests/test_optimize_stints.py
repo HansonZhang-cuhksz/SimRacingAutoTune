@@ -38,7 +38,12 @@ class MockRig:
         self.restarts += 1
 
     def drive(
-        self, laps: int, folder: Path, previous: Path | None, restart_expected: bool = True
+        self,
+        laps: int,
+        folder: Path,
+        previous: Path | None,
+        restart_expected: bool = True,
+        on_lap: object | None = None,
     ) -> DriveReport:
         self.drives.append(
             {
@@ -48,6 +53,9 @@ class MockRig:
                 "restart_expected": restart_expected,
             }
         )
+        if callable(on_lap):
+            for i in range(1, laps + 1):
+                on_lap(i, laps, len(self.drives) * laps + i)
         # Return 8 laps
         return DriveReport(laps=[72000] * laps, log=self.log, connected=True)
 
@@ -81,6 +89,11 @@ def test_cmd_optimize_drives_without_restarting_between_stints(
     monkeypatch.setattr(cli, "_start_the_game_if_asked", lambda *a, **k: True)
     monkeypatch.setattr(cli, "_wait_for_the_session", lambda *a, **k: None)
 
+    progress_events: list[tuple[str, object]] = []
+
+    def on_progress(kind: str, text: object) -> None:
+        progress_events.append((kind, text))
+
     args = argparse.Namespace(
         install=None,
         documents=None,
@@ -101,7 +114,7 @@ def test_cmd_optimize_drives_without_restarting_between_stints(
         wait=10.0,
         car_index=0,
         launch=False,
-        on_progress=None,
+        on_progress=on_progress,
     )
 
     code = cli.cmd_optimize(args)
@@ -119,3 +132,12 @@ def test_cmd_optimize_drives_without_restarting_between_stints(
     assert mock_rig.restarts == 0, (
         "the car stays on track between stints rather than restarting"
     )
+
+    # Must receive lap progress updates
+    lap_events = [e for e in progress_events if e[0] == "lap"]
+    assert len(lap_events) >= 16, "must report lap progress for both stints"
+
+    # Must receive step notifications starting with Stint 1
+    step_events = [e for e in progress_events if e[0] == "step"]
+    assert len(step_events) >= 2, "must report step completion for baseline and proposal"
+    assert "Stint 1 complete" in step_events[0][1]

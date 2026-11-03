@@ -238,6 +238,8 @@ class StructuredOptimizer:
             )
         self.space.validate(baseline.point)
         _observe_prediction_model(self.predictor, baseline)
+        if self.on_measured is not None:
+            self.on_measured(baseline)
 
         measurements_by_point = {baseline.point: baseline}
         proposals: list[Proposal] = []

@@ -2053,17 +2053,38 @@ def cmd_optimize(args: argparse.Namespace) -> int:
 
         on_progress = getattr(args, "on_progress", None)
 
+        stint_index = 0
+
         def drive(point):
-            nonlocal previous_log
+            nonlocal previous_log, stint_index
+            stint_index += 1
             from_log = previous_log
+            if point == space.baseline:
+                label = f"Stint {stint_index} (baseline)"
+            else:
+                change = space.single_change(space.baseline, point)
+                desc = f"{change.parameter}={change.after_stored}" if change else "proposal"
+                label = f"Stint {stint_index} ({desc})"
+
             if callable(on_progress):
-                on_progress("stage", f"driving stint: {args.laps} laps on track...")
+                on_progress("stage", f"{label}: driving stint: {args.laps} laps on track...")
+                on_progress("lap", (0, args.laps))
+
+            def _on_lap(stint_lap, total_laps, session_lap):
+                if callable(on_progress):
+                    on_progress("lap", (stint_lap, total_laps))
+                    on_progress(
+                        "stage",
+                        f"{label}: lap {stint_lap} of {total_laps} (session lap {session_lap})",
+                    )
+
             try:
                 report = rig.drive(
                     args.laps,
                     _telemetry_folder(),
                     previous_log,
                     restart_expected=False,
+                    on_lap=_on_lap,
                 )
             except TypeError:
                 report = rig.drive(args.laps, _telemetry_folder(), previous_log)

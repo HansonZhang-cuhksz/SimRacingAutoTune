@@ -740,3 +740,112 @@ def test_run_state_snapshot_includes_thought_and_step() -> None:
     assert snapshot["run"]["step"] == 3
 
 
+def test_run_global_optimize_end_to_end(tmp_path, monkeypatch) -> None:
+    """Simulate a full optimal setup search end-to-end and verify setup generation,
+    profile synchronization, lap counting, and step increments."""
+    from acautotune import cli
+    from acautotune.ac.setups import SetupValues, read_setup, write_setup
+    from acautotune.paths import AcPaths
+    from acautotune.reference.rig import Rig
+    from acautotune.reference.session import DriveReport
+    from acautotune.web import worker
+    from acautotune.web.state import PageState
+
+    docs = tmp_path / "documents"
+    car = "bmw_z4_gt3"
+    track = "magione"
+    profile_name = "active-custom.ini"
+
+    from acautotune.paths import discover
+    import shutil
+    real = discover()
+    shutil.copytree(real.setups_root / car, docs / "setups" / car)
+
+    # Setup initial profile
+    profile_path = docs / "setups" / car / track / profile_name
+    real_last = real.setups_root / car / "generic" / "last.ini"
+    if real_last.is_file():
+        shutil.copyfile(real_last, profile_path)
+    else:
+        write_setup(profile_path, SetupValues(values={"PRESSURE_LF": 24.0, "ARB_FRONT": 4.0}))
+
+    full_log_path = Path(__file__).resolve().parents[1] / "var" / "telemetry" / "ac-20261027-214411.csv"
+    simulated_log = tmp_path / "simulated.csv"
+    simulated_log.write_text(full_log_path.read_text(encoding="utf-8"), encoding="utf-8")
+
+    class MockDriveRig:
+        def __init__(self):
+            self.drive_count = 0
+
+        def wait(self, *a, **k):
+            return object()
+
+        def restart(self):
+            pass
+
+        def drive(self, laps, folder, previous, restart_expected=True, on_lap=None):
+            self.drive_count += 1
+            if callable(on_lap):
+                for i in range(1, laps + 1):
+                    on_lap(i, laps, self.drive_count * laps + i)
+            return DriveReport(laps=[72000] * laps, log=simulated_log, connected=True)
+
+        def ask(self, key, value, request):
+            return {"result": "applied", "request": request}
+
+        def close(self):
+            pass
+
+    mock_rig = MockDriveRig()
+    rig_obj = Rig(
+        wait=mock_rig.wait,
+        restart=mock_rig.restart,
+        drive=mock_rig.drive,
+        ask=mock_rig.ask,
+        close=mock_rig.close,
+    )
+
+    monkeypatch.setattr(cli, "_rig", rig_obj)
+    monkeypatch.setattr(cli, "_STARTED_THE_GAME", False)
+    monkeypatch.setattr(cli, "_start_the_game_if_asked", lambda *a, **k: True)
+    monkeypatch.setattr(cli, "_wait_for_the_session", lambda *a, **k: None)
+    monkeypatch.setattr(worker, "_build_the_envelope", lambda *a, **k: None)
+
+    fake_paths = AcPaths(
+        install_root=AC_ROOT,
+        documents_root=docs,
+        content_manager=None,
+    )
+
+    state = PageState()
+
+    # Run the global optimize end-to-end
+    worker._run_global_optimize(
+        state,
+        fake_paths,
+        car,
+        track,
+        laps=8,
+        starting_profile=profile_name,
+        starting_folder=track,
+    )
+
+    assert state.run.running is False
+    assert state.run.done is True
+    assert state.run.error == ""
+    assert "done" in state.run.stage
+    assert state.run.best_s is not None
+    # Must have completed baseline + proposals (step >= 2)
+    assert state.run.step >= 2
+
+    # Verify optimal setup file was written
+    opt_file = docs / "setups" / car / track / "autotune-result.ini"
+    assert opt_file.is_file(), "autotune-result.ini must be created"
+
+    # Verify starting profile was synchronized with tuned setup
+    synced = read_setup(profile_path)
+    assert synced.values is not None
+    assert len(synced.values) > 0
+
+
+

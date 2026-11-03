@@ -393,6 +393,7 @@ def drive_the_laps(
     restart: object | None = None,
     restart_expected: bool = True,
     on_menu: object | None = None,
+    on_lap: object | None = None,
 ) -> DriveReport:
     """Wait for the game to count the laps, and give their times back.
 
@@ -493,6 +494,11 @@ def drive_the_laps(
         if watcher.laps > counted:
             counted = watcher.laps
             last_progress = now
+            if callable(on_lap):
+                try:
+                    on_lap(counted, laps, watcher.count)
+                except Exception:
+                    pass
 
         if (
             not moved
