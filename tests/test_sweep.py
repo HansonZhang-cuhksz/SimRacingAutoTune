@@ -20,6 +20,8 @@ separate are reported as a group.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from acautotune.optimization.sweep import Point, Sweep
@@ -208,3 +210,26 @@ def test_a_point_carries_the_grip_it_made() -> None:
     assert point.timed
     assert point.grip == pytest.approx(1.196)
     assert point.grip_samples == 23012
+
+
+def test_cmd_sweep_refuses_tyre_compound(monkeypatch) -> None:
+    from argparse import Namespace
+    from acautotune import cli
+
+    args = Namespace(
+        install="c:/fake_install",
+        documents="c:/fake_docs",
+        car="ks_bmw_m235i_racing",
+        track="magione",
+        layout="",
+        parameter="TYRES",
+        values=None,
+        step=None,
+        laps=8,
+    )
+    monkeypatch.setattr(cli, "_paths", lambda a: Namespace(install_root=Path(a.install), documents_root=Path(a.documents)))
+    monkeypatch.setattr(cli, "read_car", lambda root, car: None)
+    monkeypatch.setattr("acautotune.ac.tracks.read_track", lambda root, track, layout: Namespace(ai_line="fake_line"))
+    result = cli.cmd_sweep(args)
+    assert result == 2
+

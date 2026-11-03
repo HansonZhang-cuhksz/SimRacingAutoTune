@@ -153,6 +153,12 @@ class SearchSpace:
         domain: frozenset[str] | None = None
         if keys is not None:
             wanted = {key.upper() for key in keys}
+            compound_keys = {k for k in wanted if k == "TYRES" or "COMPOUND" in k}
+            if compound_keys:
+                raise SearchSpaceError(
+                    f"auto tuning cannot change the tyre compound ({', '.join(sorted(compound_keys))}): "
+                    "compound selection belongs to the session scenario"
+                )
             undeclared = sorted(wanted - set(spec.parameters))
             if undeclared:
                 raise SearchSpaceError(
@@ -164,7 +170,12 @@ class SearchSpace:
             domain = frozenset(wanted)
 
         ordered = sorted(
-            spec.parameters.values(), key=lambda parameter: (order_key(parameter.key), parameter.key)
+            [
+                parameter
+                for parameter in spec.parameters.values()
+                if parameter.key.upper() != "TYRES" and "COMPOUND" not in parameter.key.upper()
+            ],
+            key=lambda parameter: (order_key(parameter.key), parameter.key),
         )
         if domain is not None:
             ordered = [parameter for parameter in ordered if parameter.key in domain]

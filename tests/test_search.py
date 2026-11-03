@@ -230,3 +230,27 @@ def test_bounds_that_do_not_cover_every_untested_setup_refuse_certification() ->
 
     assert result.status == "best_measured"
     assert "do not cover every untested setup" in result.reason
+
+
+def test_search_space_disallows_tyre_compound() -> None:
+    spec = CarSpec(
+        car_id="test_car",
+        root=Path("."),
+        parameters={
+            "PRESSURE_LF": _parameter("PRESSURE_LF", 20.0, 22.0, 1.0),
+            "TYRES": _parameter("TYRES", 0.0, 2.0, 1.0, show_clicks=1),
+        },
+        compounds=(),
+        source="test",
+    )
+    setup = SetupValues(values={"PRESSURE_LF": 21.0, "TYRES": 0.0})
+
+    # When requested explicitly, it raises SearchSpaceError with explanation
+    with pytest.raises(SearchSpaceError, match="auto tuning cannot change the tyre compound"):
+        SearchSpace.from_car(spec, setup, keys=["TYRES"])
+
+    # When whole-car search space is built, TYRES is excluded from axes
+    space = SearchSpace.from_car(spec, setup)
+    assert "TYRES" not in [axis.key for axis in space.axes]
+    assert [axis.key for axis in space.axes] == ["PRESSURE_LF"]
+

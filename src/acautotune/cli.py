@@ -2872,6 +2872,11 @@ def cmd_sweep(args: argparse.Namespace) -> int:
     # What was asked for is checked before what the machine is: a mistyped
     # adjustment should not print a page about the patch's settings.
     key = args.parameter.strip().upper()
+    if key == "TYRES" or "COMPOUND" in key:
+        console.print(
+            "[red]auto tuning cannot change the tyre compound: compound selection belongs to the session scenario[/]"
+        )
+        return 2
     if not spec.has(key):
         console.print(f"[red]{args.car} has no adjustment called {key}[/]")
         return 2

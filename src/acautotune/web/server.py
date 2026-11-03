@@ -431,25 +431,33 @@ def _list_profiles(car: str, track: str) -> list[dict]:
 def _list_parameters(car: str) -> list[dict]:
     """The adjustable parameters the car declares, with ranges and step sizes."""
     params = get_car_boundaries(_paths().install_root, car)
+    compounds: list[str] = []
+    try:
+        from ..ac.cars import read_car
+        spec = read_car(_paths().install_root, car)
+        compounds = [c.name for c in spec.compounds]
+    except Exception:
+        pass
 
     result = []
     for p in params.values():
-        result.append(
-            {
-                "key": p.key,
-                "name": p.name or p.key,
-                "tab": p.tab or "GENERAL",
-                "min": p.minimum,
-                "max": p.maximum,
-                "step": p.step if p.step > 0 else 1.0,
-                "show_clicks": p.show_clicks,
-                "stores_click_index": p.stores_click_index,
-                "click_count": p.click_count,
-                "min_stored": 0.0 if p.stores_click_index else p.minimum,
-                "max_stored": float(p.click_count - 1) if p.stores_click_index else p.maximum,
-                "step_stored": 1.0 if p.stores_click_index else (p.step if p.step > 0 else 1.0),
-            }
-        )
+        entry = {
+            "key": p.key,
+            "name": p.name or p.key,
+            "tab": p.tab or "GENERAL",
+            "min": p.minimum,
+            "max": p.maximum,
+            "step": p.step if p.step > 0 else 1.0,
+            "show_clicks": p.show_clicks,
+            "stores_click_index": p.stores_click_index,
+            "click_count": p.click_count,
+            "min_stored": 0.0 if p.stores_click_index else p.minimum,
+            "max_stored": float(p.click_count - 1) if p.stores_click_index else p.maximum,
+            "step_stored": 1.0 if p.stores_click_index else (p.step if p.step > 0 else 1.0),
+        }
+        if p.key == "TYRES" and compounds:
+            entry["compound_names"] = compounds
+        result.append(entry)
     return result
 
 

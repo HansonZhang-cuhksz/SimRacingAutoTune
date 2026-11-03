@@ -156,10 +156,17 @@ def _first_stage_domain(car_id: str, paths) -> str:
         spec = read_car(paths.install_root, car_id)
     except Exception:  # noqa: BLE001 - a button must not fail on a lookup
         return ""
-    first = min(order_key(parameter.key) for parameter in spec.parameters.values())
+    candidates = [
+        parameter
+        for parameter in spec.parameters.values()
+        if parameter.key.upper() != "TYRES" and "COMPOUND" not in parameter.key.upper()
+    ]
+    if not candidates:
+        return ""
+    first = min(order_key(parameter.key) for parameter in candidates)
     keys = sorted(
         parameter.key
-        for parameter in spec.parameters.values()
+        for parameter in candidates
         if order_key(parameter.key) == first
     )
     return ",".join(keys)

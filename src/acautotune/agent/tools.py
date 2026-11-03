@@ -297,6 +297,10 @@ class Toolkit:
         refused rather than quietly moved to the nearest legal value.
         """
         wanted = str(key).strip().upper()
+        if wanted == "TYRES" or "COMPOUND" in wanted:
+            return {
+                "error": "auto tuning cannot change the tyre compound: compound selection belongs to the session scenario"
+            }
         if not self.spec.has(wanted):
             return {
                 "error": f"{wanted} is not an adjustment this car declares; "
@@ -356,6 +360,10 @@ class Toolkit:
         prove.
         """
         wanted = str(key).strip().upper()
+        if wanted == "TYRES" or "COMPOUND" in wanted:
+            return {
+                "error": "auto tuning cannot change the tyre compound: compound selection belongs to the session scenario"
+            }
         if not self.spec.has(wanted):
             return {"error": f"{wanted} is not an adjustment this car declares"}
         parameter, _scale = self._adopted_parameter(wanted)

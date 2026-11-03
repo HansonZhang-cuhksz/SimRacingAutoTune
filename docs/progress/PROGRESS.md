@@ -5435,6 +5435,34 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
   - Updated `test_session_evaluator_allows_multi_parameter_changes` to verify multi-parameter setup evaluations.
   - Added `test_cmd_optimize_supports_multi_parameter_domain_without_single_change_error` verifying multi-parameter search domains without single-change errors.
 
+## 2026-11-04 -- feat: Disallow auto-tuning to change tyre compound
+
+### Context and Rationale
+
+- Softer tyre compounds have higher friction coefficients and produce faster lap times on fresh rubber. An automated tuning loop allowed to alter tyre compound will always migrate towards the softest compound, regardless of stint length, ambient track temperature, or race regulations.
+- Tyre compound is an operational scenario decision (prescribed by race strategy, stint length, temperature, and sporting regulations), not a chassis setup parameter.
+- Auto-tuning should optimize the car's dynamic balance, suspension, alignment, and tyre pressures for the specific compound chosen for the scenario, rather than trivializing lap-time improvements by swapping compounds.
+
+### Changes Landed
+
+- **`docs/decisions/ADR-0073-disallow-auto-tuning-tyre-compound.md`**:
+  - Recorded architecture decision disallowing automated changes to tyre compound while preserving manual compound selection.
+- **`src/acautotune/optimization/search.py`**:
+  - In `SearchSpace.from_car`, excluded `TYRES` and keys containing `COMPOUND` from axes. If explicitly requested via `keys`, raised `SearchSpaceError` explaining that compound selection belongs to the session scenario.
+  - Because `SearchSpace.setup_for` applies changes relative to `baseline_setup`, the driver's chosen tyre compound in their profile is preserved throughout optimization.
+- **`src/acautotune/web/worker.py`**:
+  - In `_first_stage_domain`, filtered out tyre compound keys from candidate search domain parameters.
+- **`src/acautotune/cli.py`**:
+  - In `cmd_sweep`, refused sweeping `TYRES` or compound keys with an explanation.
+- **`src/acautotune/agent/tools.py`**:
+  - In `Toolkit.set_parameter` and `Toolkit.restore`, refused modifying `TYRES` or compound keys.
+- **`src/acautotune/web/server.py` & `src/acautotune/web/page.html`**:
+  - In `_list_parameters`, included `compound_names` from `spec.compounds` for the `TYRES` parameter.
+  - In `page.html`, displayed compound names in `getPhysicalReadout` and compound lists in `getRangeReadout`.
+- **`tests/test_search.py`**:
+  - Added `test_search_space_disallows_tyre_compound` verifying `SearchSpaceError` when requested explicitly, and exclusion from search axes when building whole-car spaces.
+
+
 
 
 

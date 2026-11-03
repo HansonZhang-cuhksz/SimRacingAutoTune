@@ -691,6 +691,13 @@ function getPhysicalReadout(def, storedVal) {
   if (!def) return null;
   const num = Number(storedVal);
   if (isNaN(num)) return null;
+  if (def.compound_names && def.compound_names.length) {
+    const idx = Math.round(num);
+    const name = def.compound_names[idx];
+    if (name) {
+      return `Compound: ${name}`;
+    }
+  }
   if (def.stores_click_index) {
     const phys = def.min + (num * def.step);
     const formatted = Number(Number(phys).toFixed(3)).toLocaleString();
@@ -701,6 +708,9 @@ function getPhysicalReadout(def, storedVal) {
 
 function getRangeReadout(def) {
   if (!def) return "General parameter";
+  if (def.compound_names && def.compound_names.length) {
+    return def.compound_names.join(" / ");
+  }
   if (def.stores_click_index) {
     const maxClicks = Math.max(0, (def.click_count || 1) - 1);
     const minPhys = Number(Number(def.min).toFixed(2)).toLocaleString();
