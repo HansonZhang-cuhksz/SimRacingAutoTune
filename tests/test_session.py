@@ -65,3 +65,37 @@ def test_a_round_with_no_log_at_all_says_nothing_was_counted(tmp_path: Path) -> 
 
     with pytest.raises(DriveError, match="counted 0 of 1 laps"):
         drive_the_laps(1, folder, timeout_s=0.01)
+
+
+def test_drive_the_laps_drives_menu_when_car_has_not_moved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the car is sitting at the pit menu (not moved), on_menu is called."""
+    import time
+
+    folder = tmp_path / "telemetry"
+    folder.mkdir()
+    log = folder / "ac-stationary.csv"
+    log.write_text(f"{HEADER}\n0.00,0.0,0,0\n", encoding="utf-8")
+
+    # Patch time so that now - started > 5.0 on loop
+    t = [1000.0]
+
+    def fake_monotonic():
+        val = t[0]
+        t[0] += 2.0
+        return val
+
+    monkeypatch.setattr(time, "monotonic", fake_monotonic)
+    menu_called: list[str] = []
+
+    with pytest.raises(DriveError):
+        drive_the_laps(
+            1,
+            folder,
+            timeout_s=10.0,
+            poll_s=0.001,
+            on_menu=lambda: menu_called.append("driven"),
+        )
+
+    assert "driven" in menu_called

@@ -396,6 +396,7 @@ def drive_the_laps(
     on_stall: object | None = None,
     restart: object | None = None,
     restart_expected: bool = True,
+    on_menu: object | None = None,
 ) -> DriveReport:
     """Wait for the game to count the laps, and give their times back.
 
@@ -435,6 +436,8 @@ def drive_the_laps(
     moved = False
     moved_at = started
     asked_again = False
+    menu_attempts = 0
+    last_menu_at = started
 
     while True:
         watcher.read()
@@ -480,6 +483,8 @@ def drive_the_laps(
             rows_seen = 0
             rows_at = now
             moved_at = now
+            menu_attempts = 0
+            last_menu_at = now
         if watcher.rows != rows_seen:
             rows_seen = watcher.rows
             rows_at = now
@@ -492,6 +497,21 @@ def drive_the_laps(
         if watcher.laps > counted:
             counted = watcher.laps
             last_progress = now
+
+        if not moved and on_menu is not None:
+            # If the car has not moved after 5 seconds, or if 8 seconds have
+            # passed since the last menu press, drive the menu up to 3 times.
+            if (
+                now - started > 5.0
+                and menu_attempts < 3
+                and (menu_attempts == 0 or now - last_menu_at > 8.0)
+            ):
+                menu_attempts += 1
+                last_menu_at = now
+                try:
+                    on_menu()
+                except Exception:
+                    pass
 
         if (
             moved

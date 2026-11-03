@@ -49,7 +49,7 @@ def the_game(index: int = 0) -> Rig:
     file, so that a test supplying its own rig does not load them.
     """
     from .csp import SessionControl
-    from .screen import bring_the_game_to_the_front
+    from .screen import bring_the_game_to_the_front, press_drive
     from .session import ask_for_the_setup_change, drive_the_laps, wait_for_the_session
 
     control = SessionControl()
@@ -74,6 +74,7 @@ def the_game(index: int = 0) -> Rig:
             # way of starting the session again, which is the only thing that
             # can do it from outside the game.
             restart=control.restart,
+            on_menu=press_drive,
         ),
         ask=ask_for_the_setup_change,
         close=control.close,

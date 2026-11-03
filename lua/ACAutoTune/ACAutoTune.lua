@@ -147,12 +147,14 @@ local function releaseTheCar(index, car, now)
       -- its own press.
       startPressed = false
       stillSince = 0.0
+      return
     end
-    return
-  end
-
-  if car.isInPit ~= true then
-    stillSince = 0.0
+    -- If we pressed start but the car is still stationary after a while, retry:
+    if now - stillSince > (PIT_START_WAIT_S + 5.0) then
+      ac.log("ACAutoTune: car still stationary after Start pressed, retrying...")
+      startPressed = false
+      stillSince = now
+    end
     return
   end
 
@@ -260,11 +262,12 @@ local function apply()
   -- What the game made of it, once a second, so that a session that does
   -- not drive says why.
   ac.log(string.format(
-    "ACAutoTune: car %d ai %s user %s pit %s speed %.1f gear %s autopilot %s",
+    "ACAutoTune: car %d ai %s user %s pit %s pitlane %s speed %.1f gear %s autopilot %s",
     index,
     tostring(car.isAIControlled),
     tostring(car.isUserControlled),
     tostring(car.isInPit),
+    tostring(car.isInPitlane),
     car.speedKmh or 0.0,
     tostring(car.gear),
     tostring(switched)))

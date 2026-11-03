@@ -5320,6 +5320,37 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
   - Added `test_car_parameter_boundaries_preloaded_at_startup` in `tests/test_the_gui.py`. All 29 GUI tests pass cleanly.
 
 
+## 2026-11-03 -- fix: Resolve stall at menu screen during automated stint launch
+
+### Root Causes
+
+1. **Premature pit guard in `releaseTheCar` (`lua/ACAutoTune/ACAutoTune.lua`)**:
+   `releaseTheCar` contained `if car.isInPit ~= true then stillSince = 0.0; return end`. In Assetto Corsa, `car.isInPit` only becomes true if the car is inside an active pit-stop trigger box. On tracks such as Mugello (or spawn points along pitlane walls), `car.isInPit` evaluates to `false` even while the car is parked in the pitlane at session startup. As proven by `custom_shaders_patch.log`:
+   `ACAutoTune: car 0 ai true user false pit false speed 0.0 gear 0 autopilot true`
+   Every second `stillSince` was reset to 0.0, completely preventing `ac.tryToStart(true)` from being called.
+2. **Missing menu drive trigger in `drive_the_laps` (`src/acautotune/reference/session.py`)**:
+   In `drive_the_laps`, if the car failed to move (`moved == False`), the watcher simply waited up to 180 seconds (`FIRST_LAP_TIMEOUT_S`) before raising `DriveError`, without calling `press_drive()`.
+3. **Bypass of `press_drive()` in `_wait_for_the_session` (`src/acautotune/cli.py`)**:
+   `_wait_for_the_session` assumed that CSP publishing `public_state(index)` meant a session was already active on track. However, CSP publishes `public_state(index)` even while the session is paused at the in-game pit menu. As a result, `press_drive()` was never invoked.
+
+### Changes Landed
+
+- **`lua/ACAutoTune/ACAutoTune.lua`**:
+  - Removed the `car.isInPit ~= true` requirement from `releaseTheCar`. Any stationary car at session launch (`speedKmh <= 1.0` for 3.0 seconds) triggers `ac.tryToStart(true)` to dismiss the pit menu.
+  - Added retry logic: if `startPressed` was set but the car remains stationary after `PIT_START_WAIT_S + 5.0` seconds, `startPressed` resets and retries.
+  - Added `car.isInPitlane` to telemetry logging in `apply()`.
+- **`src/acautotune/reference/session.py`**:
+  - Added optional `on_menu: object | None = None` callback to `drive_the_laps`.
+  - When `not moved` and `now - started > 5.0` seconds, `drive_the_laps` automatically invokes `on_menu()` up to 3 times (spaced 8 seconds apart) to drive the pit menu and press Drive.
+- **`src/acautotune/reference/rig.py`**:
+  - Bound `on_menu=press_drive` into the `the_game(index)` rig's drive delegate, ensuring all optimizer stints automatically dismiss the menu if stationary.
+- **`src/acautotune/cli.py`**:
+  - Passed `on_menu=press_drive` to `drive_the_laps` in `cmd_drive`.
+- **`tests/test_session.py`**:
+  - Added `test_drive_the_laps_drives_menu_when_car_has_not_moved`, verifying that a stationary car invokes `on_menu()`.
+  - All 69 session/screen tests and all 29 GUI tests pass cleanly.
+
+
 
 
 

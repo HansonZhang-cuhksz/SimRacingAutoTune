@@ -5104,6 +5104,7 @@ def cmd_drive(args: argparse.Namespace) -> int:
     from .reference.driver import distance_to_line
     from .reference.game import GameError, start_game
     from .reference.readiness import readiness
+    from .reference.screen import press_drive
     from .reference.session import (
         TRACK_TOLERANCE_M,
         DriveError,
@@ -5191,7 +5192,10 @@ def cmd_drive(args: argparse.Namespace) -> int:
         time.sleep(RESTART_SETTLE_S)
 
         report = drive_the_laps(
-            args.laps, _telemetry_folder(), previous_log=previous
+            args.laps,
+            _telemetry_folder(),
+            previous_log=previous,
+            on_menu=press_drive,
         )
     except DriveError as error:
         console.print(f"[red]{error}[/]")
