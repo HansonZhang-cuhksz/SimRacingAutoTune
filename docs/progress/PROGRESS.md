@@ -5410,6 +5410,32 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
   - Updated `test_optimize_stints.py` to assert live lap events and step events across stints.
   - Added `test_run_global_optimize_end_to_end` in `tests/test_the_gui.py` verifying full end-to-end optimal setup search execution, profile synchronization, evidence generation, and state transitions.
 
+## 2026-11-04 -- feat: Allow multi-parameter changes per experiment
+
+### Root Causes
+
+1. **`SessionEvaluator` single-change gate**:
+   `SessionEvaluator.__call__` called `space.single_change(self.physical_point, point)` and raised `SearchSpaceError("a live evaluator may apply only one setup parameter per stint")` if more than one parameter changed.
+2. **`cmd_optimize` single-change assumption**:
+   In `cmd_optimize`, `apply(point)` called `space.single_change(physical, point)` which only allowed applying one parameter per stint, and `drive(point)` called `space.single_change(space.baseline, point)` to generate the status label. As soon as the search improved a parameter and moved `current`, subsequent proposals differed from `space.baseline` by two or more parameters, crashing with `SearchSpaceError: one experiment must change exactly one declared parameter`.
+
+### Changes Landed
+
+- **`docs/decisions/ADR-0072-allow-multi-parameter-changes-per-experiment.md`**:
+  - Documented context, decision, and consequences for allowing experiments to change more than one parameter.
+- **`src/acautotune/optimization/search.py`**:
+  - Added `SearchSpace.changes(before, after) -> tuple[SingleChange, ...]` returning all parameter differences.
+  - Delegated `single_change` to `changes`, raising `SearchSpaceError` when called directly on non-unitary transitions for backwards compatibility.
+- **`src/acautotune/optimization/session.py`**:
+  - Removed single-parameter restriction from `SessionEvaluator.__call__`. If `point != self.physical_point`, it calls `apply_setup(point)` and updates `physical_point` directly.
+- **`src/acautotune/cli.py`**:
+  - In `apply(point)`, iterated over all changes returned by `space.changes(physical, point)` to apply every modified parameter (and grouped members) sequentially via `rig.ask`.
+  - In `drive(point)`, formatted stint labels using all changed parameters rather than calling `space.single_change(space.baseline, point)`.
+- **`tests/test_optimization_session.py` & `tests/test_optimize_stints.py`**:
+  - Updated `test_session_evaluator_allows_multi_parameter_changes` to verify multi-parameter setup evaluations.
+  - Added `test_cmd_optimize_supports_multi_parameter_domain_without_single_change_error` verifying multi-parameter search domains without single-change errors.
+
+
 
 
 

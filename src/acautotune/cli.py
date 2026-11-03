@@ -2036,19 +2036,23 @@ def cmd_optimize(args: argparse.Namespace) -> int:
         channel.clear_setup_request()
         _wait_for_the_session(rig.wait, paths, args.wait, args.car_index)
 
+        last_applied_changes = ()
+
         def apply(point):
-            nonlocal request, physical
-            change = space.single_change(physical, point)
-            # A grouped axle is one setting, but the game writes one
-            # parameter at a time: both corners are asked, in order, before
-            # the stint that measures them. Each ask is a request of its own.
-            axis = space.axis(change.parameter)
-            keys = axis.members or (change.parameter,)
-            for key in keys:
-                request += 1
-                answer = rig.ask(key, change.after_stored, request)
-                if answer is None or answer.get("result") not in {"applied", "ok"}:
-                    raise SearchSpaceError(f"the game refused {key} = {change.after_stored}")
+            nonlocal request, physical, last_applied_changes
+            diffs = space.changes(physical, point)
+            last_applied_changes = diffs
+            # Grouped axles and multi-parameter moves are applied in order:
+            # each setting and its corner members are asked before the stint
+            # that measures them. Each ask is a request of its own.
+            for change in diffs:
+                axis = space.axis(change.parameter)
+                keys = axis.members or (change.parameter,)
+                for key in keys:
+                    request += 1
+                    answer = rig.ask(key, change.after_stored, request)
+                    if answer is None or answer.get("result") not in {"applied", "ok"}:
+                        raise SearchSpaceError(f"the game refused {key} = {change.after_stored}")
             physical = point
 
         on_progress = getattr(args, "on_progress", None)
@@ -2062,8 +2066,8 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             if point == space.baseline:
                 label = f"Stint {stint_index} (baseline)"
             else:
-                change = space.single_change(space.baseline, point)
-                desc = f"{change.parameter}={change.after_stored}" if change else "proposal"
+                diffs = last_applied_changes or space.changes(space.baseline, point)
+                desc = ", ".join(f"{c.parameter}={c.after_stored}" for c in diffs) if diffs else "proposal"
                 label = f"Stint {stint_index} ({desc})"
 
             if callable(on_progress):

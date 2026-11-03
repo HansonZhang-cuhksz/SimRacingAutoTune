@@ -348,30 +348,33 @@ class SearchSpace:
                     changes[key] = value
         return self.baseline_setup.with_values(changes)
 
-    def single_change(self, before: SetupPoint, after: SetupPoint) -> SingleChange:
-        """Describe one transition and reject multi-parameter moves."""
+    def changes(self, before: SetupPoint, after: SetupPoint) -> tuple[SingleChange, ...]:
+        """Describe every parameter change between before and after."""
         self.validate(before)
         self.validate(after)
-        changed = [
-            (axis, old, new)
+        return tuple(
+            SingleChange(
+                parameter=axis.key,
+                before_stored=old,
+                after_stored=new,
+                before_physical=axis.parameter.to_physical(old),
+                after_physical=axis.parameter.to_physical(new),
+                stage=axis.stage,
+            )
             for axis, old, new in zip(
                 self.axes, before.values, after.values, strict=True
             )
             if old != new
-        ]
-        if len(changed) != 1:
+        )
+
+    def single_change(self, before: SetupPoint, after: SetupPoint) -> SingleChange:
+        """Describe one transition and reject multi-parameter moves."""
+        diffs = self.changes(before, after)
+        if len(diffs) != 1:
             raise SearchSpaceError(
                 "one experiment must change exactly one declared parameter"
             )
-        axis, old, new = changed[0]
-        return SingleChange(
-            parameter=axis.key,
-            before_stored=old,
-            after_stored=new,
-            before_physical=axis.parameter.to_physical(old),
-            after_physical=axis.parameter.to_physical(new),
-            stage=axis.stage,
-        )
+        return diffs[0]
 
     def transitions_to(self, target: SetupPoint) -> tuple[Transition, ...]:
         """Build an ordered, one-parameter path from the fitted setup."""

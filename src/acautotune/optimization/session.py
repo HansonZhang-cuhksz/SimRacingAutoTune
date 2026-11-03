@@ -30,11 +30,6 @@ class SessionEvaluator:
     def __call__(self, point: SetupPoint) -> Measurement:
         self.space.validate(point)
         if point != self.physical_point:
-            change = self.space.single_change(self.physical_point, point)
-            if change is None:
-                raise SearchSpaceError(
-                    "a live evaluator may apply only one setup parameter per stint"
-                )
             self.apply_setup(point)
             self.physical_point = point
         session = self.drive_session(point)

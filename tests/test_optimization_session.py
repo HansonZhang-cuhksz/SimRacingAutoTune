@@ -7,7 +7,7 @@ from acautotune.optimization.search import SearchSpaceError
 from acautotune.optimization.session import SessionEvaluator
 
 
-def test_session_evaluator_applies_only_one_change(monkeypatch):
+def test_session_evaluator_allows_multi_parameter_changes(monkeypatch):
     simple_space = _space()
     monkeypatch.setattr(
         "acautotune.optimization.session.measurement_from_session",
@@ -27,6 +27,8 @@ def test_session_evaluator_applies_only_one_change(monkeypatch):
     assert applied == [neighbor]
 
     distant = simple_space.point({"PRESSURE_LF": 2.0, "SPRING_RATE_LF": 0.0})
-    second = SessionEvaluator(simple_space, applied.append, lambda _point: object())
-    with pytest.raises(SearchSpaceError, match="one experiment"):
-        second(distant)
+    second_applied = []
+    second = SessionEvaluator(simple_space, second_applied.append, lambda _point: object())
+    measurement = second(distant)
+    assert second_applied == [distant]
+    assert measurement.point == distant

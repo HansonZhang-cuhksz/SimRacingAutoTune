@@ -141,3 +141,54 @@ def test_cmd_optimize_drives_without_restarting_between_stints(
     step_events = [e for e in progress_events if e[0] == "step"]
     assert len(step_events) >= 2, "must report step completion for baseline and proposal"
     assert "Stint 1 complete" in step_events[0][1]
+
+
+def test_cmd_optimize_supports_multi_parameter_domain_without_single_change_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An experiment can change multiple parameters without raising
+    'one experiment must change exactly one declared parameter'."""
+    telemetry_log = tmp_path / "ac-simulated.csv"
+    telemetry_log.write_text(FULL_LOG.read_text(encoding="utf-8"), encoding="utf-8")
+
+    mock_rig = MockRig(telemetry_log)
+    rig_obj = Rig(
+        wait=mock_rig.wait,
+        restart=mock_rig.restart,
+        drive=mock_rig.drive,
+        ask=mock_rig.ask,
+        close=mock_rig.close,
+    )
+    monkeypatch.setattr(cli, "_rig", rig_obj)
+    monkeypatch.setattr(cli, "_STARTED_THE_GAME", False)
+    monkeypatch.setattr(cli, "_start_the_game_if_asked", lambda *a, **k: True)
+    monkeypatch.setattr(cli, "_wait_for_the_session", lambda *a, **k: None)
+
+    args = argparse.Namespace(
+        install=None,
+        documents=None,
+        content_manager=None,
+        car="bmw_z4_gt3",
+        track="magione",
+        layout="",
+        parameters="ARB_FRONT,PRESSURE_LF",
+        laps=8,
+        evaluations=3,
+        max_stalled=2,
+        prior_radius=1.0,
+        model_radius=0.25,
+        epsilon=None,
+        sensitivity_file=None,
+        envelope=False,
+        bound_noise=0.0,
+        wait=10.0,
+        car_index=0,
+        launch=False,
+        on_progress=None,
+    )
+
+    code = cli.cmd_optimize(args)
+    assert code == 0
+    assert len(mock_rig.drives) >= 2
+    # Verify rig.ask was invoked successfully for the requested parameters
+    assert len(mock_rig.asks) >= 1
