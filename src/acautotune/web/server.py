@@ -206,7 +206,9 @@ class _Handler(BaseHTTPRequestHandler):
         name = str(body.get("name", "")).strip()
         values = body.get("values", {})
         source_profile = str(body.get("source_profile", "")).strip()
-        source_folder = str(body.get("source_folder", "")).strip()
+        source_folder = str(body.get("source_folder", "")).strip() or str(
+            body.get("folder", "")
+        ).strip()
         if not car or not name:
             self._send_json({"error": "car and name are needed"}, 400)
             return
@@ -230,6 +232,7 @@ class _Handler(BaseHTTPRequestHandler):
         track = self._resolve_track(str(body.get("track", "")))
         folder_name = str(body.get("folder", "")).strip() or (track or "generic")
         name = str(body.get("name", "")).strip()
+        values = body.get("values", {})
         if not car or not name:
             self._send_json({"error": "car and name are needed"}, 400)
             return
@@ -253,6 +256,26 @@ class _Handler(BaseHTTPRequestHandler):
                 return
         try:
             setup = read_setup(source_path)
+            if values:
+                from ..ac.cars import read_car
+
+                spec = None
+                with contextlib.suppress(Exception):
+                    spec = read_car(paths.install_root, car)
+                for key, val in values.items():
+                    val_float = float(val)
+                    if spec and key.upper() in spec.parameters:
+                        param = spec.parameters[key.upper()]
+                        if not param.is_legal(val_float):
+                            self._send_json(
+                                {
+                                    "error": f"{key} = {val} is not legal for {car} "
+                                    f"({'clicks 0..' + str(param.click_count - 1) if param.stores_click_index else f'{param.minimum}..{param.maximum} step {param.step}'})"
+                                },
+                                400,
+                            )
+                            return
+                    setup = setup.with_value(key.upper(), val_float)
         except Exception as error:
             self._send_json({"error": f"could not read setup: {error}"}, 400)
             return
@@ -372,11 +395,33 @@ def _list_profiles(car: str, track: str) -> list[dict]:
 
 
 def _list_parameters(car: str) -> list[dict]:
-    """The adjustable parameters the car declares, for the dropdown."""
+    """The adjustable parameters the car declares, with ranges and step sizes."""
     from ..ac.cars import read_car
 
-    spec = read_car(_paths().install_root, car)
-    return [{"key": key} for key in spec.parameter_keys]
+    try:
+        spec = read_car(_paths().install_root, car)
+    except Exception:
+        return []
+
+    result = []
+    for p in spec.parameters.values():
+        result.append(
+            {
+                "key": p.key,
+                "name": p.name or p.key,
+                "tab": p.tab or "GENERAL",
+                "min": p.minimum,
+                "max": p.maximum,
+                "step": p.step if p.step > 0 else 1.0,
+                "show_clicks": p.show_clicks,
+                "stores_click_index": p.stores_click_index,
+                "click_count": p.click_count,
+                "min_stored": 0.0 if p.stores_click_index else p.minimum,
+                "max_stored": float(p.click_count - 1) if p.stores_click_index else p.maximum,
+                "step_stored": 1.0 if p.stores_click_index else (p.step if p.step > 0 else 1.0),
+            }
+        )
+    return result
 
 
 def _write_profile(
@@ -389,7 +434,7 @@ def _write_profile(
     source_folder: str = "",
 ) -> Path:
     from ..ac.cars import read_car
-    from ..ac.setups import default_setup, last_setup_path, read_setup, write_setup
+    from ..ac.setups import SetupError, default_setup, last_setup_path, read_setup, write_setup
 
     values = values or {}
     base = None
@@ -431,16 +476,30 @@ def _write_profile(
             with contextlib.suppress(Exception):
                 base = read_setup(last)
 
-    if base is None:
+    spec = None
+    with contextlib.suppress(Exception):
         spec = read_car(paths.install_root, car)
-        base = default_setup(spec)
+
+    if base is None:
+        if spec is not None:
+            base = default_setup(spec)
+        else:
+            raise SetupError(f"could not determine a base setup for {car}")
 
     updated = base
     for key, value in values.items():
-        with contextlib.suppress(Exception):
-            updated = updated.with_value(key.upper(), float(value))
+        val_float = float(value)
+        if spec and key.upper() in spec.parameters:
+            param = spec.parameters[key.upper()]
+            if not param.is_legal(val_float):
+                raise SetupError(
+                    f"{key} = {value} is not legal for {car} "
+                    f"({'clicks 0..' + str(param.click_count - 1) if param.stores_click_index else f'{param.minimum}..{param.maximum} step {param.step}'})"
+                )
+        updated = updated.with_value(key.upper(), val_float)
 
-    folder = paths.setups_root / car / (track or "generic")
+    dest_folder = source_folder or (track or "generic")
+    folder = paths.setups_root / car / dest_folder
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / (name if name.endswith(".ini") else f"{name}.ini")
     write_setup(target, updated)

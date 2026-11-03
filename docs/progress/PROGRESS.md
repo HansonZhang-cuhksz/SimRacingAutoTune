@@ -5298,15 +5298,30 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
   - All 18 GUI tests pass cleanly.
 
 
-## 2026-11-03 -- feat: Per-profile optimization trigger, live step refresh, and dynamic progress thoughts
+## 2026-11-03 -- feat: Interactive manual parameter tuning in the WebUI
 
 ### Landed
 
-- **Fixed 8-lap stints**: Removed the `laps/value` dropdown from the web UI; stints default to 8 steady laps across backend and frontend.
-- **Per-profile optimization trigger**: Embedded a "Find optimal setup" button inside each setup profile row and the profile inspector. When clicked on a profile, the server sets `last.ini` to that profile's values before initiating the search, anchoring the search space baseline directly to the chosen profile.
-- **Live setup refresh on every tuning step**: Updated `src/acautotune/optimization/run.py` to write the current incumbent setup to `autotune-result.ini` at every evaluation step. The web frontend polls and reloads the profile list and inspector in real time during the run.
-- **Dynamic diagnostic messages in the optimizer bar**: Wired `on_progress` notifications from `_steer_the_search` and `judge` in `src/acautotune/cli.py` to `RunState.thought`. Real-time causal diagnostic messages (e.g., "Oh, the car is a bit understeer in this setup; let's adjust ARB", "Balance improved as predicted") are rendered in an engineer thought bubble inside the optimizer bar.
-- **Tests**: Added `test_optimize_from_specific_profile_sets_starting_setup` and `test_run_state_snapshot_includes_thought_and_step` in `tests/test_the_gui.py`. All 23 GUI and envelope tests pass.
+- **Interactive parameter tuning controls in the WebUI**:
+  - Replaced the static profile inspection view with an interactive parameter tuning interface.
+  - Added stepper controls (`[-]` and `[+]`) and direct numeric inputs for every car-declared adjustment.
+  - For discrete click parameters (`stores_click_index = true`), the UI displays both the click index and the calculated physical value (e.g., `Physical: 55,000 N/m (click 4 of 8)`).
+  - For physical parameters, the UI indicates the declared range and step size (e.g., `Range: 15 .. 48 (step 1.0)`).
+  - Modified parameters are visually highlighted with an accent border and "MODIFIED" tag.
+- **Category tab filtering and live search**:
+  - Added category tabs (`ALL`, `TYRES`, `SUSPENSIONS`, `SUSPENSION ADV.`, `ALIGNMENT`, `DAMPERS`, `AERO`, `DRIVETRAIN`, `GENERIC`) matching Assetto Corsa's in-game setup structure with live counts.
+  - Added search input filtering by parameter key or display name.
+- **Profile saving, game application, and reset**:
+  - Added "Save Changes" to save tuned parameters back to the active profile on disk.
+  - Added "Apply to Game" to write the tuned parameters directly into Assetto Corsa's active `last.ini` in both track and generic setup folders.
+  - Added "Reset" to revert unsaved edits back to the profile's saved values.
+  - "Save current as profile" captures the user's currently tuned parameter values into the new profile.
+- **Backend parameter metadata and validation**:
+  - Upgraded `/api/parameters` to return complete parameter declarations: `name`, `tab`, `min`, `max`, `step`, `show_clicks`, `stores_click_index`, `click_count`, `min_stored`, `max_stored`, `step_stored`.
+  - Added validation in `server.py` (`_write_profile` and `_apply_profile`) strictly enforcing Rules R1 and R2 (refusing values outside declared bounds or non-integer clicks).
+- **Tests**:
+  - Added `test_the_parameters_come_from_the_car` (metadata verification), `test_a_profile_is_saved_with_custom_values`, `test_a_profile_is_applied_with_custom_values`, and `test_saving_illegal_parameter_value_is_refused` in `tests/test_the_gui.py`. All 23 GUI and envelope tests pass.
+
 
 
 

@@ -197,36 +197,170 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 10px;
-    padding-bottom: 8px;
+    margin-bottom: 12px;
+    padding-bottom: 10px;
     border-bottom: 1px solid var(--line);
   }
-  .param-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-    gap: 8px;
-    max-height: 280px;
-    overflow-y: auto;
-  }
-  .param-item {
-    background: #20242b;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    padding: 6px 10px;
+  .search-row {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
   }
-  .param-name {
+  .search-input {
+    flex: 1;
+    min-width: 200px;
+    max-width: 320px;
+    font-size: 12px;
+    padding: 6px 10px;
+    background: #14161a;
+  }
+  .tab-bar {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .tab-btn {
+    padding: 5px 10px;
     font-size: 11px;
+    font-weight: 500;
+    border-radius: 4px;
+    background: #20242b;
+    border: 1px solid var(--line);
     color: var(--dim);
-    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    cursor: pointer;
+    transition: all .15s ease;
   }
-  .param-val {
+  .tab-btn:hover {
+    background: #282d36;
+    color: var(--text);
+  }
+  .tab-btn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #0b1017;
+    font-weight: 600;
+  }
+  .tab-count {
+    opacity: 0.7;
+    font-size: 10px;
+    margin-left: 2px;
+  }
+  .param-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 10px;
+    max-height: 480px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  .param-card {
+    background: #20242b;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    transition: border-color .15s ease, background-color .15s ease;
+  }
+  .param-card.modified {
+    border-color: #3b82f6;
+    background: #182230;
+  }
+  .param-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .param-label {
     font-size: 13px;
     font-weight: 600;
     color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .param-key {
+    font-size: 10px;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    color: var(--dim);
+    white-space: nowrap;
+  }
+  .param-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 2px 0;
+  }
+  .step-btn {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    font-weight: 700;
+    background: #2b303a;
+    border: 1px solid var(--line);
+    color: var(--text);
+    border-radius: 4px;
+    user-select: none;
+    cursor: pointer;
+    transition: background .15s;
+  }
+  .step-btn:hover:not(:disabled) {
+    background: #39404d;
+    border-color: #4f5869;
+  }
+  .step-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+  .param-input {
+    flex: 1;
+    height: 30px;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 600;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    padding: 2px 6px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: #14161a;
+    color: var(--text);
+  }
+  .param-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    color: var(--dim);
+  }
+  .param-phys {
+    font-size: 11px;
+    font-weight: 600;
+    color: #60a5fa;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+  .param-range {
+    font-size: 11px;
+    color: var(--dim);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .modified-tag {
+    color: #60a5fa;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .04em;
   }
 
   /* Chat */
@@ -330,14 +464,21 @@
 
     <div id="profile-inspector" class="inspector" style="display:none;">
       <div class="inspector-head">
-        <div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <strong id="inspect-title" style="font-size:14px;">Profile setup</strong>
-          <span id="inspect-tag" class="badge" style="margin-left:8px;"></span>
+          <span id="inspect-tag" class="badge"></span>
+          <span id="inspect-status" class="status" style="margin-left:6px;"></span>
         </div>
-        <div style="display:flex; gap:8px;">
-          <button id="inspect-optimize" class="tune-btn action-btn">Find optimal setup from this</button>
-          <button id="inspect-apply" class="action-btn">Apply to Game</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="inspect-save" class="tune-btn action-btn" title="Save modified parameters to this profile">Save Changes</button>
+          <button id="inspect-apply" class="action-btn" title="Apply setup to game (last.ini)">Apply to Game</button>
+          <button id="inspect-reset" class="ghost action-btn" title="Reset parameters back to saved values">Reset</button>
+          <button id="inspect-optimize" class="ghost action-btn" title="Run optimization starting from this setup">Find optimal setup from this</button>
         </div>
+      </div>
+      <div class="search-row">
+        <div id="tab-filters" class="tab-bar"></div>
+        <input id="param-search" class="search-input" placeholder="Search parameters (e.g. camber, arb, psi)..." oninput="onSearchInput(this.value)">
       </div>
       <div id="param-grid" class="param-grid"></div>
     </div>
@@ -358,6 +499,11 @@ const $ = id => document.getElementById(id);
 
 let currentProfiles = [];
 let selectedProfile = null;
+let carParameters = {};
+let carParametersList = [];
+let editedValues = {};
+let activeCategory = "ALL";
+let searchFilter = "";
 let isOptimizing = false;
 let runWasActive = false;
 let lastProfilePoll = 0;
@@ -375,6 +521,27 @@ async function postJSON(url, body) {
     body: JSON.stringify(body)
   });
   return r.json();
+}
+
+async function loadCarParameters(car) {
+  if (!car) {
+    carParameters = {};
+    carParametersList = [];
+    return;
+  }
+  try {
+    const data = await getJSON(`/api/parameters?car=${encodeURIComponent(car)}`);
+    carParametersList = data.parameters || [];
+    carParameters = {};
+    for (const p of carParametersList) {
+      if (p && p.key) {
+        carParameters[p.key.toUpperCase()] = p;
+      }
+    }
+  } catch (err) {
+    carParameters = {};
+    carParametersList = [];
+  }
 }
 
 async function loadCars() {
@@ -408,6 +575,7 @@ async function loadCars() {
     $("track").value = "magione";
   }
 
+  await loadCarParameters($("car").value);
   await loadProfiles();
 }
 
@@ -424,7 +592,7 @@ function tagBadge(tag) {
   }
 }
 
-async function loadProfiles() {
+async function loadProfiles(preserveEdits = false) {
   const car = $("car").value, track = $("track").value;
   if (!car) return;
   const {profiles} = await getJSON(
@@ -461,11 +629,17 @@ async function loadProfiles() {
       </tr>`;
   }).join("");
 
-  // Keep inspector updated with current values
   if (selectedProfile) {
     const found = currentProfiles.find(p => p.name === selectedProfile.name && p.folder === selectedProfile.folder);
-    if (found) inspectProfile(found.name, found.folder);
-    else inspectProfile(currentProfiles[0].name, currentProfiles[0].folder);
+    if (found) {
+      if (!preserveEdits) {
+        inspectProfile(found.name, found.folder);
+      } else {
+        selectedProfile = found;
+      }
+    } else {
+      inspectProfile(currentProfiles[0].name, currentProfiles[0].folder);
+    }
   } else {
     inspectProfile(currentProfiles[0].name, currentProfiles[0].folder);
   }
@@ -475,12 +649,158 @@ window.selectProfileRow = (name, folder) => {
   inspectProfile(name, folder);
 };
 
+function updateInspectStatus(msg, isOk = false) {
+  const el = $("inspect-status");
+  if (!el) return;
+  el.textContent = msg;
+  if (!msg) {
+    el.className = "status";
+  } else if (isOk) {
+    el.className = "status ok";
+  } else {
+    el.className = "status stage";
+  }
+}
+
+function getPhysicalReadout(def, storedVal) {
+  if (!def) return null;
+  const num = Number(storedVal);
+  if (isNaN(num)) return null;
+  if (def.stores_click_index) {
+    const phys = def.min + (num * def.step);
+    const formatted = Number(Number(phys).toFixed(3)).toLocaleString();
+    return `Physical: ${formatted}`;
+  }
+  return null;
+}
+
+function getRangeReadout(def) {
+  if (!def) return "General parameter";
+  if (def.stores_click_index) {
+    const maxClicks = Math.max(0, (def.click_count || 1) - 1);
+    const minPhys = Number(Number(def.min).toFixed(2)).toLocaleString();
+    const maxPhys = Number(Number(def.max).toFixed(2)).toLocaleString();
+    return `0..${maxClicks} clicks (${minPhys}..${maxPhys})`;
+  }
+  const minStr = Number(Number(def.min).toFixed(3)).toLocaleString();
+  const maxStr = Number(Number(def.max).toFixed(3)).toLocaleString();
+  return `${minStr} .. ${maxStr} (step ${def.step})`;
+}
+
+function renderTabs() {
+  const container = $("tab-filters");
+  if (!container) return;
+
+  const entries = Object.keys(editedValues);
+  const tabCounts = { ALL: entries.length };
+
+  entries.forEach(key => {
+    const def = carParameters[key.toUpperCase()];
+    const tabName = (def && def.tab) ? def.tab.toUpperCase() : "GENERIC";
+    tabCounts[tabName] = (tabCounts[tabName] || 0) + 1;
+  });
+
+  const preferredOrder = ["ALL", "TYRES", "SUSPENSIONS", "SUSPENSION ADV.", "ALIGNMENT", "DAMPERS", "AERO", "DRIVETRAIN", "BRAKES", "GENERIC"];
+  const allTabs = Object.keys(tabCounts);
+  allTabs.sort((a, b) => {
+    const ia = preferredOrder.indexOf(a);
+    const ib = preferredOrder.indexOf(b);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a.localeCompare(b);
+  });
+
+  if (!tabCounts[activeCategory]) {
+    activeCategory = "ALL";
+  }
+
+  container.innerHTML = allTabs.map(tab => `
+    <button type="button" class="tab-btn ${tab === activeCategory ? "active" : ""}" onclick="selectCategory('${tab}')">
+      ${tab} <span class="tab-count">(${tabCounts[tab]})</span>
+    </button>
+  `).join("");
+}
+
+window.selectCategory = (cat) => {
+  activeCategory = cat;
+  renderTabs();
+  renderParamGrid();
+};
+
+window.onSearchInput = (val) => {
+  searchFilter = (val || "").trim().toLowerCase();
+  renderParamGrid();
+};
+
+function renderParamGrid() {
+  const grid = $("param-grid");
+  const entries = Object.entries(editedValues);
+  if (entries.length === 0) {
+    grid.innerHTML = '<div class="status" style="grid-column: 1/-1; padding: 12px 0;">No adjustments in this setup.</div>';
+    return;
+  }
+
+  const filtered = entries.filter(([k]) => {
+    const def = carParameters[k.toUpperCase()];
+    const tab = (def && def.tab) ? def.tab.toUpperCase() : "GENERIC";
+    if (activeCategory !== "ALL" && tab !== activeCategory) {
+      return false;
+    }
+    if (searchFilter) {
+      const matchKey = k.toLowerCase().includes(searchFilter);
+      const matchName = def && def.name && def.name.toLowerCase().includes(searchFilter);
+      if (!matchKey && !matchName) return false;
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    grid.innerHTML = '<div class="status" style="grid-column: 1/-1; padding: 12px 0;">No parameters match the current category or filter.</div>';
+    return;
+  }
+
+  grid.innerHTML = filtered.map(([k, v]) => {
+    const def = carParameters[k.toUpperCase()];
+    const origVal = selectedProfile && selectedProfile.values ? selectedProfile.values[k] : undefined;
+    const isModified = origVal !== undefined && Math.abs(Number(origVal) - Number(v)) > 1e-6;
+    const label = (def && def.name) ? def.name : k;
+    const physText = getPhysicalReadout(def, v);
+    const rangeText = getRangeReadout(def);
+    const stepVal = (def && def.stores_click_index) ? 1 : ((def && def.step > 0) ? def.step : 1);
+    const minVal = (def && def.min_stored != null) ? def.min_stored : ((def && def.stores_click_index) ? 0 : (def ? def.min : ""));
+    const maxVal = (def && def.max_stored != null) ? def.max_stored : ((def && def.stores_click_index) ? ((def.click_count || 1) - 1) : (def ? def.max : ""));
+
+    const canStepDown = (minVal === "" || Number(v) > Number(minVal) + 1e-6);
+    const canStepUp = (maxVal === "" || Number(v) < Number(maxVal) - 1e-6);
+
+    return `
+      <div class="param-card ${isModified ? "modified" : ""}" id="param-card-${k}">
+        <div class="param-header">
+          <span class="param-label" title="${k}">${label}</span>
+          <span class="param-key">${k}</span>
+        </div>
+        <div class="param-controls">
+          <button type="button" class="step-btn" ${canStepDown ? "" : "disabled"} onclick="stepParam('${k}', -1)" title="Step down">−</button>
+          <input type="number" class="param-input" id="input-${k}" value="${v}" step="${stepVal}" ${minVal !== "" ? `min="${minVal}"` : ""} ${maxVal !== "" ? `max="${maxVal}"` : ""} oninput="onParamInput('${k}', this.value)" onblur="onParamBlur('${k}', this.value)">
+          <button type="button" class="step-btn" ${canStepUp ? "" : "disabled"} onclick="stepParam('${k}', 1)" title="Step up">+</button>
+        </div>
+        <div class="param-footer">
+          <span class="param-range">${rangeText}</span>
+          ${isModified ? '<span class="modified-tag">Modified</span>' : (physText ? `<span class="param-phys">${physText}</span>` : "")}
+        </div>
+        ${(isModified && physText) ? `<div style="font-size:11px; color:#60a5fa; font-family:monospace; text-align:right;">${physText}</div>` : ""}
+      </div>
+    `;
+  }).join("");
+}
+
 window.inspectProfile = (name, folder) => {
   const p = currentProfiles.find(item => item.name === name && item.folder === folder);
   if (!p) return;
   selectedProfile = p;
+  editedValues = { ...(p.values || {}) };
 
-  // Update row highlighting
   const rows = $("profiles").querySelectorAll("tbody tr");
   rows.forEach((tr, i) => {
     const item = currentProfiles[i];
@@ -493,19 +813,134 @@ window.inspectProfile = (name, folder) => {
   tagEl.className = "badge badge-" + (p.tag || "generic");
   tagEl.textContent = p.tag || "generic";
 
-  const grid = $("param-grid");
-  const entries = Object.entries(p.values || {});
-  if (entries.length === 0) {
-    grid.innerHTML = '<div class="status" style="grid-column: 1/-1;">No adjustments in this setup.</div>';
-  } else {
-    grid.innerHTML = entries.map(([k, v]) => `
-      <div class="param-item">
-        <span class="param-name">${k}</span>
-        <span class="param-val">${Number(v).toLocaleString(undefined, {maximumFractionDigits: 3})}</span>
-      </div>
-    `).join("");
-  }
+  updateInspectStatus("");
+  renderTabs();
+  renderParamGrid();
   $("profile-inspector").style.display = "";
+};
+
+window.stepParam = (key, dir) => {
+  const def = carParameters[key.toUpperCase()];
+  let current = Number(editedValues[key]);
+  if (isNaN(current)) current = 0;
+
+  let nextVal;
+  if (def && def.stores_click_index) {
+    const maxClicks = Math.max(0, (def.click_count || 1) - 1);
+    nextVal = Math.round(current + dir);
+    if (nextVal < 0) nextVal = 0;
+    if (nextVal > maxClicks) nextVal = maxClicks;
+  } else if (def) {
+    const step = (def.step > 0) ? def.step : 1.0;
+    const precision = (step.toString().split(".")[1] || "").length;
+    let target = current + dir * step;
+    const inv = 1 / step;
+    target = Math.round(target * inv) / inv;
+    target = Number(target.toFixed(Math.min(6, precision + 2)));
+    if (def.min != null && target < def.min - 1e-6) target = def.min;
+    if (def.max != null && target > def.max + 1e-6) target = def.max;
+    nextVal = target;
+  } else {
+    nextVal = Math.round((current + dir) * 100) / 100;
+  }
+
+  editedValues[key] = nextVal;
+  updateInspectStatus("Unsaved changes *");
+  renderParamGrid();
+};
+
+window.onParamInput = (key, val) => {
+  const num = Number(val);
+  if (!isNaN(num)) {
+    editedValues[key] = num;
+    updateInspectStatus("Unsaved changes *");
+    const card = document.getElementById("param-card-" + key);
+    if (card) {
+      card.classList.add("modified");
+      const def = carParameters[key.toUpperCase()];
+      const physText = getPhysicalReadout(def, num);
+      const physEl = card.querySelector(".param-phys");
+      if (physEl && physText) physEl.textContent = physText;
+    }
+  }
+};
+
+window.onParamBlur = (key, val) => {
+  const def = carParameters[key.toUpperCase()];
+  let num = Number(val);
+  if (isNaN(num)) {
+    num = (selectedProfile && selectedProfile.values && selectedProfile.values[key] != null)
+      ? selectedProfile.values[key] : (def ? def.min : 0);
+  }
+  if (def && def.stores_click_index) {
+    const maxClicks = Math.max(0, (def.click_count || 1) - 1);
+    num = Math.round(num);
+    if (num < 0) num = 0;
+    if (num > maxClicks) num = maxClicks;
+  } else if (def) {
+    const step = (def.step > 0) ? def.step : 1.0;
+    const precision = (step.toString().split(".")[1] || "").length;
+    const inv = 1 / step;
+    num = Math.round(num * inv) / inv;
+    num = Number(num.toFixed(Math.min(6, precision + 2)));
+    if (def.min != null && num < def.min) num = def.min;
+    if (def.max != null && num > def.max) num = def.max;
+  }
+  editedValues[key] = num;
+  renderParamGrid();
+};
+
+$("inspect-save").onclick = async () => {
+  if (!selectedProfile) return;
+  updateInspectStatus("Saving changes...");
+  const res = await postJSON("/api/profile", {
+    car: $("car").value,
+    track: $("track").value,
+    name: selectedProfile.name,
+    folder: selectedProfile.folder,
+    source_profile: selectedProfile.name,
+    source_folder: selectedProfile.folder,
+    values: editedValues,
+  });
+  if (res.error) {
+    updateInspectStatus(res.error);
+    addMsg("mechanic", "Save error: " + res.error);
+  } else {
+    selectedProfile.values = { ...editedValues };
+    updateInspectStatus("Saved changes!", true);
+    setTimeout(() => { updateInspectStatus(""); }, 3000);
+    await loadProfiles(true);
+  }
+};
+
+$("inspect-apply").onclick = async () => {
+  if (!selectedProfile) return;
+  updateInspectStatus("Applying to game...");
+  const res = await postJSON("/api/profile/apply", {
+    car: $("car").value,
+    track: $("track").value,
+    name: selectedProfile.name,
+    folder: selectedProfile.folder,
+    values: editedValues,
+  });
+  if (res.error) {
+    updateInspectStatus(res.error);
+    addMsg("mechanic", "Apply failed: " + res.error);
+  } else {
+    selectedProfile.values = { ...editedValues };
+    updateInspectStatus("Applied to game (last.ini)!", true);
+    addMsg("mechanic", `Applied tuned parameters of ${selectedProfile.name} to game last.ini.`);
+    setTimeout(() => { updateInspectStatus(""); }, 3000);
+    await loadProfiles(true);
+  }
+};
+
+$("inspect-reset").onclick = () => {
+  if (!selectedProfile) return;
+  editedValues = { ...(selectedProfile.values || {}) };
+  updateInspectStatus("Reset to saved values.");
+  setTimeout(() => { updateInspectStatus(""); }, 2000);
+  renderParamGrid();
 };
 
 window.startOptimize = async (profileName, folder) => {
@@ -519,7 +954,6 @@ window.startOptimize = async (profileName, folder) => {
   thoughtEl.style.display = "";
   thoughtEl.textContent = `Analyzing starting setup ${profileName}...`;
 
-  // Disable all tune buttons in table
   document.querySelectorAll(".tune-btn").forEach(btn => {
     btn.disabled = true;
   });
@@ -546,17 +980,16 @@ $("inspect-optimize").onclick = () => {
 
 window.applyProfile = async (name, folder) => {
   const car = $("car").value, track = $("track").value;
-  const res = await postJSON("/api/profile/apply", { car, track, name, folder });
+  const p = currentProfiles.find(item => item.name === name && item.folder === folder);
+  const vals = (p && selectedProfile && selectedProfile.name === name && selectedProfile.folder === folder)
+    ? editedValues : (p ? p.values : {});
+  const res = await postJSON("/api/profile/apply", { car, track, name, folder, values: vals });
   if (res.error) {
     addMsg("mechanic", "Apply failed: " + res.error);
   } else {
     addMsg("mechanic", `Applied profile ${name} to game. Ready to drive!`);
-    await loadProfiles();
+    await loadProfiles(true);
   }
-};
-
-$("inspect-apply").onclick = () => {
-  if (selectedProfile) applyProfile(selectedProfile.name, selectedProfile.folder);
 };
 
 window.delProfile = async (name, folder) => {
@@ -570,9 +1003,10 @@ window.delProfile = async (name, folder) => {
   else await loadProfiles();
 };
 
-$("car").onchange = () => {
+$("car").onchange = async () => {
   localStorage.setItem("ac_car", $("car").value);
-  loadProfiles();
+  await loadCarParameters($("car").value);
+  await loadProfiles();
 };
 
 $("track").onchange = () => {
@@ -594,7 +1028,7 @@ $("save-profile").onclick = async () => {
   if (selectedProfile) {
     payload.source_profile = selectedProfile.name;
     payload.source_folder = selectedProfile.folder;
-    payload.values = selectedProfile.values;
+    payload.values = editedValues;
   }
 
   const r = await postJSON("/api/profile", payload);
@@ -661,7 +1095,8 @@ async function poll() {
       const now = Date.now();
       if (now - lastProfilePoll > 2000) {
         lastProfilePoll = now;
-        await loadProfiles();
+        const hasUnsaved = $("inspect-status") && $("inspect-status").textContent.includes("Unsaved");
+        await loadProfiles(hasUnsaved);
       }
     } else {
       // Re-enable tune buttons
@@ -672,7 +1107,8 @@ async function poll() {
       // If the run was active and just finished, or finished while page was closed
       if (runWasActive) {
         runWasActive = false;
-        await loadProfiles();
+        const hasUnsaved = $("inspect-status") && $("inspect-status").textContent.includes("Unsaved");
+        await loadProfiles(hasUnsaved);
       }
 
       if (s.run.done) {

@@ -90,6 +90,132 @@ def test_the_parameters_come_from_the_car(client) -> None:
     keys = [p["key"] for p in body["parameters"]]
     assert "PRESSURE_LF" in keys
     assert "ARB_FRONT" in keys
+    param_map = {p["key"]: p for p in body["parameters"]}
+    p_lf = param_map["PRESSURE_LF"]
+    assert p_lf["tab"] == "TYRES"
+    assert p_lf["min"] <= 20.0
+    assert p_lf["max"] >= 30.0
+    assert p_lf["stores_click_index"] is False
+
+    p_arb = param_map["ARB_FRONT"]
+    assert p_arb["tab"] == "SUSPENSIONS"
+    assert p_arb["stores_click_index"] is True
+    assert p_arb["click_count"] > 1
+    assert p_arb["min_stored"] == 0.0
+    assert p_arb["max_stored"] == float(p_arb["click_count"] - 1)
+
+
+def test_a_profile_is_saved_with_custom_values(client, tmp_path, monkeypatch) -> None:
+    from acautotune.ac.setups import read_setup
+    from acautotune.paths import AcPaths, discover
+
+    real = discover()
+    documents = tmp_path / "documents"
+    import shutil
+
+    shutil.copytree(
+        real.setups_root / "bmw_z4_gt3", documents / "setups" / "bmw_z4_gt3"
+    )
+    monkeypatch.setattr(
+        server,
+        "discover",
+        lambda **kw: AcPaths(
+            install_root=real.install_root,
+            documents_root=documents,
+            content_manager=real.content_manager,
+        ),
+    )
+    code, saved = _post(
+        client,
+        "/api/profile",
+        {
+            "car": "bmw_z4_gt3",
+            "track": "magione",
+            "name": "custom-tune",
+            "values": {"PRESSURE_LF": 24, "ARB_FRONT": 3},
+        },
+    )
+    assert code == 200
+    target = Path(saved["saved"])
+    assert target.is_file()
+    setup = read_setup(target)
+    assert setup.get("PRESSURE_LF") == 24.0
+    assert setup.get("ARB_FRONT") == 3.0
+
+
+def test_a_profile_is_applied_with_custom_values(client, tmp_path, monkeypatch) -> None:
+    from acautotune.ac.setups import read_setup
+    from acautotune.paths import AcPaths, discover
+
+    real = discover()
+    documents = tmp_path / "documents"
+    import shutil
+
+    shutil.copytree(
+        real.setups_root / "bmw_z4_gt3", documents / "setups" / "bmw_z4_gt3"
+    )
+    monkeypatch.setattr(
+        server,
+        "discover",
+        lambda **kw: AcPaths(
+            install_root=real.install_root,
+            documents_root=documents,
+            content_manager=real.content_manager,
+        ),
+    )
+    code, res = _post(
+        client,
+        "/api/profile/apply",
+        {
+            "car": "bmw_z4_gt3",
+            "track": "magione",
+            "name": "last.ini",
+            "folder": "generic",
+            "values": {"PRESSURE_LF": 26, "ARB_FRONT": 2},
+        },
+    )
+    assert code == 200
+    assert res.get("applied") is True
+    # Verify last.ini was written with modified values
+    last_file = documents / "setups" / "bmw_z4_gt3" / "magione" / "last.ini"
+    assert last_file.is_file()
+    setup = read_setup(last_file)
+    assert setup.get("PRESSURE_LF") == 26.0
+    assert setup.get("ARB_FRONT") == 2.0
+
+
+def test_saving_illegal_parameter_value_is_refused(client, tmp_path, monkeypatch) -> None:
+    from acautotune.paths import AcPaths, discover
+
+    real = discover()
+    documents = tmp_path / "documents"
+    import shutil
+
+    shutil.copytree(
+        real.setups_root / "bmw_z4_gt3", documents / "setups" / "bmw_z4_gt3"
+    )
+    monkeypatch.setattr(
+        server,
+        "discover",
+        lambda **kw: AcPaths(
+            install_root=real.install_root,
+            documents_root=documents,
+            content_manager=real.content_manager,
+        ),
+    )
+    # PRESSURE_LF max is 48 on bmw_z4_gt3; 99 is illegal
+    code, res = _post(
+        client,
+        "/api/profile",
+        {
+            "car": "bmw_z4_gt3",
+            "track": "magione",
+            "name": "illegal-test",
+            "values": {"PRESSURE_LF": 99.0},
+        },
+    )
+    assert code == 400
+    assert "not legal" in res["error"] or "outside legal range" in res["error"]
 
 
 def test_the_profiles_are_the_drivers_own_files(client) -> None:
