@@ -233,3 +233,27 @@ def test_cmd_sweep_refuses_tyre_compound(monkeypatch) -> None:
     result = cli.cmd_sweep(args)
     assert result == 2
 
+
+@pytest.mark.parametrize("param", ["ABS", "TC", "TRACTION_CONTROL"])
+def test_cmd_sweep_refuses_driver_aids(monkeypatch, param: str) -> None:
+    from argparse import Namespace
+    from acautotune import cli
+
+    args = Namespace(
+        install="c:/fake_install",
+        documents="c:/fake_docs",
+        car="ks_bmw_m235i_racing",
+        track="magione",
+        layout="",
+        parameter=param,
+        values=None,
+        step=None,
+        laps=8,
+    )
+    monkeypatch.setattr(cli, "_paths", lambda a: Namespace(install_root=Path(a.install), documents_root=Path(a.documents)))
+    monkeypatch.setattr(cli, "read_car", lambda root, car: None)
+    monkeypatch.setattr("acautotune.ac.tracks.read_track", lambda root, track, layout: Namespace(ai_line="fake_line"))
+    result = cli.cmd_sweep(args)
+    assert result == 2
+
+

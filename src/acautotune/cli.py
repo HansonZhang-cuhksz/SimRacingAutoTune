@@ -2877,6 +2877,17 @@ def cmd_sweep(args: argparse.Namespace) -> int:
             "[red]auto tuning cannot change the tyre compound: compound selection belongs to the session scenario[/]"
         )
         return 2
+    if (
+        key in ("ABS", "TC", "TRACTION_CONTROL")
+        or "TRACTION_CONTROL" in key
+        or key.startswith("ABS_")
+        or key.startswith("TC_")
+    ):
+        console.print(
+            f"[red]auto tuning cannot change driver aids ({key}): "
+            "ABS and traction control belong to driver preference and are less related to chassis dynamics[/]"
+        )
+        return 2
     if not spec.has(key):
         console.print(f"[red]{args.car} has no adjustment called {key}[/]")
         return 2

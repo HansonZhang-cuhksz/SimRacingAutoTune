@@ -156,10 +156,21 @@ def _first_stage_domain(car_id: str, paths) -> str:
         spec = read_car(paths.install_root, car_id)
     except Exception:  # noqa: BLE001 - a button must not fail on a lookup
         return ""
+    def _is_disallowed(key: str) -> bool:
+        k = key.upper()
+        return (
+            k == "TYRES"
+            or "COMPOUND" in k
+            or k in ("ABS", "TC", "TRACTION_CONTROL")
+            or "TRACTION_CONTROL" in k
+            or k.startswith("ABS_")
+            or k.startswith("TC_")
+        )
+
     candidates = [
         parameter
         for parameter in spec.parameters.values()
-        if parameter.key.upper() != "TYRES" and "COMPOUND" not in parameter.key.upper()
+        if not _is_disallowed(parameter.key)
     ]
     if not candidates:
         return ""

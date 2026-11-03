@@ -5462,6 +5462,31 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
 - **`tests/test_search.py`**:
   - Added `test_search_space_disallows_tyre_compound` verifying `SearchSpaceError` when requested explicitly, and exclusion from search axes when building whole-car spaces.
 
+## 2026-11-04 -- feat: Disallow auto-tuning to modify ABS and Traction Control
+
+### Context and Rationale
+
+- Anti-lock braking (`ABS`) and traction control (`TC` / `TRACTION_CONTROL`) are electronic driver aids rather than vehicle chassis dynamics parameters.
+- They modulate pedal and throttle actuator inputs to prevent lockups and wheelspin according to driver preference, experience, and sporting regulations, but do not configure mechanical or aerodynamic vehicle balance (spring rates, ride heights, roll stiffness, alignment, damping, aero rake).
+- Auto-tuning should focus purely on mechanical and aerodynamic setup optimisation for the car, leaving electronic driver aids to driver preference.
+
+### Changes Landed
+
+- **`docs/decisions/ADR-0074-disallow-auto-tuning-abs-and-traction-control.md`**:
+  - Documented decision and rationale for excluding electronic driver aids from auto-tune while retaining manual control in user profiles.
+- **`src/acautotune/optimization/search.py`**:
+  - In `SearchSpace.from_car`, excluded `ABS`, `TC`, and `TRACTION_CONTROL` parameters from search axes. If requested explicitly via `keys`, raised `SearchSpaceError` stating that driver aids belong to driver preference and are less related to chassis dynamics.
+  - As `setup_for` derives candidates from `baseline_setup`, the driver's chosen ABS and TC values are preserved byte-for-byte in the tuned setup.
+- **`src/acautotune/web/worker.py`**:
+  - In `_first_stage_domain`, excluded `ABS` and `TRACTION_CONTROL` from candidate search domain parameters.
+- **`src/acautotune/cli.py`**:
+  - In `cmd_sweep`, refused sweeps targeting `ABS`, `TC`, or `TRACTION_CONTROL`.
+- **`src/acautotune/agent/tools.py`**:
+  - In `Toolkit.set_parameter` and `Toolkit.restore`, refused requests to modify `ABS`, `TC`, or `TRACTION_CONTROL`.
+- **`tests/test_search.py`, `tests/test_sweep.py`, `tests/test_agent.py`**:
+  - Added test coverage ensuring search space, sweeps, and agent toolkit refuse ABS and TC adjustments and exclude them from search axes.
+
+
 
 
 

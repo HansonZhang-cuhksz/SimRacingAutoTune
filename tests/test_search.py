@@ -254,3 +254,30 @@ def test_search_space_disallows_tyre_compound() -> None:
     assert "TYRES" not in [axis.key for axis in space.axes]
     assert [axis.key for axis in space.axes] == ["PRESSURE_LF"]
 
+
+def test_search_space_disallows_driver_aids_abs_and_tc() -> None:
+    spec = CarSpec(
+        car_id="test_car",
+        root=Path("."),
+        parameters={
+            "PRESSURE_LF": _parameter("PRESSURE_LF", 20.0, 22.0, 1.0),
+            "ABS": _parameter("ABS", 0.0, 1.0, 1.0, show_clicks=1),
+            "TRACTION_CONTROL": _parameter("TRACTION_CONTROL", 0.0, 2.0, 1.0, show_clicks=1),
+        },
+        compounds=(),
+        source="test",
+    )
+    setup = SetupValues(values={"PRESSURE_LF": 21.0, "ABS": 1.0, "TRACTION_CONTROL": 1.0})
+
+    with pytest.raises(SearchSpaceError, match="auto tuning cannot change driver aids"):
+        SearchSpace.from_car(spec, setup, keys=["ABS"])
+
+    with pytest.raises(SearchSpaceError, match="auto tuning cannot change driver aids"):
+        SearchSpace.from_car(spec, setup, keys=["TRACTION_CONTROL"])
+
+    space = SearchSpace.from_car(spec, setup)
+    assert "ABS" not in [axis.key for axis in space.axes]
+    assert "TRACTION_CONTROL" not in [axis.key for axis in space.axes]
+    assert [axis.key for axis in space.axes] == ["PRESSURE_LF"]
+
+

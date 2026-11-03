@@ -301,6 +301,16 @@ class Toolkit:
             return {
                 "error": "auto tuning cannot change the tyre compound: compound selection belongs to the session scenario"
             }
+        if (
+            wanted in ("ABS", "TC", "TRACTION_CONTROL")
+            or "TRACTION_CONTROL" in wanted
+            or wanted.startswith("ABS_")
+            or wanted.startswith("TC_")
+        ):
+            return {
+                "error": f"auto tuning cannot change driver aids ({wanted}): "
+                "ABS and traction control belong to driver preference and are less related to chassis dynamics"
+            }
         if not self.spec.has(wanted):
             return {
                 "error": f"{wanted} is not an adjustment this car declares; "
@@ -363,6 +373,16 @@ class Toolkit:
         if wanted == "TYRES" or "COMPOUND" in wanted:
             return {
                 "error": "auto tuning cannot change the tyre compound: compound selection belongs to the session scenario"
+            }
+        if (
+            wanted in ("ABS", "TC", "TRACTION_CONTROL")
+            or "TRACTION_CONTROL" in wanted
+            or wanted.startswith("ABS_")
+            or wanted.startswith("TC_")
+        ):
+            return {
+                "error": f"auto tuning cannot change driver aids ({wanted}): "
+                "ABS and traction control belong to driver preference and are less related to chassis dynamics"
             }
         if not self.spec.has(wanted):
             return {"error": f"{wanted} is not an adjustment this car declares"}

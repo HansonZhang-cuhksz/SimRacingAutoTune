@@ -159,6 +159,19 @@ class SearchSpace:
                     f"auto tuning cannot change the tyre compound ({', '.join(sorted(compound_keys))}): "
                     "compound selection belongs to the session scenario"
                 )
+            driver_aid_keys = {
+                k
+                for k in wanted
+                if k in ("ABS", "TC", "TRACTION_CONTROL")
+                or "TRACTION_CONTROL" in k
+                or k.startswith("ABS_")
+                or k.startswith("TC_")
+            }
+            if driver_aid_keys:
+                raise SearchSpaceError(
+                    f"auto tuning cannot change driver aids ({', '.join(sorted(driver_aid_keys))}): "
+                    "ABS and traction control belong to driver preference and are less related to chassis dynamics"
+                )
             undeclared = sorted(wanted - set(spec.parameters))
             if undeclared:
                 raise SearchSpaceError(
@@ -169,11 +182,22 @@ class SearchSpace:
                 raise SearchSpaceError("the search domain is empty; name at least one parameter")
             domain = frozenset(wanted)
 
+        def _is_disallowed(key: str) -> bool:
+            k = key.upper()
+            return (
+                k == "TYRES"
+                or "COMPOUND" in k
+                or k in ("ABS", "TC", "TRACTION_CONTROL")
+                or "TRACTION_CONTROL" in k
+                or k.startswith("ABS_")
+                or k.startswith("TC_")
+            )
+
         ordered = sorted(
             [
                 parameter
                 for parameter in spec.parameters.values()
-                if parameter.key.upper() != "TYRES" and "COMPOUND" not in parameter.key.upper()
+                if not _is_disallowed(parameter.key)
             ],
             key=lambda parameter: (order_key(parameter.key), parameter.key),
         )

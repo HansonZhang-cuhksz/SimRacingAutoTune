@@ -536,6 +536,19 @@ def test_tyre_compound_changes_are_refused(z4) -> None:
 
 
 @pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+@pytest.mark.parametrize("param", ["ABS", "TC", "TRACTION_CONTROL"])
+def test_driver_aid_changes_are_refused(z4, param: str) -> None:
+    toolkit = _toolkit(z4, FakeRig())
+    out = toolkit.set_parameter(param, 1.0)
+    assert "error" in out
+    assert "cannot change driver aids" in out["error"]
+
+    restored = toolkit.restore(param, 0.0)
+    assert "error" in restored
+    assert "cannot change driver aids" in restored["error"]
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
 def test_a_refused_game_answer_is_the_models_to_read(z4) -> None:
     """The app in the game saying no comes back to the model, not into a crash."""
 
