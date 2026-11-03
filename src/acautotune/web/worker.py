@@ -128,7 +128,7 @@ def _build_the_envelope(paths, car_id: str, track_id: str) -> Path | None:
         / "envelopes"
         / f"{car_id}__{track_id}.json"
     )
-    return target if target.is_file() else None
+    return target
 
 
 def _first_stage_domain(car_id: str, paths) -> str:
