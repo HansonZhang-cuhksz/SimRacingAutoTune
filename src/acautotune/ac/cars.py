@@ -30,6 +30,7 @@ for one car is wrong for the next.
 
 from __future__ import annotations
 
+import contextlib
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -627,3 +628,190 @@ def _version_from_car_files(install_root: Path, car_id: str) -> str | None:
         if version:
             return version.strip()
     return None
+
+
+def car_all_parameters(install_root: Path, car_id: str) -> dict[str, SetupParameter]:
+    """All adjustable setup parameters for a car with strict legitimate boundaries.
+
+    Combines setup.ini declared parameters with auxiliary parameters declared in
+    electronics.ini (ABS, TRACTION_CONTROL), tyres.ini (TYRES compound index),
+    car.ini (FUEL capacity), and transmission ratios (INTERNAL_GEAR_*, FINAL_RATIO).
+    """
+    spec = read_car(install_root, car_id)
+    params = dict(spec.parameters)
+
+    # 1. Electronics: ABS and TRACTION_CONTROL
+    elec_text, _ = _read_data_file(install_root, car_id, "electronics.ini")
+    elec_ini = read_ini(elec_text) if elec_text else ()
+
+    abs_sec = find_section(elec_ini, "ABS")
+    if abs_sec:
+        present = abs_sec.get_int("PRESENT", 1)
+        if present == 0:
+            max_c = 0
+        else:
+            curve = (abs_sec.get("CURVE") or "").strip()
+            if curve:
+                lut_text, _ = _read_data_file(install_root, car_id, curve)
+                count = len([line for line in (lut_text or "").splitlines() if line.strip()])
+                max_c = max(0, count - 1)
+            else:
+                max_c = 1
+        params["ABS"] = SetupParameter(
+            key="ABS",
+            name="Anti-Lock Braking System (ABS)",
+            tab="ELECTRONICS",
+            minimum=0.0,
+            maximum=float(max_c),
+            step=1.0,
+            show_clicks=1,
+            help_key="",
+        )
+    elif "ABS" not in params:
+        params["ABS"] = SetupParameter(
+            key="ABS",
+            name="Anti-Lock Braking System (ABS)",
+            tab="ELECTRONICS",
+            minimum=0.0,
+            maximum=1.0,
+            step=1.0,
+            show_clicks=1,
+            help_key="",
+        )
+
+    tc_sec = find_section(elec_ini, "TRACTION_CONTROL")
+    if tc_sec:
+        present = tc_sec.get_int("PRESENT", 1)
+        if present == 0:
+            max_c = 0
+        else:
+            curve = (tc_sec.get("CURVE") or "").strip()
+            if curve:
+                lut_text, _ = _read_data_file(install_root, car_id, curve)
+                count = len([line for line in (lut_text or "").splitlines() if line.strip()])
+                max_c = max(0, count - 1)
+            else:
+                max_c = 1
+        params["TRACTION_CONTROL"] = SetupParameter(
+            key="TRACTION_CONTROL",
+            name="Traction Control (TC)",
+            tab="ELECTRONICS",
+            minimum=0.0,
+            maximum=float(max_c),
+            step=1.0,
+            show_clicks=1,
+            help_key="",
+        )
+    elif "TRACTION_CONTROL" not in params:
+        params["TRACTION_CONTROL"] = SetupParameter(
+            key="TRACTION_CONTROL",
+            name="Traction Control (TC)",
+            tab="ELECTRONICS",
+            minimum=0.0,
+            maximum=1.0,
+            step=1.0,
+            show_clicks=1,
+            help_key="",
+        )
+
+    # 2. Tyres compound index
+    num_compounds = max(1, len(spec.compounds))
+    params["TYRES"] = SetupParameter(
+        key="TYRES",
+        name="Tyre Compound",
+        tab="TYRES",
+        minimum=0.0,
+        maximum=float(num_compounds - 1),
+        step=1.0,
+        show_clicks=1,
+        help_key="",
+    )
+
+    # 3. Fuel level
+    if "FUEL" not in params:
+        car_text, _ = _read_data_file(install_root, car_id, "car.ini")
+        car_ini = read_ini(car_text) if car_text else ()
+        fuel_sec = find_section(car_ini, "FUEL")
+        max_fuel = fuel_sec.get_float("MAX_FUEL", 100.0) if fuel_sec else 100.0
+        params["FUEL"] = SetupParameter(
+            key="FUEL",
+            name="Fuel",
+            tab="GENERIC",
+            minimum=0.0,
+            maximum=max_fuel,
+            step=1.0,
+            show_clicks=0,
+            help_key="",
+        )
+
+    # 4. Brake power multiplier
+    if "BRAKE_POWER_MULT" not in params:
+        params["BRAKE_POWER_MULT"] = SetupParameter(
+            key="BRAKE_POWER_MULT",
+            name="Brake Power",
+            tab="BRAKES",
+            minimum=0.0,
+            maximum=100.0,
+            step=1.0,
+            show_clicks=0,
+            help_key="",
+        )
+
+    # 5. Engine limiter
+    if "ENGINE_LIMITER" not in params:
+        params["ENGINE_LIMITER"] = SetupParameter(
+            key="ENGINE_LIMITER",
+            name="Engine Limiter",
+            tab="DRIVETRAIN",
+            minimum=0.0,
+            maximum=100.0,
+            step=1.0,
+            show_clicks=0,
+            help_key="",
+        )
+
+    # 6. Gearbox & Final ratio
+    setup_text, _ = _read_data_file(install_root, car_id, "setup.ini")
+    if setup_text:
+        setup_ini = read_ini(setup_text)
+        for s in setup_ini:
+            if s.name.startswith("GEAR_") and not s.name.startswith("GEARS"):
+                with contextlib.suppress(Exception):
+                    gear_num = int(s.name.split("_")[1])
+                    target_key = f"INTERNAL_GEAR_{gear_num + 1}"
+                    if target_key not in params:
+                        ratios_file = (s.get("RATIOS") or "").strip()
+                        count = 1
+                        if ratios_file:
+                            rto_text, _ = _read_data_file(install_root, car_id, ratios_file)
+                            if rto_text:
+                                count = len([line for line in rto_text.splitlines() if line.strip()])
+                        params[target_key] = SetupParameter(
+                            key=target_key,
+                            name=s.get("NAME", target_key),
+                            tab="GEARS",
+                            minimum=0.0,
+                            maximum=float(max(1, count) - 1),
+                            step=1.0,
+                            show_clicks=1,
+                            help_key="",
+                        )
+            elif s.name == "FINAL_GEAR_RATIO" and "FINAL_RATIO" not in params:
+                ratios_file = (s.get("RATIOS") or "").strip()
+                count = 1
+                if ratios_file:
+                    rto_text, _ = _read_data_file(install_root, car_id, ratios_file)
+                    if rto_text:
+                        count = len([line for line in rto_text.splitlines() if line.strip()])
+                params["FINAL_RATIO"] = SetupParameter(
+                    key="FINAL_RATIO",
+                    name=s.get("NAME", "Final Ratio"),
+                    tab="GEARS",
+                    minimum=0.0,
+                    maximum=float(max(1, count) - 1),
+                    step=1.0,
+                    show_clicks=1,
+                    help_key="",
+                )
+
+    return params

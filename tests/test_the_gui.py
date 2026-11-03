@@ -218,6 +218,105 @@ def test_saving_illegal_parameter_value_is_refused(client, tmp_path, monkeypatch
     assert "not legal" in res["error"] or "outside legal range" in res["error"]
 
 
+def test_abs_and_electronics_parameters_are_listed_with_legal_bounds(client) -> None:
+    # Test Cadillac ABS (boolean 0..1)
+    _, cad_body = _get(client, "/api/parameters?car=cadillac_ct5v_blackwing_c")
+    cad_params = {p["key"]: p for p in cad_body["parameters"]}
+    assert "ABS" in cad_params
+    assert cad_params["ABS"]["tab"] == "ELECTRONICS"
+    assert cad_params["ABS"]["min"] == 0.0
+    assert cad_params["ABS"]["max"] == 1.0
+    assert cad_params["ABS"]["stores_click_index"] is True
+
+    # Test BMW ABS (levels 0..11)
+    _, bmw_body = _get(client, "/api/parameters?car=bmw_z4_gt3")
+    bmw_params = {p["key"]: p for p in bmw_body["parameters"]}
+    assert "ABS" in bmw_params
+    assert bmw_params["ABS"]["tab"] == "ELECTRONICS"
+    assert bmw_params["ABS"]["min"] == 0.0
+    assert bmw_params["ABS"]["max"] == 11.0
+    assert bmw_params["ABS"]["stores_click_index"] is True
+    assert "TRACTION_CONTROL" in bmw_params
+    assert "TYRES" in bmw_params
+
+
+def test_negative_abs_is_refused_on_save_and_apply(client, tmp_path, monkeypatch) -> None:
+    from acautotune.paths import AcPaths, discover
+
+    real = discover()
+    documents = tmp_path / "documents"
+    import shutil
+
+    shutil.copytree(
+        real.setups_root / "cadillac_ct5v_blackwing_c",
+        documents / "setups" / "cadillac_ct5v_blackwing_c",
+    )
+    monkeypatch.setattr(
+        server,
+        "discover",
+        lambda **kw: AcPaths(
+            install_root=real.install_root,
+            documents_root=documents,
+            content_manager=real.content_manager,
+        ),
+    )
+    # 1. Negative ABS in /api/profile
+    code, res = _post(
+        client,
+        "/api/profile",
+        {
+            "car": "cadillac_ct5v_blackwing_c",
+            "track": "magione",
+            "name": "negative-abs-test",
+            "values": {"ABS": -1},
+        },
+    )
+    assert code == 400
+    assert "not legal" in res["error"] or "cannot be negative" in res["error"]
+
+    # 2. Negative ABS in /api/profile/apply
+    code, res = _post(
+        client,
+        "/api/profile/apply",
+        {
+            "car": "cadillac_ct5v_blackwing_c",
+            "track": "magione",
+            "name": "last.ini",
+            "folder": "generic",
+            "values": {"ABS": -2},
+        },
+    )
+    assert code == 400
+    assert "not legal" in res["error"] or "cannot be negative" in res["error"]
+
+    # 3. ABS above maximum on Cadillac (max is 1, 2 is illegal)
+    code, res = _post(
+        client,
+        "/api/profile",
+        {
+            "car": "cadillac_ct5v_blackwing_c",
+            "track": "magione",
+            "name": "too-high-abs",
+            "values": {"ABS": 2},
+        },
+    )
+    assert code == 400
+    assert "not legal" in res["error"] or "outside legal range" in res["error"]
+
+    # 4. Legal ABS = 1 succeeds
+    code, res = _post(
+        client,
+        "/api/profile",
+        {
+            "car": "cadillac_ct5v_blackwing_c",
+            "track": "magione",
+            "name": "legal-abs",
+            "values": {"ABS": 1},
+        },
+    )
+    assert code == 200
+
+
 def test_the_profiles_are_the_drivers_own_files(client) -> None:
     _, body = _get(client, "/api/profiles?car=bmw_z4_gt3&track=generic")
     names = [p["name"] for p in body["profiles"]]

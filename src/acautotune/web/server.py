@@ -257,15 +257,16 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             setup = read_setup(source_path)
             if values:
-                from ..ac.cars import read_car
+                from ..ac.cars import car_all_parameters
 
-                spec = None
+                all_params = {}
                 with contextlib.suppress(Exception):
-                    spec = read_car(paths.install_root, car)
+                    all_params = car_all_parameters(paths.install_root, car)
                 for key, val in values.items():
                     val_float = float(val)
-                    if spec and key.upper() in spec.parameters:
-                        param = spec.parameters[key.upper()]
+                    key_upper = key.upper()
+                    if key_upper in all_params:
+                        param = all_params[key_upper]
                         if not param.is_legal(val_float):
                             self._send_json(
                                 {
@@ -275,7 +276,13 @@ class _Handler(BaseHTTPRequestHandler):
                                 400,
                             )
                             return
-                    setup = setup.with_value(key.upper(), val_float)
+                    elif val_float < 0 and not key_upper.startswith(("CAMBER", "TOE")):
+                        self._send_json(
+                            {"error": f"{key} = {val} cannot be negative for {car}"},
+                            400,
+                        )
+                        return
+                    setup = setup.with_value(key_upper, val_float)
         except Exception as error:
             self._send_json({"error": f"could not read setup: {error}"}, 400)
             return
@@ -396,15 +403,15 @@ def _list_profiles(car: str, track: str) -> list[dict]:
 
 def _list_parameters(car: str) -> list[dict]:
     """The adjustable parameters the car declares, with ranges and step sizes."""
-    from ..ac.cars import read_car
+    from ..ac.cars import car_all_parameters
 
     try:
-        spec = read_car(_paths().install_root, car)
+        params = car_all_parameters(_paths().install_root, car)
     except Exception:
         return []
 
     result = []
-    for p in spec.parameters.values():
+    for p in params.values():
         result.append(
             {
                 "key": p.key,
@@ -433,7 +440,7 @@ def _write_profile(
     source_profile: str = "",
     source_folder: str = "",
 ) -> Path:
-    from ..ac.cars import read_car
+    from ..ac.cars import car_all_parameters, read_car
     from ..ac.setups import SetupError, default_setup, last_setup_path, read_setup, write_setup
 
     values = values or {}
@@ -486,17 +493,24 @@ def _write_profile(
         else:
             raise SetupError(f"could not determine a base setup for {car}")
 
+    all_params = {}
+    with contextlib.suppress(Exception):
+        all_params = car_all_parameters(paths.install_root, car)
+
     updated = base
     for key, value in values.items():
         val_float = float(value)
-        if spec and key.upper() in spec.parameters:
-            param = spec.parameters[key.upper()]
+        key_upper = key.upper()
+        if key_upper in all_params:
+            param = all_params[key_upper]
             if not param.is_legal(val_float):
                 raise SetupError(
                     f"{key} = {value} is not legal for {car} "
                     f"({'clicks 0..' + str(param.click_count - 1) if param.stores_click_index else f'{param.minimum}..{param.maximum} step {param.step}'})"
                 )
-        updated = updated.with_value(key.upper(), val_float)
+        elif val_float < 0 and not key_upper.startswith(("CAMBER", "TOE")):
+            raise SetupError(f"{key} = {value} cannot be negative for {car}")
+        updated = updated.with_value(key_upper, val_float)
 
     dest_folder = source_folder or (track or "generic")
     folder = paths.setups_root / car / dest_folder

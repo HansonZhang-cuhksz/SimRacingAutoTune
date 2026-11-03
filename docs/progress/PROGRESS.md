@@ -5298,29 +5298,24 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
   - All 18 GUI tests pass cleanly.
 
 
-## 2026-11-03 -- feat: Interactive manual parameter tuning in the WebUI
+## 2026-11-03 -- feat: Strict boundaries and validation for auxiliary parameters (ABS, TC, TYRES, FUEL, Gears)
 
 ### Landed
 
-- **Interactive parameter tuning controls in the WebUI**:
-  - Replaced the static profile inspection view with an interactive parameter tuning interface.
-  - Added stepper controls (`[-]` and `[+]`) and direct numeric inputs for every car-declared adjustment.
-  - For discrete click parameters (`stores_click_index = true`), the UI displays both the click index and the calculated physical value (e.g., `Physical: 55,000 N/m (click 4 of 8)`).
-  - For physical parameters, the UI indicates the declared range and step size (e.g., `Range: 15 .. 48 (step 1.0)`).
-  - Modified parameters are visually highlighted with an accent border and "MODIFIED" tag.
-- **Category tab filtering and live search**:
-  - Added category tabs (`ALL`, `TYRES`, `SUSPENSIONS`, `SUSPENSION ADV.`, `ALIGNMENT`, `DAMPERS`, `AERO`, `DRIVETRAIN`, `GENERIC`) matching Assetto Corsa's in-game setup structure with live counts.
-  - Added search input filtering by parameter key or display name.
-- **Profile saving, game application, and reset**:
-  - Added "Save Changes" to save tuned parameters back to the active profile on disk.
-  - Added "Apply to Game" to write the tuned parameters directly into Assetto Corsa's active `last.ini` in both track and generic setup folders.
-  - Added "Reset" to revert unsaved edits back to the profile's saved values.
-  - "Save current as profile" captures the user's currently tuned parameter values into the new profile.
-- **Backend parameter metadata and validation**:
-  - Upgraded `/api/parameters` to return complete parameter declarations: `name`, `tab`, `min`, `max`, `step`, `show_clicks`, `stores_click_index`, `click_count`, `min_stored`, `max_stored`, `step_stored`.
-  - Added validation in `server.py` (`_write_profile` and `_apply_profile`) strictly enforcing Rules R1 and R2 (refusing values outside declared bounds or non-integer clicks).
+- **Car-declared boundaries for electronics and auxiliary controls**:
+  - Implemented `car_all_parameters` in `src/acautotune/ac/cars.py` to extract exact car-declared boundaries for electronic controls (`ABS`, `TRACTION_CONTROL`), compound selection (`TYRES`), fuel tank limits (`FUEL`), brake power (`BRAKE_POWER_MULT`), engine limiter (`ENGINE_LIMITER`), and transmission ratios (`INTERNAL_GEAR_*`, `FINAL_RATIO`).
+  - `ABS` and `TRACTION_CONTROL` read directly from `electronics.ini` and their respective curve lookup tables (`.lut`), resolving exact level counts (e.g. 0..1 binary for Cadillac, 0..11 discrete levels for BMW Z4 GT3).
+- **Frontend protection against negative or out-of-bound values**:
+  - In `src/acautotune/web/page.html`, added a non-negative floor (`min: 0`) for all non-angle adjustments, preventing steppers or typed inputs from ever reaching negative values.
+  - When reaching minimum (e.g. `ABS = 0`), the decrement button `[-]` is disabled.
+  - Typing a number below minimum or outside legal clicks automatically snaps to the nearest legal bound on blur/input.
+  - Added an `ELECTRONICS` tab in the inspector tab bar to group electronic adjustments cleanly.
+- **Backend enforcement**:
+  - Upgraded `/api/parameters` in `src/acautotune/web/server.py` to use `car_all_parameters`.
+  - Added strict validation in `_write_profile` and `_apply_profile` refusing negative values or out-of-range click indices with HTTP 400.
 - **Tests**:
-  - Added `test_the_parameters_come_from_the_car` (metadata verification), `test_a_profile_is_saved_with_custom_values`, `test_a_profile_is_applied_with_custom_values`, and `test_saving_illegal_parameter_value_is_refused` in `tests/test_the_gui.py`. All 23 GUI and envelope tests pass.
+  - Added `test_abs_and_electronics_parameters_are_listed_with_legal_bounds` and `test_negative_abs_is_refused_on_save_and_apply` in `tests/test_the_gui.py`. All 28 GUI tests pass cleanly.
+
 
 
 
