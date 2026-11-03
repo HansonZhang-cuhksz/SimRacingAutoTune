@@ -32,6 +32,8 @@ class RunState:
     certificate_reason: str = ""
     error: str = ""
     done: bool = False
+    thought: str = ""
+    step: int = 0
 
 
 @dataclass
@@ -67,6 +69,8 @@ class PageState:
                     "certificate_reason": self.run.certificate_reason,
                     "error": self.run.error,
                     "done": self.run.done,
+                    "thought": self.run.thought,
+                    "step": self.run.step,
                 },
                 "chat": {
                     "thinking": self.chat.thinking,

@@ -5298,6 +5298,17 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
   - All 18 GUI tests pass cleanly.
 
 
+## 2026-11-03 -- feat: Per-profile optimization trigger, live step refresh, and dynamic progress thoughts
+
+### Landed
+
+- **Fixed 8-lap stints**: Removed the `laps/value` dropdown from the web UI; stints default to 8 steady laps across backend and frontend.
+- **Per-profile optimization trigger**: Embedded a "Find optimal setup" button inside each setup profile row and the profile inspector. When clicked on a profile, the server sets `last.ini` to that profile's values before initiating the search, anchoring the search space baseline directly to the chosen profile.
+- **Live setup refresh on every tuning step**: Updated `src/acautotune/optimization/run.py` to write the current incumbent setup to `autotune-result.ini` at every evaluation step. The web frontend polls and reloads the profile list and inspector in real time during the run.
+- **Dynamic diagnostic messages in the optimizer bar**: Wired `on_progress` notifications from `_steer_the_search` and `judge` in `src/acautotune/cli.py` to `RunState.thought`. Real-time causal diagnostic messages (e.g., "Oh, the car is a bit understeer in this setup; let's adjust ARB", "Balance improved as predicted") are rendered in an engineer thought bubble inside the optimizer bar.
+- **Tests**: Added `test_optimize_from_specific_profile_sets_starting_setup` and `test_run_state_snapshot_includes_thought_and_step` in `tests/test_the_gui.py`. All 23 GUI and envelope tests pass.
+
+
 
 
 

@@ -14,6 +14,7 @@ import contextlib
 import json
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -2050,11 +2051,15 @@ def cmd_optimize(args: argparse.Namespace) -> int:
                     raise SearchSpaceError(f"the game refused {key} = {change.after_stored}")
             physical = point
 
+        on_progress = getattr(args, "on_progress", None)
+
         def drive(point):
             nonlocal previous_log
             if point != space.baseline:
                 rig.restart()
                 time.sleep(RESTART_SETTLE_S)
+            if callable(on_progress):
+                on_progress("stage", f"driving stint: {args.laps} laps on track...")
             report = rig.drive(args.laps, _telemetry_folder(), previous_log)
             log = report.log if report.log is not None else _newest_log(paths)
             if log is None:
@@ -2076,6 +2081,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
                 analysis,
                 paths,
                 args.track,
+                on_progress=on_progress,
             )
             behaviour[point], predicted[point] = heard_by_the_car[:2]
             heard.append(
@@ -2119,9 +2125,13 @@ def cmd_optimize(args: argparse.Namespace) -> int:
                 console.print(
                     f"  [yellow]the change is refused: {verdict.reason}[/]"
                 )
+                if callable(on_progress):
+                    on_progress("thought", f"The change didn't work as predicted: {verdict.reason}. Putting it back.")
                 return "worse"
             if verdict.confirmed or verdict.partly:
                 console.print(f"  [green]the change did what the rule said: {verdict.reason}[/]")
+                if callable(on_progress):
+                    on_progress("thought", f"Balance improved as predicted: {verdict.reason}.")
                 return "better"
             return "unclear"
 
@@ -2155,6 +2165,14 @@ def cmd_optimize(args: argparse.Namespace) -> int:
                 # made of it: the reasoning the run followed, kept where it
                 # can be read afterwards.
                 "behaviour": heard,
+                "on_step": lambda step_num, best, current: (
+                    on_progress(
+                        "step",
+                        f"Stint {step_num} complete: mean lap {current.mean_lap_s:.3f} s (best {best.mean_lap_s:.3f} s)",
+                    )
+                    if callable(on_progress)
+                    else None
+                ),
             },
         )
     except (SearchSpaceError, DriveError) as error:
@@ -2329,6 +2347,7 @@ def _steer_the_search(
     analysis,
     paths: AcPaths,
     track_id: str,
+    on_progress: Callable[[str, str], None] | None = None,
 ) -> tuple:
     """Ask the rule book what the car's behaviour says, and steer by it.
 
@@ -2362,6 +2381,8 @@ def _steer_the_search(
     diagnosis = diagnose(report, analysis)
     if diagnosis.symptom is None:
         console.print(f"[dim]the car is not saying anything to change: {diagnosis.reason}[/]")
+        if callable(on_progress):
+            on_progress("thought", f"The car balance looks steady: {diagnosis.reason}.")
         return report, ()
     if getattr(proposal_model, "from_point", None) is not None and getattr(proposal_model, "space", None) is not None:
         setup = proposal_model.space.setup_for(proposal_model.from_point)
@@ -2372,12 +2393,24 @@ def _steer_the_search(
             f"[dim]{diagnosis.symptom.symptom_class}: the rule book has nothing this car "
             "can change, so the search carries on by lap time[/]"
         )
+        if callable(on_progress):
+            on_progress(
+                "thought",
+                f"Detected {diagnosis.symptom.symptom_class}, searching next parameter by pace.",
+            )
         return report, ()
     arrow = "more" if indication.direction > 0 else "less"
+    param_clean = indication.parameter.replace("_", " ")
+    thought_msg = (
+        f"Oh, the car is a bit {diagnosis.symptom.symptom_class} in this setup; "
+        f"let's adjust {param_clean} ({arrow})."
+    )
     console.print(
         f"[bold]{diagnosis.symptom.symptom_class}[/] -> {indication.parameter} "
         f"{arrow} ({indication.rule_id}); it is tried next"
     )
+    if callable(on_progress):
+        on_progress("thought", thought_msg)
     proposal_model.guide(indication)
     signature = tuple(getattr(found.candidate, "signature", ()) or ())
     return report, signature, {

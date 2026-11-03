@@ -83,6 +83,15 @@
     background: #2a2e35;
     border-color: #3e444f;
   }
+  button.tune-btn {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #0b1017;
+    font-weight: 600;
+  }
+  button.tune-btn:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
   button.action-btn {
     padding: 4px 10px;
     font-size: 12px;
@@ -131,6 +140,19 @@
   .run-live .stage { color: var(--accent); }
   .err { color: var(--bad); }
   .ok { color: var(--ok); }
+
+  /* Thought bubble */
+  .thought-bubble {
+    margin-top: 8px;
+    padding: 9px 13px;
+    background: #1c2736;
+    border-left: 3px solid var(--accent);
+    border-radius: 4px;
+    font-style: italic;
+    color: #cfe2f7;
+    font-size: 13px;
+    line-height: 1.45;
+  }
 
   /* Badges */
   .badge {
@@ -273,15 +295,13 @@
     <div class="row">
       <div><label for="car">Car</label><select id="car"></select></div>
       <div><label for="track">Track</label><select id="track"></select></div>
-      <div class="status" style="padding-bottom: 8px;">All declared adjustments</div>
-      <div><label for="laps">Laps / value</label>
-        <select id="laps"><option>4</option><option selected>8</option><option>12</option></select></div>
-      <button id="optimize">Find optimal setup</button>
+      <div class="status" style="padding-bottom: 8px;">8 laps per stint · All declared adjustments</div>
     </div>
 
     <div class="card run-live" id="run-card" style="display:none">
       <div class="status">Optimizer: <span class="stage" id="run-stage"></span>
         <span id="run-count"></span></div>
+      <div id="run-thought" class="thought-bubble" style="display:none"></div>
       <div class="status" id="run-result" style="margin-top: 6px;"></div>
     </div>
 
@@ -305,7 +325,7 @@
       <tbody></tbody>
     </table>
     <div id="no-profiles" class="status" style="display:none; padding:16px 8px;">
-      No saved setups found for this car yet. Click "Find optimal setup" to generate one.
+      No saved setups found for this car yet.
     </div>
 
     <div id="profile-inspector" class="inspector" style="display:none;">
@@ -314,7 +334,10 @@
           <strong id="inspect-title" style="font-size:14px;">Profile setup</strong>
           <span id="inspect-tag" class="badge" style="margin-left:8px;"></span>
         </div>
-        <button id="inspect-apply" class="action-btn">Apply to Game</button>
+        <div style="display:flex; gap:8px;">
+          <button id="inspect-optimize" class="tune-btn action-btn">Find optimal setup from this</button>
+          <button id="inspect-apply" class="action-btn">Apply to Game</button>
+        </div>
       </div>
       <div id="param-grid" class="param-grid"></div>
     </div>
@@ -335,7 +358,9 @@ const $ = id => document.getElementById(id);
 
 let currentProfiles = [];
 let selectedProfile = null;
+let isOptimizing = false;
 let runWasActive = false;
+let lastProfilePoll = 0;
 let chatSaidCount = 0;
 
 async function getJSON(url) {
@@ -428,6 +453,7 @@ async function loadProfiles() {
         <td>${tagBadge(p.tag)}</td>
         <td style="color:var(--dim); font-size:12px;">${p.modified || "—"}</td>
         <td>
+          <button class="tune-btn action-btn" ${isOptimizing ? "disabled" : ""} onclick="event.stopPropagation(); startOptimize('${p.name}', '${p.folder}')">Find optimal setup</button>
           <button class="ghost action-btn" onclick="event.stopPropagation(); inspectProfile('${p.name}', '${p.folder}')">Inspect</button>
           <button class="ghost action-btn" onclick="event.stopPropagation(); applyProfile('${p.name}', '${p.folder}')">Apply</button>
           <button class="ghost action-btn" ${isLast ? "disabled title='Game last.ini is protected'" : ""} onclick="event.stopPropagation(); delProfile('${p.name}', '${p.folder}')">Delete</button>
@@ -435,7 +461,7 @@ async function loadProfiles() {
       </tr>`;
   }).join("");
 
-  // If a profile was selected, re-inspect it; otherwise inspect the first optimal or first profile
+  // Keep inspector updated with current values
   if (selectedProfile) {
     const found = currentProfiles.find(p => p.name === selectedProfile.name && p.folder === selectedProfile.folder);
     if (found) inspectProfile(found.name, found.folder);
@@ -482,6 +508,42 @@ window.inspectProfile = (name, folder) => {
   $("profile-inspector").style.display = "";
 };
 
+window.startOptimize = async (profileName, folder) => {
+  if (isOptimizing) return;
+  isOptimizing = true;
+  $("run-card").style.display = "";
+  $("run-stage").textContent = `Starting optimization from ${profileName}...`;
+  $("run-count").textContent = "";
+  $("run-result").textContent = "";
+  const thoughtEl = $("run-thought");
+  thoughtEl.style.display = "";
+  thoughtEl.textContent = `Analyzing starting setup ${profileName}...`;
+
+  // Disable all tune buttons in table
+  document.querySelectorAll(".tune-btn").forEach(btn => {
+    btn.disabled = true;
+  });
+
+  const r = await postJSON("/api/optimize", {
+    car: $("car").value,
+    track: $("track").value,
+    profile: profileName,
+    folder: folder,
+    laps: 8
+  });
+  if (r.error) {
+    addMsg("mechanic", r.error);
+    isOptimizing = false;
+    document.querySelectorAll(".tune-btn").forEach(btn => {
+      btn.disabled = false;
+    });
+  }
+};
+
+$("inspect-optimize").onclick = () => {
+  if (selectedProfile) startOptimize(selectedProfile.name, selectedProfile.folder);
+};
+
 window.applyProfile = async (name, folder) => {
   const car = $("car").value, track = $("track").value;
   const res = await postJSON("/api/profile/apply", { car, track, name, folder });
@@ -516,26 +578,6 @@ $("car").onchange = () => {
 $("track").onchange = () => {
   localStorage.setItem("ac_track", $("track").value);
   loadProfiles();
-};
-
-$("optimize").onclick = async () => {
-  $("optimize").disabled = true;
-  $("optimize").textContent = "Finding optimal setup...";
-  $("run-card").style.display = "";
-  $("run-stage").textContent = "Starting...";
-  $("run-count").textContent = "";
-  $("run-result").textContent = "";
-
-  const r = await postJSON("/api/optimize", {
-    car: $("car").value,
-    track: $("track").value,
-    laps: +$("laps").value
-  });
-  if (r.error) {
-    addMsg("mechanic", r.error);
-    $("optimize").disabled = false;
-    $("optimize").textContent = "Find optimal setup";
-  }
 };
 
 $("save-profile").onclick = async () => {
@@ -596,19 +638,36 @@ async function poll() {
   try {
     const s = await getJSON("/api/state");
     const card = $("run-card");
-    const optBtn = $("optimize");
+    const thoughtEl = $("run-thought");
+
+    isOptimizing = Boolean(s.run.running);
 
     if (s.run.running) {
       runWasActive = true;
       card.style.display = "";
-      optBtn.disabled = true;
-      optBtn.textContent = "Finding optimal setup...";
       $("run-stage").textContent = s.run.stage || "in progress";
       $("run-count").textContent = s.run.counted ? ` — ${s.run.counted} laps counted` : "";
       $("run-result").textContent = "";
+
+      // Show live process message / thought in the optimizer bar
+      if (s.run.thought) {
+        thoughtEl.style.display = "";
+        thoughtEl.textContent = s.run.thought;
+      } else {
+        thoughtEl.style.display = "none";
+      }
+
+      // Periodically refresh profiles and inspector during tuning so the user sees live setup updates
+      const now = Date.now();
+      if (now - lastProfilePoll > 2000) {
+        lastProfilePoll = now;
+        await loadProfiles();
+      }
     } else {
-      optBtn.disabled = false;
-      optBtn.textContent = "Find optimal setup";
+      // Re-enable tune buttons
+      document.querySelectorAll(".tune-btn").forEach(btn => {
+        btn.disabled = false;
+      });
 
       // If the run was active and just finished, or finished while page was closed
       if (runWasActive) {
@@ -620,6 +679,12 @@ async function poll() {
         card.style.display = "";
         $("run-stage").textContent = s.run.stage || "done";
         $("run-count").textContent = s.run.counted ? ` — ${s.run.counted} laps counted` : "";
+
+        if (s.run.thought) {
+          thoughtEl.style.display = "";
+          thoughtEl.textContent = s.run.thought;
+        }
+
         const res = $("run-result");
         if (s.run.error) {
           res.className = "status err";

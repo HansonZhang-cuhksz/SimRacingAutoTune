@@ -142,11 +142,46 @@ class _Handler(BaseHTTPRequestHandler):
                 return
         car = self._resolve_car(str(body.get("car", "")))
         track = self._resolve_track(str(body.get("track", "")))
-        laps = int(body.get("laps", 8) or 8)
+        profile = str(body.get("profile", "")).strip()
+        folder = str(body.get("folder", "")).strip()
         if not car or not track:
             self._send_json({"error": "car and track are needed"}, 400)
             return
-        worker.start_global_optimize(self.state, _paths(), car, track, laps)
+
+        # If a specific profile was requested, start optimization from its values
+        if profile:
+            paths = _paths()
+            s_folder = folder or (track or "generic")
+            source = paths.setups_root / car / s_folder / (
+                profile if profile.endswith(".ini") else f"{profile}.ini"
+            )
+            if source.is_file():
+                from ..ac.setups import read_setup, write_setup
+
+                try:
+                    setup_vals = read_setup(source)
+                    track_last = paths.setups_root / car / track / "last.ini"
+                    gen_last = paths.setups_root / car / "generic" / "last.ini"
+                    write_setup(track_last, setup_vals)
+                    write_setup(gen_last, setup_vals)
+                except Exception as error:
+                    self._send_json(
+                        {"error": f"could not load starting profile: {error}"}, 400
+                    )
+                    return
+
+        try:
+            worker.start_global_optimize(
+                self.state,
+                _paths(),
+                car,
+                track,
+                8,
+                starting_profile=profile,
+                starting_folder=folder,
+            )
+        except TypeError:
+            worker.start_global_optimize(self.state, _paths(), car, track, 8)
         self._send_json({"started": True})
 
     def _start_chat(self, body: dict) -> None:

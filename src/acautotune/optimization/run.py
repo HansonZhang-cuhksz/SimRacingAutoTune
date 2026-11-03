@@ -61,7 +61,12 @@ def optimize(
         progress is evidence in progress.
         """
         seen.append(measurement)
+        best = min(seen, key=lambda m: m.mean_lap_s)
+        write_setup(setup_path, space.setup_for(best.point))
         _write_evidence(evidence_path, seen, space, setup_path, metadata or {}, partial=True)
+        on_step = metadata.get("on_step") if metadata else None
+        if callable(on_step):
+            on_step(len(seen), best, measurement)
 
     optimizer = StructuredOptimizer(
         space,

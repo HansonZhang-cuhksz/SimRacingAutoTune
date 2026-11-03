@@ -61,11 +61,19 @@ def start_sweep(
     thread.start()
 
 
-def start_global_optimize(state: PageState, paths, car_id: str, track_id: str, laps: int) -> None:
+def start_global_optimize(
+    state: PageState,
+    paths,
+    car_id: str,
+    track_id: str,
+    laps: int = 8,
+    starting_profile: str = "",
+    starting_folder: str = "",
+) -> None:
     """Run the staged all-parameter optimizer on a worker thread."""
     thread = threading.Thread(
         target=_run_global_optimize,
-        args=(state, paths, car_id, track_id, laps),
+        args=(state, paths, car_id, track_id, laps, starting_profile, starting_folder),
         daemon=True,
     )
     thread.start()
@@ -158,21 +166,48 @@ def _first_stage_domain(car_id: str, paths) -> str:
 
 
 def _run_global_optimize(
-    state: PageState, paths, car_id: str, track_id: str, laps: int
+    state: PageState,
+    paths,
+    car_id: str,
+    track_id: str,
+    laps: int = 8,
+    starting_profile: str = "",
+    starting_folder: str = "",
 ) -> None:
     """Invoke the command-line optimizer with the web server's discovered paths."""
     import json
     from argparse import Namespace
+
+    param_label = (
+        f"from {starting_profile}" if starting_profile else "all declared adjustments"
+    )
+    initial_thought = (
+        f"Starting optimization search from {starting_profile}..."
+        if starting_profile
+        else "Starting optimization search..."
+    )
 
     with locked():
         state.run = type(state.run)(
             running=True,
             car=car_id,
             track=track_id,
-            parameter="all declared adjustments",
-            laps=laps,
+            parameter=param_label,
+            laps=laps or 8,
             stage="starting global search",
+            thought=initial_thought,
+            step=0,
         )
+
+    def on_progress(kind: str, text: str) -> None:
+        with locked():
+            if kind == "thought":
+                state.run.thought = text
+            elif kind == "stage":
+                state.run.stage = text
+            elif kind == "step":
+                state.run.stage = text
+                state.run.step += 1
     try:
         # The envelope is what upgrades the run's certificate from
         # best_measured to certified: it prices every setup the run never
@@ -211,6 +246,7 @@ def _run_global_optimize(
             wait=300.0,
             car_index=0,
             launch=True,
+            on_progress=on_progress,
         )
         from io import StringIO
 

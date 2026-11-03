@@ -434,3 +434,60 @@ def test_save_profile_uses_optimal_setup_as_base(tmp_path, monkeypatch, client) 
     assert saved_path.is_file()
     assert read_setup(saved_path).values["PRESSURE_LF"] == 26.0
 
+
+def test_optimize_from_specific_profile_sets_starting_setup(tmp_path, monkeypatch, client) -> None:
+    from acautotune.ac.setups import SetupValues, read_setup, write_setup
+    from acautotune.paths import AcPaths
+
+    docs = tmp_path / "documents"
+    car = "bmw_z4_gt3"
+    track = "magione"
+
+    # Custom profile with specific value
+    custom_profile = docs / "setups" / car / track / "my-start.ini"
+    write_setup(custom_profile, SetupValues(values={"PRESSURE_LF": 28.5}))
+
+    fake_paths = AcPaths(
+        install_root=AC_ROOT,
+        documents_root=docs,
+        content_manager=None,
+    )
+    monkeypatch.setattr(server, "_paths", lambda: fake_paths)
+
+    calls = []
+    monkeypatch.setattr(
+        server.worker,
+        "start_global_optimize",
+        lambda state, paths, c, t, laps, starting_profile="", starting_folder="": calls.append(
+            (c, t, laps, starting_profile)
+        ),
+    )
+
+    code, body = _post(
+        client,
+        "/api/optimize",
+        {"car": car, "track": track, "profile": "my-start.ini", "folder": track},
+    )
+    assert code == 200
+    assert body["started"] is True
+
+    # Check that last.ini was initialized to my-start.ini's values before optimize started
+    track_last = docs / "setups" / car / track / "last.ini"
+    assert track_last.is_file()
+    assert read_setup(track_last).values["PRESSURE_LF"] == 28.5
+    assert len(calls) == 1
+    assert calls[0] == (car, track, 8, "my-start.ini")
+
+
+def test_run_state_snapshot_includes_thought_and_step() -> None:
+    from acautotune.web.state import PageState, locked
+
+    state = PageState()
+    with locked():
+        state.run.thought = "Oh, the car is a bit understeer in this setup, lets adjust ARB"
+        state.run.step = 3
+    snapshot = state.snapshot()
+    assert snapshot["run"]["thought"] == "Oh, the car is a bit understeer in this setup, lets adjust ARB"
+    assert snapshot["run"]["step"] == 3
+
+
