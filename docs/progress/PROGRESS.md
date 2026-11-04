@@ -5536,6 +5536,37 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
   - Added test verifying physical dynamic judge rejection overrides an objectively faster lap time and preserves the incumbent setup.
   - Added end-to-end test verifying `optimize()` cyclic multi-pass execution and artifact generation.
 
+## 2026-11-04 -- feat: Parallel Track Layouts in Web UI and Catalog
+
+### Context and Rationale
+
+- In Assetto Corsa, many tracks feature multiple distinct layouts (e.g. Silverstone GP, International, National; Nürburgring GP, Sprint; Nordschleife Tourist, Endurance; Vallelunga Classic, Club, Extended).
+- Previously, `_load_tracks()` collapsed all layouts of a track into a single entry with the primary layout name, hiding all other layouts from the Web UI dropbar.
+- Per ADR-0077, all declared layouts of each track are now discovered and exposed in parallel in `catalog.tracks` and the Web UI `<select id="track">` dropdown.
+
+### Changes Landed
+
+- **`docs/decisions/ADR-0077-parallel-track-layouts-in-web-catalog.md`**:
+  - Documented decision and design for parallel track layout discovery and integration.
+- **`src/acautotune/ac/catalog.py`**:
+  - Updated `TrackEntry` with `track_id` and `layout_id`.
+  - In `_load_tracks()`, iterated over `list_layouts(install_root, track_id)` to load every layout with its canonical ID `f"{track_id}/{layout_id}"` and specific layout name from `content/tracks/<track_id>/ui/<layout_id>/ui_track.json`.
+  - In `Catalog.load()`, indexed entries in `tracks_by_id` by canonical ID (`f"{track_id}/{layout_id}"`), hyphenated ID (`f"{track_id}-{layout_id}"`), and bare `track_id` (pointing to the primary layout).
+  - Updated `resolve_track()` to resolve to canonical IDs.
+- **`src/acautotune/web/server.py`**:
+  - Added `_parse_track()` helper to parse any track reference into `(track_id, layout_id)`.
+  - Updated `/api/profiles`, `/api/optimize`, `/api/chat`, `/api/profile/apply`, and `/api/profile/delete` to resolve setups under `paths.setups_root / car / track_id` and forward `layout_id` to worker execution.
+- **`src/acautotune/web/worker.py`**:
+  - Updated `start_global_optimize`, `start_sweep`, and `start_agent_chat` to accept and propagate `layout_id`.
+  - Passed `layout=layout_id` to `cmd_optimize` and `read_track(..., layout_id)` so sessions launch into the exact layout and telemetry reads the layout-specific racing line and corners.
+- **`src/acautotune/agent/tools.py`**:
+  - Added `layout_id: str = ""` to `Toolkit` and updated `_corners` to read the layout-specific track data.
+- **`src/acautotune/web/page.html`**:
+  - Updated selection restore to match by `t.id` or fallback to `t.track`.
+- **`tests/test_catalog.py`**:
+  - Added unit test `test_catalog_lists_all_track_layouts_in_parallel` verifying multi-layout discovery and resolution.
+
+
 
 
 

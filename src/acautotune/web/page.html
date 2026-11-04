@@ -595,6 +595,9 @@ async function loadCars() {
 
   if (savedTrack && tracks.some(t => (t.id || t) === savedTrack)) {
     $("track").value = savedTrack;
+  } else if (savedTrack && tracks.some(t => t.track === savedTrack)) {
+    const match = tracks.find(t => t.track === savedTrack);
+    if (match) $("track").value = match.id;
   } else if (tracks.some(t => (t.id || t) === "magione")) {
     $("track").value = "magione";
   }

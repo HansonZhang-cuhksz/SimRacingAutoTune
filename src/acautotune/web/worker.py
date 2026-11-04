@@ -50,12 +50,18 @@ def _telemetry_folder() -> Path:
 
 
 def start_sweep(
-    state: PageState, paths, car_id: str, track_id: str, parameter: str, laps: int
+    state: PageState,
+    paths,
+    car_id: str,
+    track_id: str,
+    parameter: str,
+    laps: int,
+    layout_id: str = "",
 ) -> None:
     """Run the optimizer on a worker thread, reporting through the state."""
     thread = threading.Thread(
         target=_run_sweep,
-        args=(state, paths, car_id, track_id, parameter, laps),
+        args=(state, paths, car_id, track_id, parameter, laps, layout_id),
         daemon=True,
     )
     thread.start()
@@ -69,17 +75,29 @@ def start_global_optimize(
     laps: int = 4,
     starting_profile: str = "",
     starting_folder: str = "",
+    layout_id: str = "",
 ) -> None:
     """Run the staged all-parameter optimizer on a worker thread."""
     thread = threading.Thread(
         target=_run_global_optimize,
-        args=(state, paths, car_id, track_id, laps, starting_profile, starting_folder),
+        args=(
+            state,
+            paths,
+            car_id,
+            track_id,
+            laps,
+            starting_profile,
+            starting_folder,
+            layout_id,
+        ),
         daemon=True,
     )
     thread.start()
 
 
-def _build_the_envelope(paths, car_id: str, track_id: str) -> Path | None:
+def _build_the_envelope(
+    paths, car_id: str, track_id: str, layout_id: str = ""
+) -> Path | None:
     """Build the sensitivity envelope from the evidence on disk, if it validates.
 
     The command is the same one the driver can run by hand; it refuses when
@@ -87,14 +105,22 @@ def _build_the_envelope(paths, car_id: str, track_id: str) -> Path | None:
     goes ahead without a certificate, measuring the fastest setup it tries
     and not claiming more.
     """
+    track_tag = f"{track_id}__{layout_id}" if layout_id else track_id
     evidence_file = (
         _REPO_ROOT
         / "var"
         / "optimization"
-        / f"{car_id}__{track_id}.json"
+        / f"{car_id}__{track_tag}.json"
     )
     if not evidence_file.is_file():
-        return None
+        evidence_file = (
+            _REPO_ROOT
+            / "var"
+            / "optimization"
+            / f"{car_id}__{track_id}.json"
+        )
+        if not evidence_file.is_file():
+            return None
 
     from argparse import Namespace
     from io import StringIO
@@ -191,6 +217,7 @@ def _run_global_optimize(
     laps: int = 4,
     starting_profile: str = "",
     starting_folder: str = "",
+    layout_id: str = "",
 ) -> None:
     """Invoke the command-line optimizer with the web server's discovered paths."""
     import json
@@ -205,11 +232,12 @@ def _run_global_optimize(
         else "Starting optimization search..."
     )
 
+    display_track = f"{track_id}/{layout_id}" if layout_id else track_id
     with locked():
         state.run = type(state.run)(
             running=True,
             car=car_id,
-            track=track_id,
+            track=display_track,
             parameter=param_label,
             laps=laps or 4,
             stage="starting global search",
@@ -253,7 +281,7 @@ def _run_global_optimize(
         # before it.
         with locked():
             state.run.stage = "global search: building the sensitivity envelope"
-        envelope_path = _build_the_envelope(paths, car_id, track_id)
+        envelope_path = _build_the_envelope(paths, car_id, track_id, layout_id)
         from acautotune.cli import cmd_optimize
 
         with locked():
@@ -266,7 +294,7 @@ def _run_global_optimize(
             ),
             car=car_id,
             track=track_id,
-            layout="",
+            layout=layout_id,
             parameters=_first_stage_domain(car_id, paths),
             laps=laps,
             evaluations=24,
@@ -344,19 +372,28 @@ def _run_global_optimize(
 
 
 def _run_sweep(
-    state: PageState, paths, car_id: str, track_id: str, parameter: str, laps: int
+    state: PageState,
+    paths,
+    car_id: str,
+    track_id: str,
+    parameter: str,
+    laps: int,
+    layout_id: str = "",
 ) -> None:
+    display_track = f"{track_id}/{layout_id}" if layout_id else track_id
     with locked():
         state.run = type(state.run)(
             running=True,
             car=car_id,
-            track=track_id,
+            track=display_track,
             parameter=parameter,
             laps=laps,
             stage="starting",
         )
     try:
-        result = _optimize(paths, car_id, track_id, parameter, laps, state)
+        result = _optimize(
+            paths, car_id, track_id, parameter, laps, state, layout_id=layout_id
+        )
     except Exception as error:
         with locked():
             state.run.running = False
@@ -396,7 +433,13 @@ def _sweep_values(spec, base, key: str) -> list[float]:
 
 
 def _optimize(
-    paths, car_id: str, track_id: str, key: str, laps: int, state: PageState
+    paths,
+    car_id: str,
+    track_id: str,
+    key: str,
+    laps: int,
+    state: PageState,
+    layout_id: str = "",
 ) -> dict:
     """The sweep, driven the way the loop drives it, with live progress."""
     from acautotune.ac.cars import corner_sibling, read_car
@@ -416,7 +459,7 @@ def _optimize(
     from acautotune.telemetry.ingest import read_log
 
     spec = read_car(paths.install_root, car_id)
-    track_data = read_track(paths.install_root, track_id, "")
+    track_data = read_track(paths.install_root, track_id, layout_id)
     if track_data.ai_line is None:
         raise RuntimeError(f"{track_id} has no racing line")
     if not spec.has(key):
@@ -442,7 +485,7 @@ def _optimize(
     partner = spec.parameters.get(sibling) if sibling else None
 
     rig = the_game(0)
-    session_control = SessionControl()
+    _session_control = SessionControl()
     channel.write_drive(True)
     points: list[dict] = []
     try:
@@ -468,10 +511,7 @@ def _optimize(
             if answer is None:
                 raise DriveError(f"the app did not answer the change to {key} = {value:g}")
 
-            if index == 1 and _laps_in_the_session() == 0:
-                before = None
-            else:
-                before = _newest_log()
+            before = None if index == 1 and _laps_in_the_session() == 0 else _newest_log()
             _wait_for_the_session(
                 lambda timeout, hint: wait_for_the_session(0, timeout_s=timeout, hint=hint),
                 paths,
@@ -525,7 +565,12 @@ _CONVERSATIONS: dict = {}
 
 
 def start_agent_chat(
-    state: PageState, paths, car_id: str, track_id: str, message: str
+    state: PageState,
+    paths,
+    car_id: str,
+    track_id: str,
+    message: str,
+    layout_id: str = "",
 ) -> None:
     """Answer one driver message with the agent, on a worker thread."""
 
@@ -534,7 +579,9 @@ def start_agent_chat(
             state.chat.thinking = True
             state.chat.said.append({"who": "you", "text": message})
         try:
-            reply = _agent_say(paths, car_id, track_id, message, state)
+            reply = _agent_say(
+                paths, car_id, track_id, message, state, layout_id=layout_id
+            )
             with locked():
                 state.chat.said.append({"who": "mechanic", "text": reply})
         except Exception as error:
@@ -547,7 +594,14 @@ def start_agent_chat(
     threading.Thread(target=_run, daemon=True).start()
 
 
-def _agent_say(paths, car_id: str, track_id: str, message: str, state: PageState) -> str:
+def _agent_say(
+    paths,
+    car_id: str,
+    track_id: str,
+    message: str,
+    state: PageState,
+    layout_id: str = "",
+) -> str:
     """One message through the conversation this car and track keeps."""
     from acautotune.ac.cars import read_car
     from acautotune.agent.client import NvidiaClient, chain_from_environment
@@ -555,7 +609,7 @@ def _agent_say(paths, car_id: str, track_id: str, message: str, state: PageState
     from acautotune.agent.tools import Toolkit
     from acautotune.reference.rig import the_game
 
-    key = (car_id, track_id)
+    key = (car_id, track_id, layout_id)
     conversation = _CONVERSATIONS.get(key)
     if conversation is None:
         from acautotune.cli import _wait_for_the_session
@@ -570,17 +624,19 @@ def _agent_say(paths, car_id: str, track_id: str, message: str, state: PageState
             paths=paths,
             car_id=car_id,
             track_id=track_id,
+            layout_id=layout_id,
             rig=rig,
             spec=spec,
             wait_for_session=lambda: _wait_for_the_session(
                 rig.wait, paths, 300, 0
             ),
         )
+        track_tag = f"{track_id}__{layout_id}" if layout_id else (track_id or "generic")
         transcript = (
             _REPO_ROOT
             / "var"
             / "agent"
-            / f"web__{car_id}__{track_id or 'generic'}.json"
+            / f"web__{car_id}__{track_tag}.json"
         )
         conversation = Conversation(
             toolkit,

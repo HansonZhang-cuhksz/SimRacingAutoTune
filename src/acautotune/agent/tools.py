@@ -98,6 +98,7 @@ class Toolkit:
     paths: AcPaths
     car_id: str
     track_id: str
+    layout_id: str = ""
     rig: Rig
     spec: CarSpec
     laps: int = 4
@@ -634,7 +635,7 @@ class Toolkit:
 
     def _corners(self) -> tuple[Corner, ...]:
         try:
-            track = read_track(self.paths.install_root, self.track_id)
+            track = read_track(self.paths.install_root, self.track_id, self.layout_id)
         except Exception:
             return ()
         return tuple(

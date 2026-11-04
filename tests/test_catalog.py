@@ -65,3 +65,28 @@ def test_catalog_resolves_identifiers_and_names() -> None:
 
     assert cat.resolve_car("nonexistent_unknown_car") is None
     assert cat.resolve_track("nonexistent_unknown_track") is None
+
+
+def test_catalog_lists_all_track_layouts_in_parallel() -> None:
+    paths = discover()
+    cat = Catalog.load(paths.install_root)
+
+    silverstone_layouts = [t for t in cat.tracks if t.track_id == "ks_silverstone"]
+    assert len(silverstone_layouts) >= 3
+    layout_ids = {t.layout_id for t in silverstone_layouts}
+    assert {"gp", "international", "national"}.issubset(layout_ids)
+    names = {t.name for t in silverstone_layouts}
+    assert "Silverstone GP" in names
+    assert "Silverstone - International" in names
+    assert "Silverstone - National" in names
+
+    assert cat.tracks_by_id.get("ks_silverstone/gp") is not None
+    assert cat.tracks_by_id.get("ks_silverstone/international") is not None
+    assert cat.tracks_by_id.get("ks_silverstone/national") is not None
+
+    assert cat.tracks_by_id.get("ks_silverstone") is not None
+    assert cat.tracks_by_id["ks_silverstone"].layout_id == "gp"
+
+    assert cat.resolve_track("Silverstone - International") == "ks_silverstone/international"
+    assert cat.resolve_track("ks_silverstone/international") == "ks_silverstone/international"
+    assert cat.resolve_track("ks_silverstone-international") == "ks_silverstone/international"

@@ -94,6 +94,24 @@ class _Handler(BaseHTTPRequestHandler):
         resolved = self._get_catalog().resolve_track(track)
         return resolved or track
 
+    def _parse_track(self, track_raw: str) -> tuple[str, str]:
+        """Split a track reference into (track_id, layout_id)."""
+        resolved = self._resolve_track(track_raw) or track_raw
+        entry = self._get_catalog().tracks_by_id.get(resolved)
+        if entry is not None:
+            return entry.track_id or entry.id, entry.layout_id
+        if "/" in resolved:
+            track_name, _, layout_name = resolved.partition("/")
+            return track_name, layout_name
+        if "-" in resolved:
+            from ..ac.laptimes import split_track_layout
+
+            track_name, layout_name = split_track_layout(
+                resolved, [e.track_id for e in self._get_catalog().tracks]
+            )
+            return track_name, layout_name
+        return resolved, ""
+
     # -- helpers ---------------------------------------------------------
 
     def _send_json(self, payload: object, code: int = 200) -> None:
@@ -130,8 +148,8 @@ class _Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/profiles":
             query = parse_qs(url.query)
             car = self._resolve_car(query.get("car", [""])[0])
-            track = self._resolve_track(query.get("track", [""])[0])
-            self._send_json({"profiles": _list_profiles(car, track)})
+            track_id, _ = self._parse_track(query.get("track", [""])[0])
+            self._send_json({"profiles": _list_profiles(car, track_id)})
         elif url.path == "/api/parameters":
             query = parse_qs(url.query)
             car = self._resolve_car(query.get("car", [""])[0])
@@ -172,17 +190,17 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send_json({"error": "a run is already in progress"}, 409)
                 return
         car = self._resolve_car(str(body.get("car", "")))
-        track = self._resolve_track(str(body.get("track", "")))
+        track_id, layout_id = self._parse_track(str(body.get("track", "")))
         profile = str(body.get("profile", "")).strip()
         folder = str(body.get("folder", "")).strip()
-        if not car or not track:
+        if not car or not track_id:
             self._send_json({"error": "car and track are needed"}, 400)
             return
 
         # If a specific profile was requested, start optimization from its values
         if profile:
             paths = _paths()
-            s_folder = folder or (track or "generic")
+            s_folder = folder or (track_id or "generic")
             source = paths.setups_root / car / s_folder / (
                 profile if profile.endswith(".ini") else f"{profile}.ini"
             )
@@ -191,7 +209,7 @@ class _Handler(BaseHTTPRequestHandler):
 
                 try:
                     setup_vals = read_setup(source)
-                    track_last = paths.setups_root / car / track / "last.ini"
+                    track_last = paths.setups_root / car / track_id / "last.ini"
                     gen_last = paths.setups_root / car / "generic" / "last.ini"
                     write_setup(track_last, setup_vals)
                     write_setup(gen_last, setup_vals)
@@ -201,18 +219,31 @@ class _Handler(BaseHTTPRequestHandler):
                     )
                     return
 
+        laps = int(body.get("laps", 8))
         try:
             worker.start_global_optimize(
                 self.state,
                 _paths(),
                 car,
-                track,
-                8,
+                track_id,
+                laps,
                 starting_profile=profile,
                 starting_folder=folder,
+                layout_id=layout_id,
             )
         except TypeError:
-            worker.start_global_optimize(self.state, _paths(), car, track, 8)
+            try:
+                worker.start_global_optimize(
+                    self.state,
+                    _paths(),
+                    car,
+                    track_id,
+                    laps,
+                    starting_profile=profile,
+                    starting_folder=folder,
+                )
+            except TypeError:
+                worker.start_global_optimize(self.state, _paths(), car, track_id, laps)
         self._send_json({"started": True})
 
     def _start_chat(self, body: dict) -> None:
@@ -221,19 +252,22 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_json({"error": "a message is needed"}, 400)
             return
         car = self._resolve_car(str(body.get("car", "")))
-        track = self._resolve_track(str(body.get("track", "")))
-        if not car or not track:
+        track_id, layout_id = self._parse_track(str(body.get("track", "")))
+        if not car or not track_id:
             self._send_json(
                 {"error": "a car and a track are needed to talk with the mechanic"},
                 400,
             )
             return
-        worker.start_agent_chat(self.state, _paths(), car, track, message)
+        try:
+            worker.start_agent_chat(self.state, _paths(), car, track_id, message, layout_id=layout_id)
+        except TypeError:
+            worker.start_agent_chat(self.state, _paths(), car, track_id, message)
         self._send_json({"started": True})
 
     def _save_profile(self, body: dict) -> None:
         car = self._resolve_car(str(body.get("car", "")))
-        track = self._resolve_track(str(body.get("track", "")))
+        track_id, _ = self._parse_track(str(body.get("track", "")))
         name = str(body.get("name", "")).strip()
         values = body.get("values", {})
         source_profile = str(body.get("source_profile", "")).strip()
@@ -247,7 +281,7 @@ class _Handler(BaseHTTPRequestHandler):
             path = _write_profile(
                 _paths(),
                 car,
-                track,
+                track_id,
                 name,
                 values=values,
                 source_profile=source_profile,
@@ -260,8 +294,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _apply_profile(self, body: dict) -> None:
         car = self._resolve_car(str(body.get("car", "")))
-        track = self._resolve_track(str(body.get("track", "")))
-        folder_name = str(body.get("folder", "")).strip() or (track or "generic")
+        track_id, _ = self._parse_track(str(body.get("track", "")))
+        folder_name = str(body.get("folder", "")).strip() or (track_id or "generic")
         name = str(body.get("name", "")).strip()
         values = body.get("values", {})
         if not car or not name:
@@ -273,7 +307,7 @@ class _Handler(BaseHTTPRequestHandler):
         source_folder = paths.setups_root / car / folder_name
         source_path = source_folder / (name if name.endswith(".ini") else f"{name}.ini")
         if not source_path.is_file():
-            alt_folder = "generic" if folder_name != "generic" else (track or "generic")
+            alt_folder = "generic" if folder_name != "generic" else (track_id or "generic")
             alt_path = (
                 paths.setups_root
                 / car
@@ -315,8 +349,8 @@ class _Handler(BaseHTTPRequestHandler):
             return
 
         targets = []
-        if track and track != "generic":
-            track_folder = paths.setups_root / car / track
+        if track_id and track_id != "generic":
+            track_folder = paths.setups_root / car / track_id
             track_folder.mkdir(parents=True, exist_ok=True)
             t_path = track_folder / "last.ini"
             write_setup(t_path, setup)
@@ -332,8 +366,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _delete_profile(self, body: dict) -> None:
         car = self._resolve_car(str(body.get("car", "")))
-        track = self._resolve_track(str(body.get("track", "")))
-        folder_name = str(body.get("folder", "")).strip() or (track or "generic")
+        track_id, _ = self._parse_track(str(body.get("track", "")))
+        folder_name = str(body.get("folder", "")).strip() or (track_id or "generic")
         name = str(body.get("name", "")).strip()
         if not car or not name:
             self._send_json({"error": "car and name are needed"}, 400)
