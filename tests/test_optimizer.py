@@ -89,3 +89,71 @@ def test_the_evaluator_sees_only_one_parameter_change_at_a_time() -> None:
     assert run.evaluated_count == 4
     assert run.physical_evaluation_count == len(calls)
     assert len(calls) == 5
+
+
+def test_multi_pass_cyclic_optimization_resolves_cross_parameter_coupling() -> None:
+    space = _space()
+
+    # Coupling: at baseline spring (1.0), optimal pressure is 1.0 (70.0s).
+    # But when spring is reduced to 0.0, optimal pressure shifts to 0.0 (65.0s).
+    def objective(point) -> float:
+        pressure, spring = point.values
+        if spring == 1.0:
+            return {0.0: 72.0, 1.0: 70.0, 2.0: 72.0}[pressure]
+        elif spring == 0.0:
+            return {0.0: 65.0, 1.0: 68.0, 2.0: 71.0}[pressure]
+        else:
+            return 80.0
+
+    def evaluate(point) -> Measurement:
+        return Measurement(point, objective(point), 0.01, laps=8, confidence=0.99)
+
+    # Pass 1 alone stops at (1.0, 0.0) because stage 1 was evaluated before stage 2 moved.
+    run_pass1 = StructuredOptimizer(
+        space,
+        lambda point: Prediction(objective(point), 0.01),
+        evaluate,
+        max_evaluations=12,
+        max_passes=1,
+    ).run()
+    assert run_pass1.incumbent.point.values == (1.0, 0.0)
+    assert run_pass1.incumbent.mean_lap_s == 68.0
+
+    # Pass 2 re-evaluates Stage 1 from the new platform (1.0, 0.0) and reaches the true optimum (0.0, 0.0).
+    run_pass2 = StructuredOptimizer(
+        space,
+        lambda point: Prediction(objective(point), 0.01),
+        evaluate,
+        max_evaluations=12,
+        max_passes=2,
+    ).run()
+    assert run_pass2.incumbent.point.values == (0.0, 0.0)
+    assert run_pass2.incumbent.mean_lap_s == 65.0
+
+
+def test_judge_rejection_overrules_faster_lap_time() -> None:
+    space = _space()
+
+    def evaluate(point) -> Measurement:
+        pressure, spring = point.values
+        # (2.0, 1.0) is faster in lap time (68.0 vs 70.0), but triggers refusal
+        lap_time = 68.0 if pressure == 2.0 else 70.0
+        return Measurement(point, lap_time, 0.01, laps=8, confidence=0.99)
+
+    def judge_worse(before, after):
+        # Refuse changes where pressure is 2.0 due to dynamic violation
+        if after.values[0] == 2.0:
+            return "worse"
+        return "unclear"
+
+    run = StructuredOptimizer(
+        space,
+        lambda point: Prediction(68.0 if point.values[0] == 2.0 else 70.0, 0.01),
+        evaluate,
+        max_evaluations=6,
+        judge=judge_worse,
+    ).run()
+
+    # The proposal (2.0, 1.0) was rejected by the judge despite being faster; chosen remains baseline
+    assert run.chosen.point.values == (1.0, 1.0)
+

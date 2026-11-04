@@ -5507,6 +5507,36 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
 - **`src/acautotune/agent/tools.py`**:
   - Updated default stint laps in `Toolkit` to 4.
 
+## 2026-11-04 -- feat: Hybrid Multi-Pass Optimization Architecture with Physical State Gating
+
+### Context and Rationale
+
+- Single-pass staged optimization (`stages: 1 -> 2 -> 3 -> 4 -> 5`) cannot resolve cross-stage physical couplings (e.g., changes to spring stiffness and ride height in Stage 2 alter dynamic chassis roll, which shifts optimal tyre camber and cold-to-hot pressure equilibrium in Stages 1 and 3).
+- Per ADR-0076, a 3-layer hybrid architecture was designed:
+  1. Multi-Pass Cyclic Outer Loop (`max_passes: int = 2` by default) that re-evaluates contact patch stages (Stage 1: pressures, Stage 3: alignment) on the incumbent platform achieved after Pass 1. Early-exits if no improvement is found.
+  2. Physical Telemetry Target Gating in `judge(before, after)` enforcing Rule R16 (dynamics over stopwatch): rejects proposals that induce severe bottoming/platform collapse (`now.bottoming_events > was.bottoming_events + 2`) or tyre crown overheating (`now.tyre_temperature_middle_excess > was.tyre_temperature_middle_excess + 4.0`), regardless of whether a lucky lap showed a lower lap time.
+  3. Bayesian Residual Surrogate retaining cross-parameter observations across passes to learn coupling effects without modifying the prior vehicle model.
+- Rule R7 ("The LLM interprets and narrates. It does not choose numbers") strictly keeps the LLM out of the numerical parameter exploration loop; the LLM remains strictly in narrative and diagnostic reporting.
+
+### Changes Landed
+
+- **`docs/decisions/ADR-0076-hybrid-multi-pass-optimization-architecture.md`**:
+  - Documented the 3-layer hybrid architecture decision, context, and consequences.
+- **`src/acautotune/optimization/optimizer.py`**:
+  - Added `max_passes: int = 1` (default 1 for backward compatibility) to `StructuredOptimizer.__init__` with validation (`max_passes >= 1`).
+  - Implemented outer cyclic pass loop (`for pass_index in range(1, self.max_passes + 1):`) in `run()`. Pass 1 iterates all declared stages; Pass 2 re-evaluates coupled contact patch stages 1 and 3 from the incumbent. Early break if no improvement occurs.
+- **`src/acautotune/optimization/run.py`**:
+  - Added `max_passes: int = 2` to `optimize()`, forwarding to `StructuredOptimizer`.
+- **`src/acautotune/cli.py`**:
+  - Added `--passes` (default 2) CLI argument to the `optimize` subcommand.
+  - Forwarded `max_passes=getattr(args, "passes", 2)` in `cmd_optimize`.
+  - In `judge(before, after)`, implemented physical state target validation checks for chassis bottoming and tyre crown middle excess overheating before falling back to rule signatures and lap time.
+- **`tests/test_optimizer.py` & `tests/test_optimization_run.py`**:
+  - Added test verifying cyclic multi-pass optimization resolves cross-parameter coupling ($x_{\text{spring}} \times x_{\text{pressure}}$) to reach the coupled global optimum where single-pass search stalled.
+  - Added test verifying physical dynamic judge rejection overrides an objectively faster lap time and preserves the incumbent setup.
+  - Added end-to-end test verifying `optimize()` cyclic multi-pass execution and artifact generation.
+
+
 
 
 

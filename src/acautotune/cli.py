@@ -2060,7 +2060,6 @@ def cmd_optimize(args: argparse.Namespace) -> int:
         def drive(point):
             nonlocal previous_log, stint_index
             stint_index += 1
-            from_log = previous_log
             if point == space.baseline:
                 label = f"Stint {stint_index} (baseline)"
             else:
@@ -2154,6 +2153,28 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             signature = predicted.get(before) or predicted.get(after, ())
             was = behaviour.get(before)
             now = behaviour.get(after)
+            if was is not None and now is not None:
+                # Dynamic Physical State Target Gating (Rule R16, ADR-0076)
+                # 1. Platform Bottoming: Refuse severe bottoming / chassis strike increases
+                if getattr(now, "bottoming_events", 0) > getattr(was, "bottoming_events", 0) + 2:
+                    console.print(
+                        f"  [yellow]the change is refused: platform bottoming increased from {was.bottoming_events} to {now.bottoming_events}[/]"
+                    )
+                    if callable(on_progress):
+                        on_progress("thought", f"Severe platform bottoming ({now.bottoming_events} strikes). Refusing proposal.")
+                    return "worse"
+
+                # 2. Tyre Thermal Gating: Excessive tyre crown overheating / middle excess
+                was_excess = getattr(was, "tyre_temperature_middle_excess", None)
+                now_excess = getattr(now, "tyre_temperature_middle_excess", None)
+                if was_excess is not None and now_excess is not None and now_excess > was_excess + 4.0:
+                    console.print(
+                        f"  [yellow]the change is refused: tyre crown overheating increased by {now_excess - was_excess:.1f} °C[/]"
+                    )
+                    if callable(on_progress):
+                        on_progress("thought", f"Tyre center overheated by {now_excess - was_excess:.1f} °C. Refusing over-inflation.")
+                    return "worse"
+
             if not signature or was is None or now is None:
                 return "unclear"
             verdict = verify(was, now, signature)
@@ -2180,6 +2201,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             evidence_path=Path(__file__).resolve().parents[2] / "var" / "optimization" / f"{args.car}__{args.track}.json",
             max_evaluations=args.evaluations,
             max_non_improving_per_stage=args.max_stalled,
+            max_passes=getattr(args, "passes", 2),
             epsilon_s=args.epsilon,
             regions=regions,
             assumptions=assumptions,
@@ -5906,6 +5928,12 @@ def build_parser() -> argparse.ArgumentParser:
     optimize_cmd.add_argument("--laps", type=int, default=4)
     optimize_cmd.add_argument("--evaluations", type=int, default=24)
     optimize_cmd.add_argument("--max-stalled", type=int, default=2)
+    optimize_cmd.add_argument(
+        "--passes",
+        type=int,
+        default=2,
+        help="number of cyclic passes over tuning stages to reconcile cross-parameter couplings (default 2)",
+    )
     optimize_cmd.add_argument(
         "--prior-radius",
         type=float,

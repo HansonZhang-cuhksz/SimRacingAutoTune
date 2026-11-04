@@ -152,6 +152,7 @@ class StructuredOptimizer:
         *,
         max_evaluations: int,
         max_non_improving_per_stage: int = 2,
+        max_passes: int = 1,
         epsilon_s: float | None = 0.0,
         confidence: float = 0.95,
         assumptions: Iterable[str] = (),
@@ -161,6 +162,8 @@ class StructuredOptimizer:
     ) -> None:
         if max_evaluations < 1:
             raise SearchSpaceError("the search budget must include the baseline")
+        if max_passes < 1:
+            raise SearchSpaceError("the search needs at least one pass over the tuning stages")
         if max_non_improving_per_stage < 1:
             raise SearchSpaceError("each stage needs at least one non-improvement allowance")
         if epsilon_s is not None and (epsilon_s < 0.0 or not math.isfinite(epsilon_s)):
@@ -172,6 +175,7 @@ class StructuredOptimizer:
         self.evaluator = evaluator
         self.max_evaluations = max_evaluations
         self.max_non_improving_per_stage = max_non_improving_per_stage
+        self.max_passes = max_passes
         self.epsilon_s = epsilon_s
         self.confidence = confidence
         self.assumptions = tuple(assumptions)
@@ -265,63 +269,77 @@ class StructuredOptimizer:
                 physical_point = transition.after
             restorations.append(point)
 
-        for stage in self.space.stages:
-            stalled = 0
-            while len(measurements_by_point) < self.max_evaluations:
+        for pass_index in range(1, self.max_passes + 1):
+            improved_in_pass = False
+            if pass_index == 1:
+                stages_to_run = self.space.stages
+            else:
+                stages_to_run = (
+                    tuple(s for s in (1, 3) if s in self.space.stages)
+                    or self.space.stages
+                )
+
+            for stage in stages_to_run:
+                stalled = 0
+                while len(measurements_by_point) < self.max_evaluations:
+                    restore(current)
+                    proposal = self._next_proposal(current, stage, seen)
+                    if proposal is None:
+                        break
+                    proposals.append(proposal)
+                    measured = evaluate(proposal.point)
+                    physical_point = proposal.point
+                    if measured is None:
+                        # The stint was driven and cannot be measured. The change
+                        # is in the car, so the next proposal is ranked from where
+                        # it now is, and the attempt counts as one that taught the
+                        # search nothing.
+                        seen.add(proposal.point)
+                        stalled += 1
+                        if stalled >= self.max_non_improving_per_stage:
+                            break
+                        continue
+                    seen.add(measured.point)
+                    measurements_by_point[measured.point] = measured
+                    _observe_prediction_model(self.predictor, measured)
+                    if self.on_measured is not None:
+                        self.on_measured(measured)
+
+                    verdict = (
+                        self.judge(current, measured.point)
+                        if self.judge is not None
+                        else "unclear"
+                    )
+                    if verdict == "worse":
+                        # The car did what the rule said it would not. That is a
+                        # falsified hypothesis, and it is refused whatever the
+                        # stopwatch says: a lap time that improved while the
+                        # behaviour went the wrong way is a lap the driver or the
+                        # conditions produced, not the setup.
+                        stalled += 1
+                        if stalled >= self.max_non_improving_per_stage:
+                            break
+                        continue
+                    improved = (
+                        verdict == "better"
+                        if verdict != "unclear"
+                        else measured.mean_lap_s < current_measurement.mean_lap_s
+                    )
+                    if improved:
+                        current = measured.point
+                        current_measurement = measured
+                        stalled = 0
+                        improved_in_pass = True
+                    else:
+                        stalled += 1
+                        if stalled >= self.max_non_improving_per_stage:
+                            break
+
                 restore(current)
-                proposal = self._next_proposal(current, stage, seen)
-                if proposal is None:
+                if len(measurements_by_point) >= self.max_evaluations:
                     break
-                proposals.append(proposal)
-                measured = evaluate(proposal.point)
-                physical_point = proposal.point
-                if measured is None:
-                    # The stint was driven and cannot be measured. The change
-                    # is in the car, so the next proposal is ranked from where
-                    # it now is, and the attempt counts as one that taught the
-                    # search nothing.
-                    seen.add(proposal.point)
-                    stalled += 1
-                    if stalled >= self.max_non_improving_per_stage:
-                        break
-                    continue
-                seen.add(measured.point)
-                measurements_by_point[measured.point] = measured
-                _observe_prediction_model(self.predictor, measured)
-                if self.on_measured is not None:
-                    self.on_measured(measured)
 
-                verdict = (
-                    self.judge(current, measured.point)
-                    if self.judge is not None
-                    else "unclear"
-                )
-                if verdict == "worse":
-                    # The car did what the rule said it would not. That is a
-                    # falsified hypothesis, and it is refused whatever the
-                    # stopwatch says: a lap time that improved while the
-                    # behaviour went the wrong way is a lap the driver or the
-                    # conditions produced, not the setup.
-                    stalled += 1
-                    if stalled >= self.max_non_improving_per_stage:
-                        break
-                    continue
-                improved = (
-                    verdict == "better"
-                    if verdict != "unclear"
-                    else measured.mean_lap_s < current_measurement.mean_lap_s
-                )
-                if improved:
-                    current = measured.point
-                    current_measurement = measured
-                    stalled = 0
-                else:
-                    stalled += 1
-                    if stalled >= self.max_non_improving_per_stage:
-                        break
-
-            restore(current)
-            if len(measurements_by_point) >= self.max_evaluations:
+            if len(measurements_by_point) >= self.max_evaluations or not improved_in_pass:
                 break
 
         measurements = list(measurements_by_point.values())

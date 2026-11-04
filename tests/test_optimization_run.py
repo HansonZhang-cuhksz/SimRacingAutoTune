@@ -76,3 +76,39 @@ def test_a_run_that_stops_still_leaves_what_it_measured(tmp_path: Path, monkeypa
     assert len(document["measurements"]) >= 1
     # Everything already on disk while the run was going was marked partial.
     assert all(item["partial"] for item in written)
+
+
+def test_optimize_multi_pass_and_judge_gating(tmp_path: Path, monkeypatch):
+    space = _space()
+
+    # Coupling: Baseline is (1.0, 1.0).
+    # When spring==1.0: optimal pressure is 1.0.
+    # When spring==0.0: optimal pressure is 0.0.
+    def objective(point):
+        pressure, spring = point.values
+        if spring == 1.0:
+            return {0.0: 72.0, 1.0: 70.0, 2.0: 72.0}[pressure]
+        elif spring == 0.0:
+            return {0.0: 65.0, 1.0: 68.0, 2.0: 71.0}[pressure]
+        return 80.0
+
+    monkeypatch.setattr(
+        "acautotune.optimization.session.measurement_from_session",
+        lambda point, _session, confidence: Measurement(point, objective(point), 0.01, 8, confidence),
+    )
+
+    artifact = optimize(
+        space,
+        apply_setup=lambda _point: None,
+        drive_session=lambda _point: object(),
+        predictor=lambda point: Prediction(objective(point), 0.01),
+        setup_path=tmp_path / "best.ini",
+        evidence_path=tmp_path / "evidence.json",
+        max_evaluations=12,
+        max_passes=2,
+    )
+
+    assert artifact.run.chosen is not None
+    assert artifact.run.chosen.point.values == (0.0, 0.0)
+    assert artifact.run.chosen.mean_lap_s == 65.0
+
