@@ -281,3 +281,65 @@ def test_search_space_disallows_driver_aids_abs_and_tc() -> None:
     assert [axis.key for axis in space.axes] == ["PRESSURE_LF"]
 
 
+def test_search_space_disallows_fuel() -> None:
+    spec = CarSpec(
+        car_id="test_car",
+        root=Path("."),
+        parameters={
+            "PRESSURE_LF": _parameter("PRESSURE_LF", 20.0, 22.0, 1.0),
+            "FUEL": _parameter("FUEL", 10.0, 80.0, 5.0),
+        },
+        compounds=(),
+        source="test",
+    )
+    setup = SetupValues(values={"PRESSURE_LF": 21.0, "FUEL": 40.0})
+
+    with pytest.raises(SearchSpaceError, match="auto tuning cannot change fuel level"):
+        SearchSpace.from_car(spec, setup, keys=["FUEL"])
+
+    space = SearchSpace.from_car(spec, setup)
+    assert "FUEL" not in [axis.key for axis in space.axes]
+    assert [axis.key for axis in space.axes] == ["PRESSURE_LF"]
+
+
+def test_search_space_unbinds_left_and_right_tyres() -> None:
+    spec = CarSpec(
+        car_id="test_car",
+        root=Path("."),
+        parameters={
+            "PRESSURE_LF": _parameter("PRESSURE_LF", 20.0, 22.0, 1.0),
+            "PRESSURE_RF": _parameter("PRESSURE_RF", 20.0, 22.0, 1.0),
+            "PRESSURE_LR": _parameter("PRESSURE_LR", 20.0, 22.0, 1.0),
+            "PRESSURE_RR": _parameter("PRESSURE_RR", 20.0, 22.0, 1.0),
+            "SPRING_RATE_LF": _parameter("SPRING_RATE_LF", 100.0, 200.0, 10.0),
+            "SPRING_RATE_RF": _parameter("SPRING_RATE_RF", 100.0, 200.0, 10.0),
+        },
+        compounds=(),
+        source="test",
+    )
+    setup = SetupValues(
+        values={
+            "PRESSURE_LF": 21.0,
+            "PRESSURE_RF": 21.0,
+            "PRESSURE_LR": 21.0,
+            "PRESSURE_RR": 21.0,
+            "SPRING_RATE_LF": 150.0,
+            "SPRING_RATE_RF": 150.0,
+        }
+    )
+
+    space = SearchSpace.from_car(spec, setup)
+    # Tyre pressures stay per-corner (uncoupled)
+    assert "PRESSURE_LF" in space.keys
+    assert "PRESSURE_RF" in space.keys
+    assert "PRESSURE_LR" in space.keys
+    assert "PRESSURE_RR" in space.keys
+    assert space.axis("PRESSURE_LF").members == ()
+    assert space.axis("PRESSURE_RF").members == ()
+
+    # Springs remain coupled on axle
+    assert "SPRING_RATE_FRONT" in space.keys
+    assert space.axis("SPRING_RATE_FRONT").members == ("SPRING_RATE_LF", "SPRING_RATE_RF")
+
+
+

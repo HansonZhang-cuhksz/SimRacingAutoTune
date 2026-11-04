@@ -98,9 +98,9 @@ class Toolkit:
     paths: AcPaths
     car_id: str
     track_id: str
-    layout_id: str = ""
     rig: Rig
     spec: CarSpec
+    layout_id: str = ""
     laps: int = 4
     car_index: int = 0
     wait_s: float = 300.0
@@ -298,6 +298,10 @@ class Toolkit:
         refused rather than quietly moved to the nearest legal value.
         """
         wanted = str(key).strip().upper()
+        if wanted == "FUEL":
+            return {
+                "error": "auto tuning cannot change fuel level: fuel load is fixed by session strategy"
+            }
         if wanted == "TYRES" or "COMPOUND" in wanted:
             return {
                 "error": "auto tuning cannot change the tyre compound: compound selection belongs to the session scenario"
@@ -371,6 +375,10 @@ class Toolkit:
         prove.
         """
         wanted = str(key).strip().upper()
+        if wanted == "FUEL":
+            return {
+                "error": "auto tuning cannot change fuel level: fuel load is fixed by session strategy"
+            }
         if wanted == "TYRES" or "COMPOUND" in wanted:
             return {
                 "error": "auto tuning cannot change the tyre compound: compound selection belongs to the session scenario"

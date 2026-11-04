@@ -185,7 +185,8 @@ def _first_stage_domain(car_id: str, paths) -> str:
     def _is_disallowed(key: str) -> bool:
         k = key.upper()
         return (
-            k == "TYRES"
+            k == "FUEL"
+            or k == "TYRES"
             or "COMPOUND" in k
             or k in ("ABS", "TC", "TRACTION_CONTROL")
             or "TRACTION_CONTROL" in k
@@ -481,7 +482,7 @@ def _optimize(
     # optimize needs nobody at the keyboard.
     _start_the_game(paths)
 
-    sibling = corner_sibling(key)
+    sibling = corner_sibling(key) if not key.startswith("PRESSURE_") else None
     partner = spec.parameters.get(sibling) if sibling else None
 
     rig = the_game(0)

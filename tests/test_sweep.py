@@ -20,10 +20,12 @@ separate are reported as a group.
 
 from __future__ import annotations
 
+from argparse import Namespace
 from pathlib import Path
 
 import pytest
 
+from acautotune import cli
 from acautotune.optimization.sweep import Point, Sweep
 
 #: How eight laps at one value move around their best, in seconds.
@@ -213,9 +215,6 @@ def test_a_point_carries_the_grip_it_made() -> None:
 
 
 def test_cmd_sweep_refuses_tyre_compound(monkeypatch) -> None:
-    from argparse import Namespace
-    from acautotune import cli
-
     args = Namespace(
         install="c:/fake_install",
         documents="c:/fake_docs",
@@ -236,9 +235,6 @@ def test_cmd_sweep_refuses_tyre_compound(monkeypatch) -> None:
 
 @pytest.mark.parametrize("param", ["ABS", "TC", "TRACTION_CONTROL"])
 def test_cmd_sweep_refuses_driver_aids(monkeypatch, param: str) -> None:
-    from argparse import Namespace
-    from acautotune import cli
-
     args = Namespace(
         install="c:/fake_install",
         documents="c:/fake_docs",
@@ -255,5 +251,32 @@ def test_cmd_sweep_refuses_driver_aids(monkeypatch, param: str) -> None:
     monkeypatch.setattr("acautotune.ac.tracks.read_track", lambda root, track, layout: Namespace(ai_line="fake_line"))
     result = cli.cmd_sweep(args)
     assert result == 2
+
+
+def test_cmd_sweep_refuses_fuel(monkeypatch) -> None:
+    args = Namespace(
+        install="c:/fake_install",
+        documents="c:/fake_docs",
+        car="ks_bmw_m235i_racing",
+        track="magione",
+        layout="",
+        parameter="FUEL",
+        values=None,
+        step=None,
+        laps=8,
+    )
+    monkeypatch.setattr(cli, "_paths", lambda a: Namespace(install_root=Path(a.install), documents_root=Path(a.documents)))
+    monkeypatch.setattr(cli, "read_car", lambda root, car: None)
+    monkeypatch.setattr("acautotune.ac.tracks.read_track", lambda root, track, layout: Namespace(ai_line="fake_line"))
+    result = cli.cmd_sweep(args)
+    assert result == 2
+
+
+
+
+
+
+
+
 
 

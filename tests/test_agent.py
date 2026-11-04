@@ -549,6 +549,18 @@ def test_driver_aid_changes_are_refused(z4, param: str) -> None:
 
 
 @pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_fuel_changes_are_refused(z4) -> None:
+    toolkit = _toolkit(z4, FakeRig())
+    out = toolkit.set_parameter("FUEL", 30.0)
+    assert "error" in out
+    assert "cannot change fuel level" in out["error"]
+
+    restored = toolkit.restore("FUEL", 20.0)
+    assert "error" in restored
+    assert "cannot change fuel level" in restored["error"]
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
 def test_a_refused_game_answer_is_the_models_to_read(z4) -> None:
     """The app in the game saying no comes back to the model, not into a crash."""
 

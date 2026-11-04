@@ -4,12 +4,12 @@ from acautotune.optimization.search import SearchSpaceError, SetupPoint
 from acautotune.optimization.telemetry import measurement_from_session
 
 
-def test_session_measurement_requires_four_steady_laps(monkeypatch):
+def test_session_measurement_requires_steady_laps(monkeypatch):
     monkeypatch.setattr(
         "acautotune.optimization.telemetry.steady_laps",
-        lambda _session: (70.0, 69.8, 69.9),
+        lambda _session: (70.0, 69.8),
     )
-    with pytest.raises(SearchSpaceError, match="at least 4 steady laps"):
+    with pytest.raises(SearchSpaceError, match="at least 3 steady laps"):
         measurement_from_session(SetupPoint((0.0,)), object())
 
 

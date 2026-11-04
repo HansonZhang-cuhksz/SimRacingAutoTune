@@ -5581,3 +5581,37 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
 
 
 
+
+---
+
+## 2026-11-04 — Fix fuel parameter and unbind tyre pressures
+
+### Context
+
+- Fuel (`FUEL`) is a session strategy and stint length parameter. Allowing automated search to optimize fuel load trivializes search by simply draining mass, violating Rule R16 (dynamics over scoreboard).
+- Track corners are often biased to the left or right, creating asymmetric tyre heating and lateral workloads. Achieving optimal hot tyre pressures across all four corners requires unbinding tyre pressures so left and right cold pressures can be tuned independently.
+- Per ADR-0078, `FUEL` is fixed and excluded from auto-tuning, and Stage 1 tyre pressures are decoupled across axles.
+
+### Changes Landed
+
+- **`docs/decisions/ADR-0078-fix-fuel-and-unbind-tyre-pressures.md`**:
+  - Documented decision to fix fuel level as strategy parameter and decouple tyre pressures per corner.
+- **`src/acautotune/optimization/search.py`**:
+  - Added disallowed check for `FUEL` in `SearchSpace.from_car` and `_is_disallowed`.
+  - Removed Stage 1 (pressures) from `coupled_stages` (`coupled_stages = frozenset({2, 4})`), leaving `PRESSURE_LF`, `PRESSURE_RF`, `PRESSURE_LR`, and `PRESSURE_RR` as independent per-corner axes.
+- **`src/acautotune/cli.py`**:
+  - Refused `key == "FUEL"` in `cmd_sweep` with error code 2 and user message.
+  - Excluded parameters starting with `PRESSURE_` from axle sibling mirroring during sweeps.
+- **`src/acautotune/web/worker.py`**:
+  - Filtered `FUEL` from candidate parameters in `_is_disallowed`.
+  - Excluded `PRESSURE_` parameters from axle sibling mirroring in worker `_optimize`.
+- **`src/acautotune/agent/tools.py`**:
+  - Fixed field order in `Toolkit` dataclass so non-default fields precede defaulted fields.
+  - Refused `FUEL` modifications in `Toolkit.set_parameter` and `Toolkit.restore`.
+- **`tests/test_search.py`**:
+  - Added `test_search_space_disallows_fuel`.
+  - Added `test_search_space_unbinds_left_and_right_tyres`.
+- **`tests/test_sweep.py`**:
+  - Added `test_cmd_sweep_refuses_fuel`.
+- **`tests/test_agent.py`**:
+  - Added `test_fuel_changes_are_refused`.

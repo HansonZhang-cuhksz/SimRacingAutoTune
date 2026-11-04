@@ -153,6 +153,11 @@ class SearchSpace:
         domain: frozenset[str] | None = None
         if keys is not None:
             wanted = {key.upper() for key in keys}
+            fuel_keys = {k for k in wanted if k == "FUEL"}
+            if fuel_keys:
+                raise SearchSpaceError(
+                    "auto tuning cannot change fuel level: fuel load is fixed by session strategy"
+                )
             compound_keys = {k for k in wanted if k == "TYRES" or "COMPOUND" in k}
             if compound_keys:
                 raise SearchSpaceError(
@@ -185,7 +190,8 @@ class SearchSpace:
         def _is_disallowed(key: str) -> bool:
             k = key.upper()
             return (
-                k == "TYRES"
+                k == "FUEL"
+                or k == "TYRES"
                 or "COMPOUND" in k
                 or k in ("ABS", "TC", "TRACTION_CONTROL")
                 or "TRACTION_CONTROL" in k
@@ -255,14 +261,15 @@ class SearchSpace:
             entries[parameter.key] = (parameter, stored, scale)
 
         # The axle premise: on the stages where a corner's setting is the
-        # axle's setting — pressures, springs, dampers — the two corners move
-        # as one axis, as the sweep already does. Alignment stays per corner:
-        # a car can run different cambers left and right, and the premise
-        # says nothing about them. A group forms only when the premise
+        # axle's setting — springs, dampers — the two corners move
+        # as one axis, as the sweep already does. Alignment and tyre pressures
+        # stay per corner: track corners are sometimes left- or right-biased,
+        # so different tyre pressures on sides are often optimal, and alignment
+        # already allows asymmetric setups. A group forms only when the premise
         # actually holds: both corners present, the declarations equal, and
         # the fitted values equal. A car set asymmetric — one front corner
         # softer than the other — keeps its per-corner axes and says why.
-        coupled_stages = frozenset({1, 2, 4})
+        coupled_stages = frozenset({2, 4})
         grouped: set[str] = set()
         for parameter in ordered:
             if parameter.key in grouped:

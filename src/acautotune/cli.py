@@ -2892,6 +2892,11 @@ def cmd_sweep(args: argparse.Namespace) -> int:
     # What was asked for is checked before what the machine is: a mistyped
     # adjustment should not print a page about the patch's settings.
     key = args.parameter.strip().upper()
+    if key == "FUEL":
+        console.print(
+            "[red]auto tuning cannot change fuel level: fuel load is fixed by session strategy[/]"
+        )
+        return 2
     if key == "TYRES" or "COMPOUND" in key:
         console.print(
             "[red]auto tuning cannot change the tyre compound: compound selection belongs to the session scenario[/]"
@@ -2969,8 +2974,10 @@ def cmd_sweep(args: argparse.Namespace) -> int:
     # The same adjustment on the other corner of the axle is part of the same
     # setting: a car with one soft front spring and one stiff is a car that
     # pulls, and what it does in a corner then says more about the asymmetry
-    # than about the value being swept.
-    sibling = corner_sibling(key)
+    # than about the value being swept. Tyre pressures are excluded from
+    # automatic axle mirroring because track corners can be biased left or
+    # right, making asymmetric tyre pressures optimal.
+    sibling = corner_sibling(key) if not key.startswith("PRESSURE_") else None
     partner = spec.parameters.get(sibling) if sibling else None
 
     console.print(
