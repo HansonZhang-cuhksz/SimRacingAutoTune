@@ -66,7 +66,7 @@ def start_global_optimize(
     paths,
     car_id: str,
     track_id: str,
-    laps: int = 8,
+    laps: int = 4,
     starting_profile: str = "",
     starting_folder: str = "",
 ) -> None:
@@ -188,7 +188,7 @@ def _run_global_optimize(
     paths,
     car_id: str,
     track_id: str,
-    laps: int = 8,
+    laps: int = 4,
     starting_profile: str = "",
     starting_folder: str = "",
 ) -> None:
@@ -211,7 +211,7 @@ def _run_global_optimize(
             car=car_id,
             track=track_id,
             parameter=param_label,
-            laps=laps or 8,
+            laps=laps or 4,
             stage="starting global search",
             thought=initial_thought,
             step=0,

@@ -429,7 +429,7 @@
     <div class="row">
       <div><label for="car">Car</label><select id="car"></select></div>
       <div><label for="track">Track</label><select id="track"></select></div>
-      <div class="status" style="padding-bottom: 8px;">8 laps per stint · All declared adjustments</div>
+      <div class="status" style="padding-bottom: 8px;">4 laps per stint · All declared adjustments</div>
     </div>
 
     <div class="card run-live" id="run-card" style="display:none">
@@ -1032,7 +1032,7 @@ window.startOptimize = async (profileName, folder) => {
     track: $("track").value,
     profile: profileName,
     folder: folder,
-    laps: 8
+    laps: 4
   });
   if (r.error) {
     addMsg("mechanic", r.error);

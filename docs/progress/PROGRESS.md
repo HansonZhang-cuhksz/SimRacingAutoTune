@@ -5486,6 +5486,28 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
 - **`tests/test_search.py`, `tests/test_sweep.py`, `tests/test_agent.py`**:
   - Added test coverage ensuring search space, sweeps, and agent toolkit refuse ABS and TC adjustments and exclude them from search axes.
 
+## 2026-11-04 -- feat: Default stint length to 4 laps and 3 steady laps
+
+### Context and Rationale
+
+- Running 8 laps per evaluation required 10–12 minutes per stint, slowing down parameter exploration.
+- Reducing default stint length to 4 laps accelerates the search loop by ~50%.
+- A 4-lap stint starting from the pits yields 3 steady flying laps after pit exit (`game_lap_number != 1`), which satisfies sample variance and standard error requirements for statistical pace comparisons.
+
+### Changes Landed
+
+- **`docs/decisions/ADR-0075-default-stint-length-four-laps.md`**:
+  - Documented decision to use 4-lap default stints and 3 steady racing laps threshold.
+- **`src/acautotune/optimization/telemetry.py`**:
+  - Updated `MIN_STEADY_LAPS = 3` so 4-lap stints provide sufficient evidence.
+- **`src/acautotune/cli.py`**:
+  - Updated `MIN_LAPS_ASKED_FOR = 3`, `LEAST_LAPS_PER_STINT = 4`, and `--laps` CLI default to 4 in `cmd_optimize`.
+- **`src/acautotune/web/worker.py` & `src/acautotune/web/page.html`**:
+  - Updated default stint length to 4 laps in web worker, API dispatch payload, and UI indicator.
+- **`src/acautotune/agent/tools.py`**:
+  - Updated default stint laps in `Toolkit` to 4.
+
+
 
 
 

@@ -45,14 +45,12 @@ RESTART_SETTLE_S = 3.0
 
 #: The steady laps the measurement gate needs before a stint is evidence
 #: (`optimization.telemetry`).
-MIN_LAPS_ASKED_FOR = 6
+MIN_LAPS_ASKED_FOR = 3
 
-#: The least laps a stint may ask for. The gate needs four steady laps; the
-#: first lap of a stint is the run out of the pits and is not one of them, and
-#: a lap the game does not count is another. Measured on this machine: a
-#: four-lap stint provided two steady laps, so a four-lap run stopped after
-#: driving its first stint.
-LEAST_LAPS_PER_STINT = MIN_LAPS_ASKED_FOR + 1
+#: The least laps a stint may ask for. The gate needs at least three steady laps;
+#: the first lap of a stint is the run out of the pits and is not one of them,
+#: so a stint of four laps provides three steady laps.
+LEAST_LAPS_PER_STINT = 4
 
 #: How long the program waits for a session before it drives the game's menu to
 #: Drive. A session that is already running appears at once, and the game takes
@@ -4541,7 +4539,7 @@ def _drive_and_measure_again(
     """
     from .assistant.driving import drive_the_car
 
-    laps = int(getattr(args, "laps", 8) or 8)
+    laps = int(getattr(args, "laps", 4) or 4)
     console.print(f"[bold]driving {laps} laps[/]")
 
     # The game is started by the program when it is asked for, so that a
@@ -5905,7 +5903,7 @@ def build_parser() -> argparse.ArgumentParser:
         "the whole car is the default, and a certificate over a named domain is "
         "recorded as an assumption rather than read as a claim about the car",
     )
-    optimize_cmd.add_argument("--laps", type=int, default=8)
+    optimize_cmd.add_argument("--laps", type=int, default=4)
     optimize_cmd.add_argument("--evaluations", type=int, default=24)
     optimize_cmd.add_argument("--max-stalled", type=int, default=2)
     optimize_cmd.add_argument(

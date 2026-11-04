@@ -100,7 +100,7 @@ class Toolkit:
     track_id: str
     rig: Rig
     spec: CarSpec
-    laps: int = 8
+    laps: int = 4
     car_index: int = 0
     wait_s: float = 300.0
     #: Whether the model drives the stints itself. In the automatic run the
