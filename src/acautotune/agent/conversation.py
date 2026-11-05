@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import contextlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -24,8 +25,9 @@ def make_conversation_prompt(
     track_name: str = "",
     track_id: str = "",
     layout_id: str = "",
+    current_setup: Mapping[str, Any] | None = None,
 ) -> str:
-    """The system prompt for an agent conversation, identifying the active car and track."""
+    """The system prompt for an agent conversation, identifying active car, track, and setup."""
     session_lines: list[str] = []
     if car_name or car_id:
         c_label = f"{car_name} (id: {car_id})" if car_name and car_id and car_name != car_id else (car_name or car_id)
@@ -35,6 +37,28 @@ def make_conversation_prompt(
         if layout_id:
             t_label += f", layout: {layout_id}"
         session_lines.append(f"- Active Track: {t_label}")
+
+    if current_setup:
+        if isinstance(current_setup, Mapping) and "values" in current_setup:
+            setup_vals = current_setup.get("values", {})
+            src = current_setup.get("source", "")
+            is_opt = current_setup.get("is_optimal_setup")
+            opt_tag = " [PROGRAM OPTIMAL SETUP]" if is_opt else ""
+            src_str = f" ({src}{opt_tag})" if src else (f" ({opt_tag.strip()})" if opt_tag else "")
+        elif isinstance(current_setup, Mapping):
+            setup_vals = current_setup
+            src_str = ""
+        else:
+            setup_vals = {}
+            src_str = ""
+
+        if setup_vals and isinstance(setup_vals, Mapping):
+            session_lines.append(f"- Current Setup{src_str}:")
+            for k in sorted(setup_vals.keys()):
+                v = setup_vals[k]
+                val_str = f"{v:g}" if isinstance(v, (int, float)) else str(v)
+                session_lines.append(f"  * {k}: {val_str}")
+
     session_info = "\n\nCURRENT ACTIVE SESSION:\n" + "\n".join(session_lines) if session_lines else ""
 
     return (
@@ -43,7 +67,7 @@ def make_conversation_prompt(
         + "\n\nThe driver is in this conversation with you. Answer what he asks "
         "in plain words, say what you did and what came of it when you act, and "
         "never ask him to drive: the stints are driven by the program, not by him.\n"
-        "You are aware of the active car and track above. You can also inspect configs, "
+        "You are aware of the active car, track, and current setup above. You can also inspect configs, "
         "parameters, and setups of other cars or tracks using list_cars_and_tracks, "
         "list_parameters, and get_setup_for_car_and_track to compare chassis configurations or reference setups, "
         "and check if a setup is the program-obtained optimal setup (`autotune-result.ini`). "
@@ -72,15 +96,7 @@ class Conversation:
         self._toolkit = toolkit
         self._client = client
         self._transcript = transcript_path
-        car_name = toolkit._car_name(toolkit.car_id)
-        track_name = toolkit._track_name(toolkit.track_id, toolkit.layout_id)
-        self._prompt = make_conversation_prompt(
-            car_name=car_name,
-            car_id=toolkit.car_id,
-            track_name=track_name,
-            track_id=toolkit.track_id,
-            layout_id=toolkit.layout_id,
-        )
+        self._prompt = self._build_prompt()
         self._messages: list[dict[str, Any]] = [
             {"role": "system", "content": self._prompt}
         ]
@@ -98,6 +114,21 @@ class Conversation:
             except Exception:
                 pass
 
+    def _build_prompt(self) -> str:
+        car_name = self._toolkit._car_name(self._toolkit.car_id)
+        track_name = self._toolkit._track_name(self._toolkit.track_id, self._toolkit.layout_id)
+        current_setup = None
+        with contextlib.suppress(Exception):
+            current_setup = self._toolkit.get_current_setup()
+        return make_conversation_prompt(
+            car_name=car_name,
+            car_id=self._toolkit.car_id,
+            track_name=track_name,
+            track_id=self._toolkit.track_id,
+            layout_id=self._toolkit.layout_id,
+            current_setup=current_setup,
+        )
+
     def say(
         self,
         text: str,
@@ -110,6 +141,12 @@ class Conversation:
         A message the model never answers in words is said to be so, rather
         than left hanging.
         """
+        self._prompt = self._build_prompt()
+        if self._messages and self._messages[0].get("role") == "system":
+            self._messages[0]["content"] = self._prompt
+        else:
+            self._messages.insert(0, {"role": "system", "content": self._prompt})
+
         self._messages.append({"role": "user", "content": text})
         for number in range(1, TURNS_PER_MESSAGE + 1):
             reply = drive_turn(self._messages, self._toolkit, self._client, on_step)

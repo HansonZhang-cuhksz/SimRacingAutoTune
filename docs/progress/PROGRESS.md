@@ -5657,7 +5657,8 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
 ### Changes Landed
 
 - **Prompt Context**:
-  - In [conversation.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/agent/conversation.py), implemented `make_conversation_prompt` which dynamically injects the active car name and ID, as well as the active track name, ID, and layout into `CURRENT ACTIVE SESSION:` in the system prompt.
+  - In [conversation.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/agent/conversation.py), implemented `make_conversation_prompt` which dynamically injects the active car name and ID, the active track name, ID, and layout, and the full active car setup (values, source, and program optimal indicator) into `CURRENT ACTIVE SESSION:` in the system prompt.
+  - In `Conversation.say`, refreshed the system prompt before each turn so changes made during the session immediately update the agent's context.
 - **Unified Car and Track Discovery**:
   - Added `list_cars_and_tracks()` in [tools.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/agent/tools.py), returning active session details, all cars, and all tracks in one call.
 - **Setup Inspection and Optimal Detection**:

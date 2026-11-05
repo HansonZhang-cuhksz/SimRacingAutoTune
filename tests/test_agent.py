@@ -993,6 +993,8 @@ def test_conversation_prompt_identifies_active_car_and_track(z4) -> None:
     assert "CURRENT ACTIVE SESSION:" in system_msg
     assert "bmw_z4_gt3" in system_msg
     assert "magione" in system_msg
+    assert "Current Setup" in system_msg
+    assert "PRESSURE_LF" in system_msg
 
 
 @pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
