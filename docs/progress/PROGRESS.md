@@ -5693,3 +5693,29 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
 - **Preflight and Tests**:
   - Updated [test_agent.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/tests/test_agent.py) to assert `DEFAULT_CHAIN == ("google/gemma-4-31b-it",)` and account for probe bypass in single-model client tests.
   - Verified live endpoint completion and tool calling against NVIDIA NIM's `google/gemma-4-31b-it`, completing turns in 6–7 seconds.
+
+
+---
+
+## 2026-11-06 — NVIDIA NIM text-to-text benchmark and stream output enablement
+
+### Context
+
+- The user requested testing all text-to-text models on NVIDIA NIM APIs to determine which can stably respond within 90 seconds, and enabling stream output if possible.
+
+### Changes Landed
+
+- **Full NIM Model Benchmark**:
+  - Benchmarked all 84 models exposed by `GET https://integrate.api.nvidia.com/v1/models` using streaming completions (`stream: True`) and a 90.0-second timeout.
+  - Saved raw run artifacts in `var/nim_benchmark_full.json` and documented results in [ADR-0080-nvidia-nim-model-benchmark-and-streaming-output.md](file:///c:/Users/zshha/Documents/SimRacingAutoTune/docs/decisions/ADR-0080-nvidia-nim-model-benchmark-and-streaming-output.md).
+  - Identified 17 stably responding models (< 90s across consecutive passes), of which 9 support structured tool calling (`google/gemma-4-31b-it`, `nvidia/nemotron-3.5-bolt-e4b`, `google/diffusiongemma-26b-a4b-it`, `poolside/laguna-xs-2.1`, `nvidia/nemotron-3-ultra-550b-a55b`, `nvidia/nemotron-3.5-super-vl-120b-a12b`, `minimaxai/minimax-m3.1-flash`, `mistralai/mistral-large-4-1t-a52b`, `meta/muse-glimmer-30b`).
+  - Confirmed 6 models continuously timeout (> 90s), explaining earlier hang issues with `stepfun-ai/step-5-preview`, `deepseek-ai/deepseek-v4.1-flash`, and `z-ai/glm-5.3-flash`.
+  - Identified 61 models as 404/unsupported for chat completions on this account.
+- **Stream Output Enablement**:
+  - In [client.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/agent/client.py), added `stream=True` default to `NvidiaClient`, parsing SSE chunk streams (`data: ...`), reassembling tool calls across chunks, and delivering live tokens to an `on_chunk` callback.
+  - In [loop.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/agent/loop.py) and [conversation.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/agent/conversation.py), wired `on_chunk` through `drive_turn`, `run`, and `Conversation.say`.
+  - In [worker.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/web/worker.py), streamed assistant tokens incrementally into `state.chat.said`.
+  - In [page.html](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/web/page.html), updated polling to refresh every 250ms during active generation and dynamically render streaming text in the chat bubble.
+- **Tests**:
+  - Added `test_streaming_sse_yields_tokens_and_tool_calls` in [test_agent.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/tests/test_agent.py).
+  - Verified 91/91 tests pass across agent, preflight, and GUI test suites.

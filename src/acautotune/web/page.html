@@ -1347,15 +1347,32 @@ async function poll() {
     const currentTrack = $("track") ? $("track").value : "";
     const isMatchingChat = s.chat && (!s.chat.car || (s.chat.car === currentCar && (!s.chat.track || s.chat.track === currentTrack)));
 
-    if (isMatchingChat && Array.isArray(s.chat.said) && s.chat.said.length > chatSaidCount) {
-      const thinkingIndicator = $("chat-thinking");
-      if (thinkingIndicator) thinkingIndicator.remove();
+    if (isMatchingChat && Array.isArray(s.chat.said)) {
+      if (s.chat.said.length > chatSaidCount) {
+        const thinkingIndicator = $("chat-thinking");
+        if (thinkingIndicator) thinkingIndicator.remove();
 
-      const fresh = s.chat.said.slice(chatSaidCount);
-      for (const m of fresh) {
-        addMsg(m.who, m.text, m.model);
+        const fresh = s.chat.said.slice(chatSaidCount);
+        for (const m of fresh) {
+          addMsg(m.who, m.text, m.model);
+        }
+        chatSaidCount = s.chat.said.length;
+      } else if (s.chat.said.length === chatSaidCount && chatSaidCount > 0) {
+        const lastMsg = s.chat.said[chatSaidCount - 1];
+        const lastEl = $("chat-log").lastElementChild;
+        if (lastEl && lastEl.classList.contains(lastMsg.who)) {
+          const bodyEl = lastEl.querySelector("div:last-child");
+          const formatted = String(lastMsg.text || "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/\n/g, "<br>");
+          if (bodyEl && bodyEl.innerHTML !== formatted) {
+            bodyEl.innerHTML = formatted;
+            $("chat-log").scrollTop = 1e6;
+          }
+        }
       }
-      chatSaidCount = s.chat.said.length;
     }
 
     // Chat state and thinking indicator
@@ -1383,7 +1400,8 @@ async function poll() {
     // Network or server restart blip, ignore
   }
 
-  setTimeout(poll, 1000);
+  const pollDelay = (s && s.chat && s.chat.thinking) ? 250 : 1000;
+  setTimeout(poll, pollDelay);
 }
 
 loadCars().then(() => poll());

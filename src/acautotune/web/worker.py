@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 from .state import PageState, locked
@@ -612,12 +613,37 @@ def start_agent_chat(
             state.chat.car = car_id
             state.chat.track = display_track
             state.chat.said = [{"who": "you", "text": message}]
+
+        def on_chunk(token: str) -> None:
+            with locked():
+                if (
+                    state.chat.said
+                    and state.chat.said[-1].get("who") == "mechanic"
+                    and not state.chat.said[-1].get("text", "").startswith("tool: ")
+                ):
+                    state.chat.said[-1]["text"] += token
+                else:
+                    state.chat.said.append({"who": "mechanic", "text": token})
+
         try:
             reply = _agent_say(
-                paths, car_id, track_id, message, state, layout_id=layout_id
+                paths,
+                car_id,
+                track_id,
+                message,
+                state,
+                layout_id=layout_id,
+                on_chunk=on_chunk,
             )
             with locked():
-                state.chat.said.append({"who": "mechanic", "text": reply})
+                if (
+                    state.chat.said
+                    and state.chat.said[-1].get("who") == "mechanic"
+                    and not state.chat.said[-1].get("text", "").startswith("tool: ")
+                ):
+                    state.chat.said[-1]["text"] = reply
+                else:
+                    state.chat.said.append({"who": "mechanic", "text": reply})
         except Exception as error:
             with locked():
                 state.chat.said.append({"who": "mechanic", "text": f"error: {error}"})
@@ -635,6 +661,7 @@ def _agent_say(
     message: str,
     state: PageState,
     layout_id: str = "",
+    on_chunk: Callable[[str], None] | None = None,
 ) -> str:
     """One message through the conversation this car and track keeps."""
     from acautotune.ac.cars import read_car
@@ -692,4 +719,4 @@ def _agent_say(
                 {"who": "mechanic", "text": f"tool: {step.call.name} -> {outcome}{why}"}
             )
 
-    return conversation.say(message, watch)
+    return conversation.say(message, on_step=watch, on_chunk=on_chunk)

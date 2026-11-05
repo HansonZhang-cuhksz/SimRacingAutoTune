@@ -394,6 +394,38 @@ def test_the_environment_can_override_the_chain(monkeypatch) -> None:
     assert chain_from_environment() == DEFAULT_CHAIN
 
 
+def test_streaming_sse_yields_tokens_and_tool_calls() -> None:
+    """SSE streaming chunks are parsed into tokens and assembled tool calls."""
+    sse_body = (
+        'data: {"choices": [{"delta": {"content": "Hello "}}]}\n\n'
+        'data: {"choices": [{"delta": {"content": "world!"}}]}\n\n'
+        'data: {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_123", "type": "function", "function": {"name": "list_cars", "arguments": "{\\"all\\": "}}]}}]}\n\n'
+        'data: {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": "true}"}}]}}]}\n\n'
+        "data: [DONE]\n\n"
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"Content-Type": "text/event-stream"},
+            text=sse_body,
+        )
+
+    tokens: list[str] = []
+    client = NvidiaClient(api_key=KEY, transport=httpx.MockTransport(handler))
+    reply = client.complete(
+        [{"role": "user", "content": "hi"}],
+        on_chunk=lambda t: tokens.append(t),
+    )
+
+    assert tokens == ["Hello ", "world!"]
+    assert reply.text == "Hello world!"
+    assert len(reply.tool_calls) == 1
+    assert reply.tool_calls[0].id == "call_123"
+    assert reply.tool_calls[0].name == "list_cars"
+    assert reply.tool_calls[0].arguments == {"all": True}
+
+
 # -- the tunnel ------------------------------------------------------------
 
 
@@ -781,11 +813,13 @@ class ScriptedClient:
         self.replies = list(replies)
         self.tool_lists: list[list] = []
 
-    def complete(self, messages, tools=None):
+    def complete(self, messages, tools=None, on_chunk=None):
         self.tool_lists.append(tools)
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
+        if on_chunk is not None and getattr(reply, "text", ""):
+            on_chunk(reply.text)
         return reply
 
 

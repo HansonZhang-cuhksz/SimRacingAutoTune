@@ -133,6 +133,7 @@ class Conversation:
         self,
         text: str,
         on_step: Callable[[Step], None] | None = None,
+        on_chunk: Callable[[str], None] | None = None,
     ) -> str:
         """One driver message, and the model's answer to it.
 
@@ -149,7 +150,7 @@ class Conversation:
 
         self._messages.append({"role": "user", "content": text})
         for number in range(1, TURNS_PER_MESSAGE + 1):
-            reply = drive_turn(self._messages, self._toolkit, self._client, on_step)
+            reply = drive_turn(self._messages, self._toolkit, self._client, on_step, on_chunk)
             if not reply.tool_calls:
                 write_transcript(
                     self._transcript, self._messages, model=reply.model, steps=number

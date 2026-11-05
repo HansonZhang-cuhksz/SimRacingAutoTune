@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -156,6 +157,7 @@ class NvidiaClient:
         probe_timeout_s: float | None = None,
         max_tokens: int = MAX_TOKENS,
         temperature: float | None = None,
+        stream: bool = True,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self._api_key = api_key
@@ -172,6 +174,7 @@ class NvidiaClient:
         )
         self._max_tokens = max_tokens
         self._temperature = temperature
+        self._stream = stream
         #: The models that did not answer, in the order they were found.
         self._slow: list[str] = []
         #: The model the probe found, which is asked first from then on.
@@ -196,6 +199,7 @@ class NvidiaClient:
         self,
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None = None,
+        on_chunk: Callable[[str], None] | None = None,
     ) -> ChatReply:
         """One conversation turn, walking the chain until a model answers."""
         key = self._api_key if self._api_key is not None else key_from_the_machine()
@@ -220,7 +224,7 @@ class NvidiaClient:
         for model in self._order():
             body["model"] = model
             try:
-                data = self._post(body, key)
+                data = self._post(body, key, on_chunk=on_chunk)
             except httpx.TimeoutException:
                 if model not in self._slow:
                     self._slow.append(model)
@@ -293,29 +297,53 @@ class NvidiaClient:
             return
 
     def _post(
-        self, body: dict[str, Any], key: str, timeout: float | None = None
+        self,
+        body: dict[str, Any],
+        key: str,
+        timeout: float | None = None,
+        on_chunk: Callable[[str], None] | None = None,
     ) -> dict[str, Any]:
         """One POST, with failures stated rather than carried on from."""
+        timeout_val = self._timeout_s if timeout is None else timeout
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {key}",
+        }
+        if self._stream:
+            body_stream = dict(body)
+            body_stream["stream"] = True
+            try:
+                with self._client.stream(
+                    "POST",
+                    "/chat/completions",
+                    headers=headers,
+                    json=body_stream,
+                    timeout=timeout_val,
+                ) as response:
+                    return self._handle_stream_response(response, on_chunk=on_chunk)
+            except httpx.TimeoutException:
+                raise
+            except httpx.HTTPError as error:
+                raise LlmError(f"the NVIDIA endpoint could not be reached: {error}") from error
+
         try:
             response = self._client.post(
                 "/chat/completions",
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {key}",
-                },
+                headers=headers,
                 json=body,
-                timeout=self._timeout_s if timeout is None else timeout,
+                timeout=timeout_val,
             )
         except httpx.TimeoutException:
             raise
         except httpx.HTTPError as error:
             raise LlmError(f"the NVIDIA endpoint could not be reached: {error}") from error
+        return self._handle_json_response(response, on_chunk=on_chunk)
+
+    def _handle_json_response(
+        self, response: httpx.Response, on_chunk: Callable[[str], None] | None = None
+    ) -> dict[str, Any]:
         if response.status_code >= 400:
             if response.status_code in GATEWAY_TIMEOUTS:
-                # The endpoint gave up on the model: measured on this machine
-                # on 2026-11-01, one of the chain's models answered 504 after
-                # 302 seconds. That is a timeout wearing a status code, and
-                # the chain moves on for it.
                 raise httpx.ReadTimeout(
                     f"the endpoint answered {response.status_code} for this model"
                 )
@@ -329,7 +357,84 @@ class NvidiaClient:
             raise LlmError(f"the endpoint's answer was not JSON: {error}") from error
         if not isinstance(data, dict):
             raise LlmError("the endpoint's answer was not an object")
+        if on_chunk is not None:
+            choices = data.get("choices")
+            if isinstance(choices, list) and choices:
+                first = choices[0]
+                if isinstance(first, dict):
+                    msg = first.get("message")
+                    if isinstance(msg, dict) and msg.get("content"):
+                        on_chunk(str(msg["content"]))
         return data
+
+    def _handle_stream_response(
+        self, response: httpx.Response, on_chunk: Callable[[str], None] | None = None
+    ) -> dict[str, Any]:
+        if response.status_code >= 400:
+            if response.status_code in GATEWAY_TIMEOUTS:
+                raise httpx.ReadTimeout(
+                    f"the endpoint answered {response.status_code} for this model"
+                )
+            body_text = response.read().decode("utf-8", errors="replace")
+            raise LlmError(
+                f"the NVIDIA endpoint answered {response.status_code}: {body_text[:300]}"
+            )
+
+        content_type = response.headers.get("content-type", "")
+        if "text/event-stream" not in content_type:
+            return self._handle_json_response(response, on_chunk=on_chunk)
+
+        text_chunks: list[str] = []
+        tool_calls_map: dict[int, dict[str, Any]] = {}
+        for line in response.iter_lines():
+            if not line or not line.startswith("data: "):
+                continue
+            data_str = line[len("data: "):].strip()
+            if data_str == "[DONE]":
+                break
+            try:
+                chunk = json.loads(data_str)
+            except Exception:
+                continue
+            choices = chunk.get("choices")
+            if not isinstance(choices, list) or not choices:
+                continue
+            delta = choices[0].get("delta", {})
+            if not isinstance(delta, dict):
+                continue
+            content = delta.get("content")
+            if content:
+                text_chunks.append(content)
+                if on_chunk is not None:
+                    on_chunk(content)
+            for tc in delta.get("tool_calls") or ():
+                if not isinstance(tc, dict):
+                    continue
+                idx = tc.get("index", 0)
+                if idx not in tool_calls_map:
+                    tool_calls_map[idx] = {
+                        "id": tc.get("id") or f"call_{idx}",
+                        "type": "function",
+                        "function": {
+                            "name": tc.get("function", {}).get("name") or "",
+                            "arguments": "",
+                        },
+                    }
+                fn = tc.get("function", {})
+                if isinstance(fn, dict):
+                    if fn.get("name") and not tool_calls_map[idx]["function"]["name"]:
+                        tool_calls_map[idx]["function"]["name"] = fn["name"]
+                    if fn.get("arguments"):
+                        tool_calls_map[idx]["function"]["arguments"] += fn["arguments"]
+
+        message: dict[str, Any] = {
+            "role": "assistant",
+            "content": "".join(text_chunks) if text_chunks else None,
+        }
+        if tool_calls_map:
+            message["tool_calls"] = [tool_calls_map[i] for i in sorted(tool_calls_map.keys())]
+
+        return {"choices": [{"message": message}]}
 
 
 def _reply_of(data: dict[str, Any], model: str) -> ChatReply:

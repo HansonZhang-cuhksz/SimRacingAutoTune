@@ -112,6 +112,7 @@ def drive_turn(
     toolkit: Toolkit,
     client: NvidiaClient,
     on_step: Callable[[Step], None] | None = None,
+    on_chunk: Callable[[str], None] | None = None,
 ):
     """One call to the chain with its tool calls executed.
 
@@ -119,7 +120,16 @@ def drive_turn(
     `messages`, so the conversation is continued exactly as the API shaped
     it. What comes back is the reply: no tool calls means the model spoke.
     """
-    reply = client.complete(messages, tools=toolkit.schemas())
+    if on_chunk is not None:
+        try:
+            reply = client.complete(messages, tools=toolkit.schemas(), on_chunk=on_chunk)
+        except TypeError:
+            reply = client.complete(messages, tools=toolkit.schemas())
+    else:
+        try:
+            reply = client.complete(messages, tools=toolkit.schemas(), on_chunk=None)
+        except TypeError:
+            reply = client.complete(messages, tools=toolkit.schemas())
     messages.append(reply.message)
     for call in reply.tool_calls:
         result = toolkit.call(call.name, call.arguments)
@@ -142,6 +152,7 @@ def run(
     transcript_path: Path | None = None,
     max_steps: int = 40,
     on_step: Callable[[Step], None] | None = None,
+    on_chunk: Callable[[str], None] | None = None,
 ) -> str:
     """Run the agent until it writes its report, and give the report back.
 
@@ -155,7 +166,7 @@ def run(
         {"role": "user", "content": request},
     ]
     for number in range(1, max_steps + 1):
-        reply = drive_turn(messages, toolkit, client, on_step)
+        reply = drive_turn(messages, toolkit, client, on_step, on_chunk)
         if not reply.tool_calls:
             write_transcript(transcript_path, messages, model=reply.model, steps=number)
             return reply.text
