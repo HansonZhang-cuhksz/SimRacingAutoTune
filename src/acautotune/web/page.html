@@ -604,6 +604,7 @@ async function loadCars() {
 
   await loadCarParameters($("car").value);
   await loadProfiles();
+  await loadChatHistory();
   prefetchCarBoundaries(cars);
 }
 
@@ -1079,11 +1080,13 @@ $("car").onchange = async () => {
   localStorage.setItem("ac_car", $("car").value);
   await loadCarParameters($("car").value);
   await loadProfiles();
+  await loadChatHistory();
 };
 
-$("track").onchange = () => {
+$("track").onchange = async () => {
   localStorage.setItem("ac_track", $("track").value);
-  loadProfiles();
+  await loadProfiles();
+  await loadChatHistory();
 };
 
 $("save-profile").onclick = async () => {
@@ -1119,22 +1122,107 @@ function addMsg(who, text, model) {
   const d = document.createElement("div");
   d.className = "msg " + who;
   const senderLabel = who === "you" ? "you" : "mechanic" + (model ? " · " + model : "");
-  d.innerHTML = `<div class="who">${senderLabel}</div><div>${text}</div>`;
+  const formattedText = String(text || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\n/g, "<br>");
+  d.innerHTML = `<div class="who">${senderLabel}</div><div>${formattedText}</div>`;
   $("chat-log").appendChild(d);
   $("chat-log").scrollTop = 1e6;
+}
+
+async function loadChatHistory() {
+  const car = $("car") ? $("car").value : "";
+  const track = $("track") ? $("track").value : "";
+  if (!car || !track) {
+    $("chat-log").innerHTML = "";
+    chatSaidCount = 0;
+    return;
+  }
+
+  try {
+    const data = await getJSON(`/api/chat/history?car=${encodeURIComponent(car)}&track=${encodeURIComponent(track)}`);
+    if (car !== $("car").value || track !== $("track").value) return;
+
+    $("chat-log").innerHTML = "";
+    if (data && Array.isArray(data.messages)) {
+      for (const m of data.messages) {
+        addMsg(m.who, m.text, m.model);
+      }
+    }
+
+    const s = await getJSON("/api/state");
+    if (s.chat && s.chat.car === car && s.chat.track === track && Array.isArray(s.chat.said)) {
+      chatSaidCount = s.chat.said.length;
+    } else {
+      chatSaidCount = 0;
+    }
+
+    if (data.thinking || (s.chat && s.chat.thinking)) {
+      let thinkingEl = $("chat-thinking");
+      if (!thinkingEl) {
+        thinkingEl = document.createElement("div");
+        thinkingEl.id = "chat-thinking";
+        thinkingEl.className = "msg mechanic thinking";
+        thinkingEl.innerHTML = '<div class="who">mechanic</div>Thinking...';
+        $("chat-log").appendChild(thinkingEl);
+        $("chat-log").scrollTop = 1e6;
+      }
+      $("chat-text").disabled = true;
+      $("chat-send").disabled = true;
+    } else {
+      $("chat-text").disabled = false;
+      $("chat-send").disabled = false;
+    }
+  } catch (err) {
+    // Ignore fetch error
+  }
 }
 
 async function sendChat() {
   const text = $("chat-text").value.trim();
   if (!text) return;
+  const car = $("car").value;
+  const track = $("track").value;
+  if (!car || !track) {
+    addMsg("mechanic", "Please select a car and a track first before talking to the mechanic.");
+    return;
+  }
+
+  // Optimistic UI: display user message immediately
+  addMsg("you", text);
   $("chat-text").value = "";
   $("chat-send").disabled = true;
+  $("chat-text").disabled = true;
+
+  // Show thinking indicator right away
+  let thinkingEl = $("chat-thinking");
+  if (!thinkingEl) {
+    thinkingEl = document.createElement("div");
+    thinkingEl.id = "chat-thinking";
+    thinkingEl.className = "msg mechanic thinking";
+    thinkingEl.innerHTML = '<div class="who">mechanic</div>Thinking...';
+    $("chat-log").appendChild(thinkingEl);
+    $("chat-log").scrollTop = 1e6;
+  }
+
+  // Anticipate user message so poll doesn't duplicate it
+  chatSaidCount = 1;
+
   const r = await postJSON("/api/chat", {
     message: text,
-    car: $("car").value,
-    track: $("track").value
+    car: car,
+    track: track
   });
-  if (r.error) addMsg("mechanic", r.error);
+
+  if (r.error) {
+    chatSaidCount = 0;
+    if (thinkingEl) thinkingEl.remove();
+    $("chat-send").disabled = false;
+    $("chat-text").disabled = false;
+    addMsg("mechanic", r.error);
+  }
 }
 
 $("chat-send").onclick = sendChat;
@@ -1212,12 +1300,28 @@ async function poll() {
       }
     }
 
+    // Add any new chat messages from server for the selected car and track
+    const currentCar = $("car") ? $("car").value : "";
+    const currentTrack = $("track") ? $("track").value : "";
+    const isMatchingChat = s.chat && (!s.chat.car || (s.chat.car === currentCar && (!s.chat.track || s.chat.track === currentTrack)));
+
+    if (isMatchingChat && Array.isArray(s.chat.said) && s.chat.said.length > chatSaidCount) {
+      const thinkingIndicator = $("chat-thinking");
+      if (thinkingIndicator) thinkingIndicator.remove();
+
+      const fresh = s.chat.said.slice(chatSaidCount);
+      for (const m of fresh) {
+        addMsg(m.who, m.text, m.model);
+      }
+      chatSaidCount = s.chat.said.length;
+    }
+
     // Chat state and thinking indicator
     const chatInput = $("chat-text");
     const chatBtn = $("chat-send");
     let thinkingIndicator = $("chat-thinking");
 
-    if (s.chat.thinking) {
+    if (s.chat && s.chat.thinking) {
       chatInput.disabled = true;
       chatBtn.disabled = true;
       if (!thinkingIndicator) {
@@ -1232,15 +1336,6 @@ async function poll() {
       chatInput.disabled = false;
       chatBtn.disabled = false;
       if (thinkingIndicator) thinkingIndicator.remove();
-    }
-
-    // Add any new chat messages from server
-    if (s.chat && Array.isArray(s.chat.said) && s.chat.said.length > chatSaidCount) {
-      const fresh = s.chat.said.slice(chatSaidCount);
-      for (const m of fresh) {
-        addMsg(m.who, m.text, m.model);
-      }
-      chatSaidCount = s.chat.said.length;
     }
   } catch (err) {
     // Network or server restart blip, ignore

@@ -465,6 +465,76 @@ def test_the_chat_refuses_without_car_and_track(client) -> None:
     assert "car and a track" in body["error"]
 
 
+def test_the_chat_refuses_when_mechanic_already_thinking(client) -> None:
+    client.RequestHandlerClass.state.chat.thinking = True
+    try:
+        code, body = _post(
+            client,
+            "/api/chat",
+            {"message": "hello", "car": "bmw_z4_gt3", "track": "magione"},
+        )
+        assert code == 409
+        assert "working on your previous request" in body["error"]
+    finally:
+        client.RequestHandlerClass.state.chat.thinking = False
+
+
+def test_the_chat_history_is_served(client, tmp_path, monkeypatch) -> None:
+    from acautotune.web import server
+
+    var_dir = tmp_path / "var" / "agent"
+    var_dir.mkdir(parents=True, exist_ok=True)
+    transcript_file = var_dir / "web__bmw_z4_gt3__magione.json"
+    transcript_data = {
+        "model": "dummy-model",
+        "messages": [
+            {"role": "system", "content": "system prompt"},
+            {"role": "user", "content": "car feels nervous"},
+            {
+                "role": "assistant",
+                "content": "Let me check parameters.",
+                "tool_calls": [
+                    {"id": "c1", "function": {"name": "list_parameters"}}
+                ],
+            },
+            {"role": "tool", "tool_call_id": "c1", "content": "{\"status\": \"ok\"}"},
+            {"role": "assistant", "content": "Parameters are okay."},
+        ],
+    }
+    transcript_file.write_text(json.dumps(transcript_data), encoding="utf-8")
+    monkeypatch.setattr(server, "_REPO_ROOT", tmp_path)
+
+    code, body = _get(client, "/api/chat/history?car=bmw_z4_gt3&track=magione")
+    assert code == 200
+    msgs = body["messages"]
+    assert len(msgs) == 4
+    assert msgs[0] == {"who": "you", "text": "car feels nervous"}
+    assert msgs[1] == {
+        "who": "mechanic",
+        "text": "Let me check parameters.",
+        "model": "dummy-model",
+    }
+    assert msgs[2] == {"who": "mechanic", "text": "tool: list_parameters -> ok"}
+    assert msgs[3] == {
+        "who": "mechanic",
+        "text": "Parameters are okay.",
+        "model": "dummy-model",
+    }
+
+
+def test_state_includes_chat_context(client) -> None:
+    client.RequestHandlerClass.state.chat.car = "bmw_z4_gt3"
+    client.RequestHandlerClass.state.chat.track = "magione"
+    try:
+        code, body = _get(client, "/api/state")
+        assert code == 200
+        assert body["chat"]["car"] == "bmw_z4_gt3"
+        assert body["chat"]["track"] == "magione"
+    finally:
+        client.RequestHandlerClass.state.chat.car = ""
+        client.RequestHandlerClass.state.chat.track = ""
+
+
 def test_build_the_envelope_skips_when_evidence_missing(tmp_path) -> None:
     from acautotune.paths import AcPaths
     from acautotune.web.worker import _build_the_envelope
@@ -756,8 +826,9 @@ def test_run_global_optimize_end_to_end(tmp_path, monkeypatch) -> None:
     track = "magione"
     profile_name = "active-custom.ini"
 
-    from acautotune.paths import discover
     import shutil
+
+    from acautotune.paths import discover
     real = discover()
     shutil.copytree(real.setups_root / car, docs / "setups" / car)
 

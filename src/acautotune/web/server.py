@@ -17,7 +17,7 @@ import contextlib
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlparse
 
 from ..ac.catalog import Catalog
@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 HOST = "127.0.0.1"
 PORT = 8471
 
+_REPO_ROOT = Path(__file__).resolve().parents[3]
 _PAGE = Path(__file__).resolve().parent / "page.html"
 _CATALOG: Catalog | None = None
 _CAR_BOUNDARIES: dict[str, dict[str, SetupParameter]] = {}
@@ -154,6 +155,11 @@ class _Handler(BaseHTTPRequestHandler):
             query = parse_qs(url.query)
             car = self._resolve_car(query.get("car", [""])[0])
             self._send_json({"parameters": _list_parameters(car)})
+        elif url.path == "/api/chat/history":
+            query = parse_qs(url.query)
+            car = self._resolve_car(query.get("car", [""])[0])
+            track_id, layout_id = self._parse_track(query.get("track", [""])[0])
+            self._send_json(self._get_chat_history(car, track_id, layout_id))
         else:
             self._send_json({"error": "not found"}, 404)
 
@@ -247,6 +253,15 @@ class _Handler(BaseHTTPRequestHandler):
         self._send_json({"started": True})
 
     def _start_chat(self, body: dict) -> None:
+        with locked():
+            if self.state.chat.thinking:
+                self._send_json(
+                    {
+                        "error": "the mechanic is still working on your previous request; please wait"
+                    },
+                    409,
+                )
+                return
         message = str(body.get("message", "")).strip()
         if not message:
             self._send_json({"error": "a message is needed"}, 400)
@@ -264,6 +279,79 @@ class _Handler(BaseHTTPRequestHandler):
         except TypeError:
             worker.start_agent_chat(self.state, _paths(), car, track_id, message)
         self._send_json({"started": True})
+
+    def _get_chat_history(
+        self, car: str, track_id: str, layout_id: str = ""
+    ) -> dict[str, Any]:
+        if not car or not track_id:
+            return {"messages": [], "thinking": self.state.chat.thinking}
+        track_tag = f"{track_id}__{layout_id}" if layout_id else (track_id or "generic")
+        transcript_path = (
+            _REPO_ROOT / "var" / "agent" / f"web__{car}__{track_tag}.json"
+        )
+        messages: list[dict[str, str]] = []
+        if transcript_path.is_file():
+            try:
+                data = json.loads(transcript_path.read_text(encoding="utf-8"))
+                raw_messages = data.get("messages", [])
+                model = data.get("model", "")
+                tool_results: dict[str, str] = {}
+                for m in raw_messages:
+                    if m.get("role") == "tool":
+                        cid = m.get("tool_call_id", "")
+                        content = str(m.get("content", ""))
+                        try:
+                            res_obj = json.loads(content)
+                            if isinstance(res_obj, dict) and "error" in res_obj:
+                                tool_results[cid] = f"error: {res_obj['error']}"
+                            else:
+                                tool_results[cid] = "ok"
+                        except Exception:
+                            tool_results[cid] = "ok"
+
+                for m in raw_messages:
+                    role = m.get("role")
+                    content = m.get("content")
+                    if role == "user" and content:
+                        messages.append({"who": "you", "text": str(content).strip()})
+                    elif role == "assistant":
+                        if content and str(content).strip():
+                            item: dict[str, str] = {
+                                "who": "mechanic",
+                                "text": str(content).strip(),
+                            }
+                            if model:
+                                item["model"] = model
+                            messages.append(item)
+                        for tc in (m.get("tool_calls") or []):
+                            name = tc.get("function", {}).get("name", "tool")
+                            outcome = tool_results.get(tc.get("id", ""), "ok")
+                            messages.append(
+                                {"who": "mechanic", "text": f"tool: {name} -> {outcome}"}
+                            )
+            except Exception:
+                pass
+
+        with locked():
+            thinking = self.state.chat.thinking
+            display_track = f"{track_id}/{layout_id}" if layout_id else track_id
+            if (
+                self.state.chat.car == car
+                and self.state.chat.track == display_track
+                and self.state.chat.said
+            ):
+                if not messages:
+                    messages = list(self.state.chat.said)
+                else:
+                    known_texts = {m["text"] for m in messages}
+                    for live_msg in self.state.chat.said:
+                        if live_msg.get("text") not in known_texts:
+                            messages.append(dict(live_msg))
+
+        return {
+            "messages": messages,
+            "thinking": thinking,
+        }
 
     def _save_profile(self, body: dict) -> None:
         car = self._resolve_car(str(body.get("car", "")))

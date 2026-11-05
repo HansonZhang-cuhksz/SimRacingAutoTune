@@ -576,9 +576,12 @@ def start_agent_chat(
     """Answer one driver message with the agent, on a worker thread."""
 
     def _run() -> None:
+        display_track = f"{track_id}/{layout_id}" if layout_id else track_id
         with locked():
             state.chat.thinking = True
-            state.chat.said.append({"who": "you", "text": message})
+            state.chat.car = car_id
+            state.chat.track = display_track
+            state.chat.said = [{"who": "you", "text": message}]
         try:
             reply = _agent_say(
                 paths, car_id, track_id, message, state, layout_id=layout_id
@@ -641,7 +644,11 @@ def _agent_say(
         )
         conversation = Conversation(
             toolkit,
-            NvidiaClient(chain=chain_from_environment()),
+            NvidiaClient(
+                chain=chain_from_environment(),
+                timeout_s=90.0,
+                probe_timeout_s=15.0,
+            ),
             transcript,
         )
         _CONVERSATIONS[key] = conversation

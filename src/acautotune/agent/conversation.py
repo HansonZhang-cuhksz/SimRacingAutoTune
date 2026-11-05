@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -46,6 +47,19 @@ class Conversation:
         self._messages: list[dict[str, Any]] = [
             {"role": "system", "content": CONVERSATION}
         ]
+        if self._transcript is not None and self._transcript.is_file():
+            try:
+                data = json.loads(self._transcript.read_text(encoding="utf-8"))
+                saved = data.get("messages")
+                if isinstance(saved, list) and saved:
+                    # Restore previous messages from transcript, keeping updated system prompt
+                    restored = [m for m in saved if isinstance(m, dict)]
+                    if restored and restored[0].get("role") == "system":
+                        self._messages = [{"role": "system", "content": CONVERSATION}] + restored[1:]
+                    else:
+                        self._messages = [{"role": "system", "content": CONVERSATION}] + restored
+            except Exception:
+                pass
 
     def say(
         self,

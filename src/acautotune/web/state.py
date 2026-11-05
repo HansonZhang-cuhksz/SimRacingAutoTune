@@ -42,6 +42,8 @@ class ChatState:
 
     thinking: bool = False
     said: list[dict[str, str]] = field(default_factory=list)
+    car: str = ""
+    track: str = ""
 
 
 @dataclass
@@ -75,6 +77,8 @@ class PageState:
                 "chat": {
                     "thinking": self.chat.thinking,
                     "said": list(self.chat.said),
+                    "car": self.chat.car,
+                    "track": self.chat.track,
                 },
             }
 
