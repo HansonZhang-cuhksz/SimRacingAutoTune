@@ -59,17 +59,12 @@ def _completion(text: str = "", tool_calls: list | None = None) -> dict:
 
 
 def test_the_chain_names_the_models_the_endpoint_names() -> None:
-    """The four models the owner asked for, as the endpoint's list gives them.
+    """The model the owner asked for, as the endpoint's list gives it.
 
     Pinned because a drift here is silent: a renamed model looks like a
-    timeout to the user, and the chain would slide to a model nobody chose.
+    timeout to the user, and the program would fail to find the model.
     """
-    assert DEFAULT_CHAIN == (
-        "stepfun-ai/step-5-preview",
-        "deepseek-ai/deepseek-v4.1-flash",
-        "z-ai/glm-5.3-flash",
-        "minimaxai/minimax-m3.1-flash",
-    )
+    assert DEFAULT_CHAIN == ("google/gemma-4-31b-it",)
 
 
 def test_a_timeout_moves_the_chain_on() -> None:
@@ -168,8 +163,8 @@ def test_the_key_is_read_from_the_machine_when_the_shell_has_none(monkeypatch) -
     reply = client.complete([{"role": "user", "content": "hi"}])
 
     assert reply.text == "answered"
-    # The probe and the real question both carry the key.
-    assert seen == ["Bearer nvapi-from-the-machine", "Bearer nvapi-from-the-machine"]
+    # The real question carries the key.
+    assert seen == ["Bearer nvapi-from-the-machine"]
 
 
 def test_a_model_that_was_slow_is_asked_last_and_not_dropped() -> None:

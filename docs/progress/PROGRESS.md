@@ -5672,3 +5672,24 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
   - Added `test_chat_history_includes_model_info` in [test_the_gui.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/tests/test_the_gui.py).
 
 
+
+
+---
+
+## 2026-11-05 — Switch default backend model to google/gemma-4-31b-it and abolish downgrade chain
+
+### Context
+
+- The multi-model downgrade chain (`stepfun-ai/step-5-preview`, `deepseek-ai/deepseek-v4.1-flash`, `z-ai/glm-5.3-flash`, `minimaxai/minimax-m3.1-flash`) was continuously timing out or hanging, causing turns to take minutes across probe and fallback stages.
+- The user requested abolishing the downgrade chain and switching to `google/gemma-4-31b-it` on NVIDIA NIM (`https://build.nvidia.com/google/gemma-4-31b-it`).
+
+### Changes Landed
+
+- **ADR-0079**:
+  - Documented decision to abolish the downgrade chain and use `google/gemma-4-31b-it` as the single default model in [ADR-0079-abolish-downgrade-chain-use-gemma-4-31b-it.md](file:///c:/Users/zshha/Documents/SimRacingAutoTune/docs/decisions/ADR-0079-abolish-downgrade-chain-use-gemma-4-31b-it.md).
+- **Default Model and Fast Execution**:
+  - In [client.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/agent/client.py), set `DEFAULT_MODEL = "google/gemma-4-31b-it"` and `DEFAULT_CHAIN = (DEFAULT_MODEL,)`.
+  - Updated `NvidiaClient.complete` to bypass the `_choose_a_model` probe round when only a single model is configured (`len(self._chain) <= 1`), eliminating probe overhead and failing fast on real errors rather than cascading through slow fallback chains.
+- **Preflight and Tests**:
+  - Updated [test_agent.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/tests/test_agent.py) to assert `DEFAULT_CHAIN == ("google/gemma-4-31b-it",)` and account for probe bypass in single-model client tests.
+  - Verified live endpoint completion and tool calling against NVIDIA NIM's `google/gemma-4-31b-it`, completing turns in 6–7 seconds.

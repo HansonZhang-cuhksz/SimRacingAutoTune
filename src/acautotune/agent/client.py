@@ -56,13 +56,11 @@ MAX_TOKENS = 4096
 #: refusing the request.
 GATEWAY_TIMEOUTS = (502, 503, 504)
 
-#: The models the owner named, as the endpoint names them.
-DEFAULT_CHAIN = (
-    "stepfun-ai/step-5-preview",
-    "deepseek-ai/deepseek-v4.1-flash",
-    "z-ai/glm-5.3-flash",
-    "minimaxai/minimax-m3.1-flash",
-)
+#: The default model hosted on NVIDIA NIM.
+DEFAULT_MODEL = "google/gemma-4-31b-it"
+
+#: The default model chain: single model without a downgrade chain.
+DEFAULT_CHAIN = (DEFAULT_MODEL,)
 
 
 class EveryModelTimedOut(LlmError):
@@ -214,7 +212,10 @@ class NvidiaClient:
             body["tool_choice"] = "auto"
 
         if self._chosen is None:
-            self._choose_a_model(key)
+            if len(self._chain) > 1:
+                self._choose_a_model(key)
+            else:
+                self._chosen = self._chain[0]
 
         for model in self._order():
             body["model"] = model
