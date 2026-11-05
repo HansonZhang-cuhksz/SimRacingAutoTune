@@ -489,7 +489,10 @@
 
   <div class="side">
     <div class="chat-head">
-      <strong>Mechanic</strong>
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <strong>Mechanic</strong>
+        <span id="chat-model-badge" class="badge" style="display: none; font-size: 10px; font-weight: normal; text-transform: none; background: #20242b; border: 1px solid var(--line); color: #9aa0a6; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="Agent backend model"></span>
+      </div>
       <button id="chat-reset" class="ghost action-btn" style="padding: 2px 8px; font-size: 11px;" title="Reset session and clear history">Reset</button>
     </div>
     <div class="chat-log" id="chat-log"></div>
@@ -1150,6 +1153,15 @@ async function loadChatHistory() {
   try {
     const data = await getJSON(`/api/chat/history?car=${encodeURIComponent(car)}&track=${encodeURIComponent(track)}`);
     if (car !== $("car").value || track !== $("track").value) return;
+
+    if (data && data.model) {
+      const badge = $("chat-model-badge");
+      if (badge) {
+        badge.textContent = data.model;
+        badge.title = data.chain ? "Backend model: " + data.model + " (chain: " + data.chain.join(", ") + ")" : "Backend model: " + data.model;
+        badge.style.display = "";
+      }
+    }
 
     $("chat-log").innerHTML = "";
     if (data && Array.isArray(data.messages)) {

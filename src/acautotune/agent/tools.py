@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import html
 import math
@@ -14,7 +15,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 
 from ..ac.cars import CarSpec, SetupParameter, derive_stored_scale, scaled, unscaled
-from ..ac.setups import SetupValues, last_setup_path, read_setup
+from ..ac.setups import SetupValues, read_setup
 from ..ac.tracks import read_track
 from ..diagnosis.classify import Diagnosis, Symptom, diagnose
 from ..diagnosis.pace import compare as compare_pace
@@ -188,6 +189,8 @@ class Toolkit:
         methods = {
             "list_parameters": self.list_parameters,
             "get_current_setup": self.get_current_setup,
+            "get_setup_for_car_and_track": self.get_setup_for_car_and_track,
+            "get_car_setup": self.get_setup_for_car_and_track,
             "set_parameter": self.set_parameter,
             "launch_session": self.launch_session,
             "run_stint": self.run_stint,
@@ -195,6 +198,7 @@ class Toolkit:
             "web_fetch": self.web_fetch,
             "list_cars": self.list_cars,
             "list_tracks": self.list_tracks,
+            "list_cars_and_tracks": self.list_cars_and_tracks,
             "list_setups": self.list_setups,
         }
         method = methods.get(name)
@@ -260,13 +264,76 @@ class Toolkit:
         )
         return adopted, scale
 
+    def _car_name(self, car_id: str) -> str:
+        try:
+            from ..ac.catalog import Catalog
+
+            catalog = Catalog.load(self.paths.install_root)
+            if car_id in catalog.cars_by_id:
+                return catalog.cars_by_id[car_id].name
+        except Exception:
+            pass
+        return self.spec.screen_name or car_id
+
+    def _track_name(self, track_id: str, layout_id: str = "") -> str:
+        try:
+            from ..ac.catalog import Catalog
+
+            catalog = Catalog.load(self.paths.install_root)
+            key = f"{track_id}/{layout_id}" if layout_id else track_id
+            if key in catalog.tracks_by_id:
+                return catalog.tracks_by_id[key].name
+            if track_id in catalog.tracks_by_id:
+                return catalog.tracks_by_id[track_id].name
+        except Exception:
+            pass
+        return track_id
+
+    def _resolve_car_id(self, car: str | None) -> str:
+        if not car or not str(car).strip():
+            return self.car_id
+        target = str(car).strip()
+        try:
+            from ..ac.catalog import Catalog
+
+            resolved = Catalog.load(self.paths.install_root).resolve_car(target)
+            if resolved:
+                return resolved
+        except Exception:
+            pass
+        return target
+
+    def _resolve_track_id(self, track: str | None) -> tuple[str, str]:
+        if not track or not str(track).strip():
+            return self.track_id, self.layout_id
+        target = str(track).strip()
+        try:
+            from ..ac.catalog import Catalog
+
+            catalog = Catalog.load(self.paths.install_root)
+            resolved = catalog.resolve_track(target)
+            if resolved:
+                entry = catalog.tracks_by_id.get(resolved)
+                if entry is not None:
+                    return entry.track_id or entry.id, entry.layout_id
+                if "/" in resolved:
+                    t_id, _, l_id = resolved.partition("/")
+                    return t_id, l_id
+                return resolved, ""
+        except Exception:
+            pass
+        if "/" in target:
+            t_id, _, l_id = target.partition("/")
+            return t_id, l_id
+        return target, ""
+
     def list_parameters(self, car: str | None = None) -> dict[str, Any]:
         """Every adjustment the car declares, in the stored representation.
 
         When car is omitted, reports the active car. An agent can specify another
-        car id to inspect its setup adjustments and compare chassis configurations.
+        car name or id to inspect its setup adjustments and compare chassis configurations.
         """
-        target_car = (str(car).strip() if car else "") or self.car_id
+        target_car = self._resolve_car_id(car)
         if target_car == self.car_id:
             spec = self.spec
             values = self._stored_values()
@@ -301,7 +368,11 @@ class Toolkit:
             if scale != 1.0:
                 entry["stored_scale"] = scale
             parameters.append(entry)
-        return {"car": target_car, "parameters": parameters}
+        return {
+            "car": target_car,
+            "car_name": self._car_name(target_car),
+            "parameters": parameters,
+        }
 
     def get_current_setup(
         self,
@@ -309,48 +380,115 @@ class Toolkit:
         track: str | None = None,
         profile: str | None = None,
     ) -> dict[str, Any]:
-        """The setup the car is running right now, in stored values.
+        """The setup the car is running now, as stored values.
 
         When car and track are omitted, returns the active car and track's setup.
-        Can specify other cars or tracks, or a specific profile name, to read configs.
+        Can specify other cars or tracks (by name or ID), or a specific profile name,
+        to read configs. Also returns whether the setup is the program-obtained optimal
+        setup (`autotune-result.ini`).
         """
-        target_car = (str(car).strip() if car else "") or self.car_id
-        target_track = (str(track).strip() if track else "") or self.track_id
+        target_car = self._resolve_car_id(car)
+        target_track, target_layout = self._resolve_track_id(track)
+
+        # Check for program-obtained optimal setup on disk
+        opt_candidates = [
+            self.paths.setups_root / target_car / target_track / "autotune-result.ini",
+        ]
+        if target_layout:
+            opt_candidates.append(
+                self.paths.setups_root
+                / target_car
+                / f"{target_track}_{target_layout}"
+                / "autotune-result.ini"
+            )
+        opt_candidates.append(
+            self.paths.setups_root / target_car / "generic" / "autotune-result.ini"
+        )
+        opt_path = next((p for p in opt_candidates if p.is_file()), None)
+        opt_values: dict[str, float] | None = None
+        if opt_path is not None:
+            with contextlib.suppress(Exception):
+                opt_values = dict(read_setup(opt_path).values)
+
+        def make_result(
+            source: str,
+            values: dict[str, float],
+            is_optimal: bool | None = None,
+        ) -> dict[str, Any]:
+            if is_optimal is None:
+                is_optimal = bool(
+                    (profile and profile.replace(".ini", "").lower() == "autotune-result")
+                    or (opt_values is not None and values == opt_values)
+                    or ("autotune-result" in source.lower())
+                )
+
+            return {
+                "source": source,
+                "car": target_car,
+                "car_name": self._car_name(target_car),
+                "track": target_track,
+                "track_name": self._track_name(target_track, target_layout),
+                "layout": target_layout,
+                "is_optimal_setup": is_optimal,
+                "optimal_setup_available": opt_path is not None,
+                "values": values,
+            }
 
         if target_car == self.car_id and target_track == self.track_id and not profile:
             published = channel.the_current_setup_for(self.car_id)
             if published is not None:
-                return {
-                    "source": "the running game",
-                    "car": self.car_id,
-                    "track": self.track_id,
-                    "values": published,
-                }
+                return make_result("the running game", published)
 
         from ..ac.setups import default_setup
 
         if profile:
             prof_name = profile if profile.endswith(".ini") else f"{profile}.ini"
-            candidate1 = self.paths.setups_root / target_car / target_track / prof_name
-            candidate2 = self.paths.setups_root / target_car / "generic" / prof_name
-            target_path = candidate1 if candidate1.is_file() else (candidate2 if candidate2.is_file() else None)
+            candidates = [
+                self.paths.setups_root / target_car / target_track / prof_name,
+            ]
+            if target_layout:
+                candidates.append(
+                    self.paths.setups_root
+                    / target_car
+                    / f"{target_track}_{target_layout}"
+                    / prof_name
+                )
+            candidates.append(
+                self.paths.setups_root / target_car / "generic" / prof_name
+            )
+            target_path = next((p for p in candidates if p.is_file()), None)
             if target_path is not None:
-                return {
-                    "source": f"the driver's saved setup {target_path.name}",
-                    "car": target_car,
-                    "track": target_track,
-                    "values": dict(read_setup(target_path).values),
-                }
-            return {"error": f"profile '{profile}' not found for car '{target_car}'"}
-
-        last = last_setup_path(self.paths.setups_root, target_car)
-        if last is not None and last.is_file():
+                try:
+                    vals = dict(read_setup(target_path).values)
+                    return make_result(
+                        f"the driver's saved setup {target_path.name}", vals
+                    )
+                except Exception as error:
+                    return {"error": f"could not read setup file '{target_path.name}': {error}"}
             return {
-                "source": f"the driver's saved setup {last.name}",
-                "car": target_car,
-                "track": target_track,
-                "values": dict(read_setup(last).values),
+                "error": f"profile '{profile}' not found for car '{target_car}' and track '{target_track}'"
             }
+
+        last_candidates = [
+            self.paths.setups_root / target_car / target_track / "last.ini",
+        ]
+        if target_layout:
+            last_candidates.append(
+                self.paths.setups_root
+                / target_car
+                / f"{target_track}_{target_layout}"
+                / "last.ini"
+            )
+        last_candidates.append(
+            self.paths.setups_root / target_car / "generic" / "last.ini"
+        )
+        last = next((p for p in last_candidates if p.is_file()), None)
+        if last is not None:
+            try:
+                vals = dict(read_setup(last).values)
+                return make_result(f"the driver's saved setup {last.name}", vals)
+            except Exception as error:
+                return {"error": f"could not read setup file '{last.name}': {error}"}
 
         from ..ac.cars import CarDataError, read_car
 
@@ -360,14 +498,21 @@ class Toolkit:
                 if target_car == self.car_id
                 else read_car(self.paths.install_root, target_car)
             )
-            return {
-                "source": "car default declaration",
-                "car": target_car,
-                "track": target_track,
-                "values": dict(default_setup(target_spec).values),
-            }
+            return make_result(
+                "car default declaration",
+                dict(default_setup(target_spec).values),
+            )
         except CarDataError as error:
             return {"error": f"could not load setup for car '{target_car}': {error}"}
+
+    def get_setup_for_car_and_track(
+        self, car: str, track: str, profile: str | None = None
+    ) -> dict[str, Any]:
+        """Get the setup for a specified car and track by providing car and track name or id.
+
+        Also returns whether the setup is the program-obtained optimal setup (`autotune-result.ini`).
+        """
+        return self.get_current_setup(car=car, track=track, profile=profile)
 
     def list_cars(self) -> dict[str, Any]:
         """List cars available in the game installation to discover other cars."""
@@ -376,6 +521,7 @@ class Toolkit:
         catalog = Catalog.load(self.paths.install_root)
         return {
             "active_car": self.car_id,
+            "active_car_name": self._car_name(self.car_id),
             "cars": [{"id": c.id, "name": c.name} for c in catalog.cars],
         }
 
@@ -387,8 +533,42 @@ class Toolkit:
         return {
             "active_track": self.track_id,
             "active_layout": self.layout_id,
+            "active_track_name": self._track_name(self.track_id, self.layout_id),
             "tracks": [
                 {"id": t.id, "name": t.name, "layout": t.layout_id}
+                for t in catalog.tracks
+            ],
+        }
+
+    def list_cars_and_tracks(self) -> dict[str, Any]:
+        """List all cars and tracks available in the game installation.
+
+        Shows active car and track, installed cars, and installed tracks with layouts.
+        """
+        from ..ac.catalog import Catalog
+
+        catalog = Catalog.load(self.paths.install_root)
+        return {
+            "active_car": {
+                "id": self.car_id,
+                "name": self._car_name(self.car_id),
+            },
+            "active_track": {
+                "id": self.track_id,
+                "layout": self.layout_id,
+                "name": self._track_name(self.track_id, self.layout_id),
+            },
+            "cars": [
+                {"id": c.id, "name": c.name, "brand": c.brand}
+                for c in catalog.cars
+            ],
+            "tracks": [
+                {
+                    "id": t.id,
+                    "name": t.name,
+                    "track": t.track_id or t.id,
+                    "layout": t.layout_id,
+                }
                 for t in catalog.tracks
             ],
         }
@@ -397,8 +577,8 @@ class Toolkit:
         self, car: str | None = None, track: str | None = None
     ) -> dict[str, Any]:
         """List saved setup profiles on disk for a car and track."""
-        target_car = (str(car).strip() if car else "") or self.car_id
-        target_track = (str(track).strip() if track else "") or self.track_id
+        target_car = self._resolve_car_id(car)
+        target_track, _ = self._resolve_track_id(track)
         car_dir = self.paths.setups_root / target_car
         if not car_dir.is_dir():
             return {"car": target_car, "track": target_track, "profiles": []}
@@ -1390,6 +1570,17 @@ _SCHEMAS: tuple[dict[str, Any], ...] = (
     {
         "type": "function",
         "function": {
+            "name": "list_cars_and_tracks",
+            "description": (
+                "List all cars and tracks available in the game installation, "
+                "along with the active car and track."
+            ),
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "list_cars",
             "description": (
                 "List cars available in the game installation to discover other cars."
@@ -1419,11 +1610,11 @@ _SCHEMAS: tuple[dict[str, Any], ...] = (
                 "properties": {
                     "car": {
                         "type": "string",
-                        "description": "optional car id; defaults to the active car",
+                        "description": "optional car name or id; defaults to the active car",
                     },
                     "track": {
                         "type": "string",
-                        "description": "optional track id; defaults to the active track",
+                        "description": "optional track name or id; defaults to the active track",
                     },
                 },
             },
@@ -1443,7 +1634,7 @@ _SCHEMAS: tuple[dict[str, Any], ...] = (
                 "properties": {
                     "car": {
                         "type": "string",
-                        "description": "optional car id; defaults to the active car",
+                        "description": "optional car name or id to inspect; defaults to the active car",
                     },
                 },
             },
@@ -1456,24 +1647,54 @@ _SCHEMAS: tuple[dict[str, Any], ...] = (
             "description": (
                 "The setup the car is running now, as stored values, from the "
                 "running game when it has published one and from the driver's "
-                "saved setup otherwise. Can inspect other cars, tracks, or saved profiles."
+                "saved setup otherwise. Can inspect other cars, tracks, or saved profiles. "
+                "Returns whether the setup is the program-obtained optimal setup (autotune-result.ini)."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "car": {
                         "type": "string",
-                        "description": "optional car id; defaults to the active car",
+                        "description": "optional car name or id; defaults to the active car",
                     },
                     "track": {
                         "type": "string",
-                        "description": "optional track id; defaults to the active track",
+                        "description": "optional track name or id; defaults to the active track",
                     },
                     "profile": {
                         "type": "string",
-                        "description": "optional saved profile name (e.g. 'fast.ini')",
+                        "description": "optional saved profile name (e.g. 'autotune-result.ini', 'last.ini')",
                     },
                 },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_setup_for_car_and_track",
+            "description": (
+                "Get the setup for a car and track by providing their names or IDs. "
+                "Returns the stored values and indicates whether the setup is the "
+                "program-obtained optimal setup (autotune-result.ini)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "car": {
+                        "type": "string",
+                        "description": "the car name or id (e.g. 'Ferrari 458 Italia' or 'ferrari_458')",
+                    },
+                    "track": {
+                        "type": "string",
+                        "description": "the track name or id (e.g. 'Vallelunga-Club' or 'ks_vallelunga')",
+                    },
+                    "profile": {
+                        "type": "string",
+                        "description": "optional saved profile name (e.g. 'autotune-result.ini', 'last.ini')",
+                    },
+                },
+                "required": ["car", "track"],
             },
         },
     },

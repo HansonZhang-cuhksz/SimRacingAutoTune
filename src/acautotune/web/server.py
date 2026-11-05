@@ -298,6 +298,7 @@ class _Handler(BaseHTTPRequestHandler):
             _REPO_ROOT / "var" / "agent" / f"web__{car}__{track_tag}.json"
         )
         messages: list[dict[str, str]] = []
+        model = ""
         if transcript_path.is_file():
             try:
                 data = json.loads(transcript_path.read_text(encoding="utf-8"))
@@ -356,9 +357,15 @@ class _Handler(BaseHTTPRequestHandler):
                         if live_msg.get("text") not in known_texts:
                             messages.append(dict(live_msg))
 
+        from ..agent.client import chain_from_environment
+
+        chain = chain_from_environment()
+        primary_model = model or (chain[0] if chain else "")
         return {
             "messages": messages,
             "thinking": thinking,
+            "model": primary_model,
+            "chain": list(chain),
         }
 
     def _save_profile(self, body: dict) -> None:

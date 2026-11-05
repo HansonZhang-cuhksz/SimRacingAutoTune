@@ -229,6 +229,17 @@ class Catalog:
         for car in self.cars:
             if car.name.lower() == low:
                 return car.id
+        norm_query = re.sub(r"[\s\-_/]+", " ", low).strip()
+        for car in self.cars:
+            norm_name = re.sub(r"[\s\-_/]+", " ", car.name.lower()).strip()
+            norm_id = re.sub(r"[\s\-_/]+", " ", car.id.lower()).strip()
+            if norm_query in (norm_name, norm_id):
+                return car.id
+        for car in self.cars:
+            norm_name = re.sub(r"[\s\-_/]+", " ", car.name.lower()).strip()
+            norm_id = re.sub(r"[\s\-_/]+", " ", car.id.lower()).strip()
+            if norm_query in norm_name or norm_query in norm_id:
+                return car.id
         for car in self.cars:
             if low in car.name.lower() or low in car.id.lower():
                 return car.id
@@ -251,6 +262,17 @@ class Catalog:
                 return entry.id
         for track in self.tracks:
             if track.name.lower() == low:
+                return track.id
+        norm_query = re.sub(r"[\s\-_/]+", " ", low).strip()
+        for track in self.tracks:
+            norm_name = re.sub(r"[\s\-_/]+", " ", track.name.lower()).strip()
+            norm_id = re.sub(r"[\s\-_/]+", " ", track.id.lower()).strip()
+            if norm_query in (norm_name, norm_id):
+                return track.id
+        for track in self.tracks:
+            norm_name = re.sub(r"[\s\-_/]+", " ", track.name.lower()).strip()
+            norm_id = re.sub(r"[\s\-_/]+", " ", track.id.lower()).strip()
+            if norm_query in norm_name or norm_query in norm_id:
                 return track.id
         for track in self.tracks:
             if low in track.name.lower() or low in track.id.lower():

@@ -5643,3 +5643,31 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
   - Added `test_toolkit_cross_car_and_track_reading_and_restriction` in [test_agent.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/tests/test_agent.py).
   - Added `test_chat_reset_endpoint` in [test_the_gui.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/tests/test_the_gui.py).
 
+---
+
+## 2026-11-05 — Active car/track prompt context, optimal setup detection, and model badge
+
+### Context
+
+- The mechanics agent did not previously receive the current car and track name in its system prompt, causing it to hallucinate or query unrelated car IDs (such as `bmw_m3_e30_grpa`).
+- When inquiring about current setups, the agent needs to know whether the setup found is the program-obtained optimal setup (`autotune-result.ini`).
+- The agent also needs single-call tools to list both cars and tracks (`list_cars_and_tracks`), and retrieve setups by specifying car and track names/IDs (`get_setup_for_car_and_track`), with fuzzy catalog resolution.
+- The user requested that the sidebar inform which model is used as the agent backend.
+
+### Changes Landed
+
+- **Prompt Context**:
+  - In [conversation.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/agent/conversation.py), implemented `make_conversation_prompt` which dynamically injects the active car name and ID, as well as the active track name, ID, and layout into `CURRENT ACTIVE SESSION:` in the system prompt.
+- **Unified Car and Track Discovery**:
+  - Added `list_cars_and_tracks()` in [tools.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/agent/tools.py), returning active session details, all cars, and all tracks in one call.
+- **Setup Inspection and Optimal Detection**:
+  - Added `get_setup_for_car_and_track(car, track, profile=None)` and enhanced `get_current_setup()` in [tools.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/agent/tools.py) to resolve human-readable names via `Catalog.resolve_car` and `Catalog.resolve_track` (with normalized punctuation matching in [catalog.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/ac/catalog.py)).
+  - Evaluated whether the returned setup matches `autotune-result.ini`, returning `"is_optimal_setup": bool` and `"optimal_setup_available": bool`.
+- **Sidebar Backend Model Display**:
+  - In [server.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/web/server.py), updated `/api/chat/history` to return `model` and `chain`.
+  - In [page.html](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/web/page.html), added `#chat-model-badge` in `.chat-head` displaying the active backend model.
+- **Tests**:
+  - Added `test_conversation_prompt_identifies_active_car_and_track`, `test_toolkit_list_cars_and_tracks`, and `test_toolkit_get_setup_for_car_and_track_with_optimal_detection` in [test_agent.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/tests/test_agent.py).
+  - Added `test_chat_history_includes_model_info` in [test_the_gui.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/tests/test_the_gui.py).
+
+

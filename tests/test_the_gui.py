@@ -940,5 +940,15 @@ def test_chat_reset_endpoint(client) -> None:
     assert not transcript.is_file()
 
 
+def test_chat_history_includes_model_info(client) -> None:
+    status, body = _get(client, "/api/chat/history?car=bmw_z4_gt3&track=magione")
+    assert status == 200
+    assert "model" in body
+    assert "chain" in body
+    assert isinstance(body["chain"], list)
+    assert len(body["chain"]) > 0
+
+
+
 
 

@@ -981,3 +981,64 @@ def test_toolkit_cross_car_and_track_reading_and_restriction(z4) -> None:
     assert "live game adjustments only apply to the active car" in restore_err["error"]
 
 
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_conversation_prompt_identifies_active_car_and_track(z4) -> None:
+    from acautotune.agent.conversation import Conversation
+
+    toolkit = _toolkit(z4, FakeRig())
+    client = ScriptedClient([_final("hello driver")])
+    conv = Conversation(toolkit, client)
+
+    system_msg = conv._messages[0]["content"]
+    assert "CURRENT ACTIVE SESSION:" in system_msg
+    assert "bmw_z4_gt3" in system_msg
+    assert "magione" in system_msg
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_toolkit_list_cars_and_tracks(z4) -> None:
+    toolkit = _toolkit(z4, FakeRig())
+    data = toolkit.list_cars_and_tracks()
+    assert "active_car" in data
+    assert data["active_car"]["id"] == "bmw_z4_gt3"
+    assert "active_track" in data
+    assert data["active_track"]["id"] == "magione"
+    assert len(data["cars"]) > 0
+    assert len(data["tracks"]) > 0
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_toolkit_get_setup_for_car_and_track_with_optimal_detection(z4) -> None:
+    from acautotune.ac.setups import SetupValues, write_setup
+
+    spec, paths = z4
+    toolkit = _toolkit(z4, FakeRig())
+
+    # Create dummy autotune-result.ini for z4 on magione
+    track_dir = paths.setups_root / "bmw_z4_gt3" / "magione"
+    track_dir.mkdir(parents=True, exist_ok=True)
+    opt_file = track_dir / "autotune-result.ini"
+    write_setup(opt_file, SetupValues(values={"PRESSURE_LF": 25.5, "ARB_FRONT": 3.0}))
+
+    # Query using human names and check optimal detection
+    res = toolkit.get_setup_for_car_and_track(
+        car="BMW Z4 GT3",
+        track="magione",
+        profile="autotune-result.ini",
+    )
+    assert res["car"] == "bmw_z4_gt3"
+    assert res["track"] == "magione"
+    assert res["is_optimal_setup"] is True
+    assert res["optimal_setup_available"] is True
+    assert res["values"]["PRESSURE_LF"] == 25.5
+
+    # Query default setup of another car without autotune-result
+    res2 = toolkit.get_setup_for_car_and_track(
+        car="bmw_z4_gt3",
+        track="magione",
+        profile="non_existent.ini",
+    )
+    assert "error" in res2
+
+
+
