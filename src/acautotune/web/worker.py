@@ -631,6 +631,7 @@ def _agent_say(
             layout_id=layout_id,
             rig=rig,
             spec=spec,
+            auto_launch=True,
             wait_for_session=lambda: _wait_for_the_session(
                 rig.wait, paths, 300, 0
             ),

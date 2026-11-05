@@ -623,6 +623,44 @@ def test_run_stint_needs_a_session_first(z4) -> None:
 
 
 @pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_launch_session_refuses_when_game_not_running_and_auto_launch_false(z4, monkeypatch) -> None:
+    from acautotune.reference import csp, screen
+
+    monkeypatch.setattr(csp, "public_state", lambda index: None)
+    monkeypatch.setattr(screen, "the_game_window", lambda: None)
+
+    toolkit = _toolkit(z4, FakeRig(), auto_launch=False)
+    out = toolkit.launch_session()
+    assert "error" in out
+    assert "the game is not running" in out["error"]
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_launch_session_starts_game_when_auto_launch_true(z4, monkeypatch) -> None:
+    from acautotune import cli
+    from acautotune.reference import csp, screen
+
+    monkeypatch.setattr(csp, "public_state", lambda index: None)
+    monkeypatch.setattr(screen, "the_game_window", lambda: None)
+
+    started = []
+
+    def fake_start(paths, args):
+        started.append((args.car, args.track))
+        return True
+
+    monkeypatch.setattr(cli, "_start_the_game_if_asked", fake_start)
+
+    toolkit = _toolkit(z4, FakeRig(), auto_launch=True)
+    out = toolkit.launch_session()
+    assert out.get("session") == "open"
+    assert out.get("car") == "bmw_z4_gt3"
+    assert out.get("track") == "magione"
+    assert started == [("bmw_z4_gt3", "magione")]
+    toolkit.close()
+
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
 def test_a_short_stint_is_refused(z4) -> None:
     toolkit = _toolkit(z4, FakeRig())
     toolkit._launched = True  # the launch is stood in for, as the rig is

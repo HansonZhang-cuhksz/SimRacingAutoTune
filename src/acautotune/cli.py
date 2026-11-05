@@ -1760,14 +1760,23 @@ def _take_the_session_over(paths: AcPaths, args) -> None:
     global _TAKEN_OVER
     car = getattr(args, "car", None)
     track = getattr(args, "track", None)
-    if not car or not track or _TAKEN_OVER is not None:
+    if not car or not track:
         return
+    layout = getattr(args, "layout", "") or ""
+    if _TAKEN_OVER is not None:
+        if (
+            _TAKEN_OVER.request.car_id == car
+            and _TAKEN_OVER.request.track_id == track
+            and _TAKEN_OVER.request.layout == layout
+        ):
+            return
+        _give_the_session_back()
     override = SessionOverride(
         paths.documents_root,
         SessionRequest(
             car_id=car,
             track_id=track,
-            layout=getattr(args, "layout", "") or "",
+            layout=layout,
         ),
     )
     override.__enter__()
@@ -4653,6 +4662,7 @@ def cmd_agent(args: argparse.Namespace) -> int:
         laps=args.laps,
         car_index=args.car_index,
         wait_s=args.wait,
+        auto_launch=getattr(args, "launch", False),
         # Starting a session is the game's own dance -- the program finds the
         # game's window, brings it forward and drives its menu to Drive --
         # so the entry point supplies it and the tunnel asks for it.
@@ -4827,6 +4837,7 @@ def _agent_repl(paths: AcPaths, args: argparse.Namespace) -> int:
         laps=args.laps,
         car_index=car_index,
         wait_s=args.wait,
+        auto_launch=getattr(args, "launch", False),
         wait_for_session=lambda: _wait_for_the_session(
             rig.wait, paths, args.wait, car_index
         ),

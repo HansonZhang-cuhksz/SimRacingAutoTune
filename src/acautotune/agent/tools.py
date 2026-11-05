@@ -115,6 +115,8 @@ class Toolkit:
     #: waits for a session that is already running.
     wait_for_session: Callable[[], object] | None = None
     http: httpx.Client | None = None
+    auto_launch: bool = False
+    _started_game: bool = field(default=False, init=False)
     #: The request number the channel counts by, and the change waiting to
     #: be measured, if there is one.
     _request: int = field(default=0, init=False)
@@ -409,20 +411,38 @@ class Toolkit:
     def launch_session(self) -> dict[str, Any]:
         """Take the car for this car and track, waiting for the session to open.
 
-        The game has to be running with the session this run asked for: the
-        command starts it with --launch before the agent's loop begins. This
-        tool waits for the session and says the program is driving, so the
-        app in the game hands the car over.
+        The game has to be running with the session this run asked for. When
+        auto_launch is enabled, the program starts the game itself if it is not
+        already running. This tool waits for the session and says the program
+        is driving, so the app in the game hands the car over.
         """
         from ..reference.csp import public_state
         from ..reference.screen import the_game_window
 
         if public_state(self.car_index) is None and the_game_window() is None:
-            return {
-                "error": "the game is not running. Start the run with --launch so the "
-                "program starts the game itself, or start the game and press Drive "
-                "in the session this car and track were asked for"
-            }
+            if self.auto_launch:
+                from types import SimpleNamespace
+
+                from ..cli import _start_the_game_if_asked
+
+                args = SimpleNamespace(
+                    launch=True,
+                    car=self.car_id,
+                    track=self.track_id,
+                    layout=self.layout_id,
+                    car_index=self.car_index,
+                )
+                if not _start_the_game_if_asked(self.paths, args):
+                    return {
+                        "error": "could not start the game for this car and track"
+                    }
+                self._started_game = True
+            else:
+                return {
+                    "error": "the game is not running. Start the run with --launch so the "
+                    "program starts the game itself, or start the game and press Drive "
+                    "in the session this car and track were asked for"
+                }
         return self.take_the_session()
 
     def take_the_session(self) -> dict[str, Any]:
@@ -482,6 +502,17 @@ class Toolkit:
         """Let the car go, and stop saying the program is driving."""
         self._stop_the_heartbeat()
         self.rig.close()
+        if self._started_game:
+            from ..cli import (
+                _close_the_game_this_process_started,
+                _give_the_display_back,
+                _give_the_session_back,
+            )
+
+            _close_the_game_this_process_started()
+            _give_the_session_back()
+            _give_the_display_back()
+            self._started_game = False
 
     def _stop_the_heartbeat(self) -> None:
         """Stop the thread, and wait for it to stop.
@@ -1251,8 +1282,7 @@ _SCHEMAS: tuple[dict[str, Any], ...] = (
             "name": "launch_session",
             "description": (
                 "Wait for the game's session for this car and track and take the "
-                "car over, so stints can be driven. The game has to be running "
-                "already; the run's command starts it when asked to."
+                "car over, so stints can be driven. Starts the game session if not already running."
             ),
             "parameters": {"type": "object", "properties": {}},
         },
