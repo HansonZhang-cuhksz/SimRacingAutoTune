@@ -170,6 +170,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._start_optimize(body)
         elif url.path == "/api/chat":
             self._start_chat(body)
+        elif url.path == "/api/chat/reset":
+            self._reset_chat(body)
         elif url.path == "/api/profile":
             self._save_profile(body)
         elif url.path == "/api/profile/apply":
@@ -279,6 +281,12 @@ class _Handler(BaseHTTPRequestHandler):
         except TypeError:
             worker.start_agent_chat(self.state, _paths(), car, track_id, message)
         self._send_json({"started": True})
+
+    def _reset_chat(self, body: dict) -> None:
+        car = self._resolve_car(str(body.get("car", "")))
+        track_id, layout_id = self._parse_track(str(body.get("track", "")))
+        worker.reset_agent_chat(self.state, car, track_id, layout_id=layout_id)
+        self._send_json({"reset": True})
 
     def _get_chat_history(
         self, car: str, track_id: str, layout_id: str = ""

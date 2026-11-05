@@ -927,3 +927,57 @@ def test_a_parameter_stored_in_a_finer_unit_is_adopted_in_list_and_set(
     assert restored["restored"] == "CAMBER_LF"
     assert restored["stored_value"] == pytest.approx(-27.0)
 
+
+@pytest.mark.skipif(not HAS_Z4, reason="the game is not on this machine")
+def test_toolkit_cross_car_and_track_reading_and_restriction(z4) -> None:
+    toolkit = _toolkit(z4, FakeRig())
+    cars = toolkit.list_cars()
+    assert "cars" in cars
+    car_ids = [c["id"] for c in cars["cars"]]
+    assert "bmw_z4_gt3" in car_ids
+
+    tracks = toolkit.list_tracks()
+    assert "tracks" in tracks
+    track_ids = [t["id"] for t in tracks["tracks"]]
+    assert "magione" in track_ids
+
+    setups = toolkit.list_setups(car="bmw_z4_gt3", track="magione")
+    assert "profiles" in setups
+    assert setups["car"] == "bmw_z4_gt3"
+
+    other_car = "cadillac_ct5v_blackwing_c"
+    if other_car in car_ids:
+        params = toolkit.list_parameters(car=other_car)
+        assert "parameters" in params
+        keys = [p["key"] for p in params["parameters"]]
+        assert "PRESSURE_LF" in keys
+
+        setup = toolkit.get_current_setup(car=other_car)
+        assert "values" in setup
+
+    launch_err_car = toolkit.launch_session(car="ferrari_458")
+    assert "error" in launch_err_car
+    assert "restricted" in launch_err_car["error"]
+
+    launch_err_track = toolkit.launch_session(track="monza")
+    assert "error" in launch_err_track
+    assert "restricted" in launch_err_track["error"]
+
+    toolkit._launched = True
+    stint_err_car = toolkit.run_stint(laps=MIN_STINT_LAPS, car="ferrari_458")
+    assert "error" in stint_err_car
+    assert "restricted" in stint_err_car["error"]
+
+    stint_err_track = toolkit.run_stint(laps=MIN_STINT_LAPS, track="monza")
+    assert "error" in stint_err_track
+    assert "restricted" in stint_err_track["error"]
+
+    set_err = toolkit.set_parameter("PRESSURE_LF", 24.0, car="ferrari_458")
+    assert "error" in set_err
+    assert "live game adjustments only apply to the active car" in set_err["error"]
+
+    restore_err = toolkit.restore("PRESSURE_LF", 24.0, car="ferrari_458")
+    assert "error" in restore_err
+    assert "live game adjustments only apply to the active car" in restore_err["error"]
+
+

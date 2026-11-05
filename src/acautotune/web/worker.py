@@ -12,6 +12,7 @@ worker reports.
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from pathlib import Path
 
@@ -563,6 +564,35 @@ def _newest_log() -> Path | None:
 #: conversation is kept, because one that forgot what it did would do it
 #: again.
 _CONVERSATIONS: dict = {}
+
+
+def reset_agent_chat(
+    state: PageState,
+    car_id: str,
+    track_id: str,
+    layout_id: str = "",
+) -> None:
+    """Close and discard the conversation for this car and track, and clear history."""
+    key = (car_id, track_id, layout_id)
+    conversation = _CONVERSATIONS.pop(key, None)
+    if conversation is not None and hasattr(conversation, "toolkit"):
+        with contextlib.suppress(Exception):
+            conversation.toolkit.close()
+    track_tag = f"{track_id}__{layout_id}" if layout_id else (track_id or "generic")
+    transcript = (
+        _REPO_ROOT
+        / "var"
+        / "agent"
+        / f"web__{car_id}__{track_tag}.json"
+    )
+    if transcript.is_file():
+        with contextlib.suppress(OSError):
+            transcript.unlink()
+    with locked():
+        state.chat.said = []
+        state.chat.thinking = False
+        state.chat.car = ""
+        state.chat.track = ""
 
 
 def start_agent_chat(

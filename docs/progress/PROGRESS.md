@@ -5615,3 +5615,31 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
   - Added `test_cmd_sweep_refuses_fuel`.
 - **`tests/test_agent.py`**:
   - Added `test_fuel_changes_are_refused`.
+
+---
+
+## 2026-11-05 — Mechanic session reset and cross-car/track awareness
+
+### Context
+
+- Users needed a way in the Web UI sidebar to reset the mechanic agent session, remove persisted conversation history for the selected car and track, and restart cleanly.
+- When conversing with the mechanic agent, the agent needs awareness of other cars and tracks in the game installation to compare baseline parameters, suspension geometries, and saved setup profiles.
+- However, live game interactions (launching sessions, driving test stints, and adjusting in-game parameters) must be strictly confined to the currently active car and track session to avoid invalid game commands or session conflicts.
+
+### Changes Landed
+
+- **Web UI Session Reset**:
+  - Added a "Reset" button in `.chat-head` of the Web UI sidebar in [page.html](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/web/page.html).
+  - Implemented `POST /api/chat/reset` in [server.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/web/server.py).
+  - Added `reset_agent_chat` in [worker.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/web/worker.py) to discard in-memory conversation state, close active toolkits, remove persisted JSON transcripts (`var/agent/web__<car>__<track_tag>.json`), and reset the UI chat log.
+- **Cross-Car and Track Inspection Tools**:
+  - Added `list_cars()` and `list_tracks()` tools to [Toolkit](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/agent/tools.py) to discover content in the game installation.
+  - Added `list_setups(car, track)` to list saved profiles on disk for any car and track.
+  - Enhanced `list_parameters(car=None)` and `get_current_setup(car=None, track=None, profile=None)` to inspect and adapt parameter ranges and setups across cars.
+- **Session Protection and Execution Restriction**:
+  - Enforced strict active car/track guards on `launch_session`, `run_stint`, `set_parameter`, and `restore` in [Toolkit](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/agent/tools.py), refusing live session actions or adjustments targeted at any car or track other than the active session.
+  - Updated agent prompt in [conversation.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/agent/conversation.py) and tool function schemas to clarify cross-car reading vs active-session live test restrictions.
+- **Tests**:
+  - Added `test_toolkit_cross_car_and_track_reading_and_restriction` in [test_agent.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/tests/test_agent.py).
+  - Added `test_chat_reset_endpoint` in [test_the_gui.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/tests/test_the_gui.py).
+

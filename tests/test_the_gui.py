@@ -919,4 +919,26 @@ def test_run_global_optimize_end_to_end(tmp_path, monkeypatch) -> None:
     assert len(synced.values) > 0
 
 
+def test_chat_reset_endpoint(client) -> None:
+    from acautotune.web.worker import _REPO_ROOT
+
+    transcript = _REPO_ROOT / "var" / "agent" / "web__bmw_z4_gt3__magione.json"
+    transcript.parent.mkdir(parents=True, exist_ok=True)
+    transcript.write_text(
+        json.dumps({"messages": [{"role": "user", "content": "hi"}]}),
+        encoding="utf-8",
+    )
+    assert transcript.is_file()
+
+    status, body = _post(
+        client,
+        "/api/chat/reset",
+        {"car": "bmw_z4_gt3", "track": "magione"},
+    )
+    assert status == 200
+    assert body.get("reset") is True
+    assert not transcript.is_file()
+
+
+
 

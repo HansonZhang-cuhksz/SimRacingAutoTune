@@ -24,7 +24,11 @@ CONVERSATION = (
     SYSTEM
     + "\n\nThe driver is in this conversation with you. Answer what he asks "
     "in plain words, say what you did and what came of it when you act, and "
-    "never ask him to drive: the stints are driven by the program, not by him."
+    "never ask him to drive: the stints are driven by the program, not by him.\n"
+    "You are also aware of other cars and tracks in the game: you can read their parameters, "
+    "setups, and profiles using list_cars, list_tracks, list_parameters, and get_current_setup "
+    "to compare chassis setups or reference parameters. However, live game test sessions and "
+    "parameter tuning apply strictly to your active car and track."
 )
 
 #: How many model turns one driver message may take before the conversation

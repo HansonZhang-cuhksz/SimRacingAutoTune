@@ -365,9 +365,12 @@
 
   /* Chat */
   .chat-head {
-    padding: 16px;
+    padding: 12px 16px;
     border-bottom: 1px solid var(--line);
     font-size: 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
   }
   .chat-log {
     flex: 1;
@@ -485,7 +488,10 @@
   </div>
 
   <div class="side">
-    <div class="chat-head"><strong>Mechanic</strong></div>
+    <div class="chat-head">
+      <strong>Mechanic</strong>
+      <button id="chat-reset" class="ghost action-btn" style="padding: 2px 8px; font-size: 11px;" title="Reset session and clear history">Reset</button>
+    </div>
     <div class="chat-log" id="chat-log"></div>
     <div class="chat-input">
       <input id="chat-text" placeholder="the car pushes on turn-in...">
@@ -1227,6 +1233,30 @@ async function sendChat() {
 
 $("chat-send").onclick = sendChat;
 $("chat-text").onkeydown = e => { if (e.key === "Enter") sendChat(); };
+
+async function resetChat() {
+  const car = $("car").value;
+  const track = $("track").value;
+  if (!car || !track) return;
+  if (!confirm("Are you sure you want to reset this mechanic session and remove history?")) return;
+
+  const thinkingEl = $("chat-thinking");
+  if (thinkingEl) thinkingEl.remove();
+
+  try {
+    await postJSON("/api/chat/reset", { car, track });
+  } catch (err) {
+    // Ignore error
+  }
+
+  $("chat-log").innerHTML = "";
+  chatSaidCount = 0;
+  $("chat-text").disabled = false;
+  $("chat-send").disabled = false;
+  addMsg("mechanic", "Session reset. Conversation history cleared for this car and track.");
+}
+
+$("chat-reset").onclick = resetChat;
 
 async function poll() {
   try {

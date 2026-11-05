@@ -193,6 +193,9 @@ class Toolkit:
             "run_stint": self.run_stint,
             "web_search": self.web_search,
             "web_fetch": self.web_fetch,
+            "list_cars": self.list_cars,
+            "list_tracks": self.list_tracks,
+            "list_setups": self.list_setups,
         }
         method = methods.get(name)
         if method is None:
@@ -211,7 +214,10 @@ class Toolkit:
     # -- the car ----------------------------------------------------------
 
     def _stored_values(self) -> dict[str, float]:
-        current = self.get_current_setup()
+        return self._stored_values_for(self.car_id)
+
+    def _stored_values_for(self, car_id: str) -> dict[str, float]:
+        current = self.get_current_setup(car=car_id)
         values = current.get("values")
         if isinstance(values, dict):
             return {str(k).upper(): float(v) for k, v in values.items()}
@@ -223,9 +229,17 @@ class Toolkit:
         values: Mapping[str, float] | None = None,
     ) -> tuple[SetupParameter, float]:
         """The parameter in the unit the car's setup actually stores (`ADR-0064`)."""
-        parameter = self.spec.parameter(key)
+        return self._adopted_parameter_for(self.spec, key, values)
+
+    def _adopted_parameter_for(
+        self,
+        spec: CarSpec,
+        key: str,
+        values: Mapping[str, float] | None = None,
+    ) -> tuple[SetupParameter, float]:
+        parameter = spec.parameter(key)
         if values is None:
-            values = self._stored_values()
+            values = self._stored_values_for(spec.car_id)
         stored = values.get(parameter.key)
         if stored is None or parameter.is_legal(stored):
             return parameter, 1.0
@@ -246,13 +260,29 @@ class Toolkit:
         )
         return adopted, scale
 
-    def list_parameters(self) -> dict[str, Any]:
-        """Every adjustment the car declares, in the stored representation."""
-        values = self._stored_values()
+    def list_parameters(self, car: str | None = None) -> dict[str, Any]:
+        """Every adjustment the car declares, in the stored representation.
+
+        When car is omitted, reports the active car. An agent can specify another
+        car id to inspect its setup adjustments and compare chassis configurations.
+        """
+        target_car = (str(car).strip() if car else "") or self.car_id
+        if target_car == self.car_id:
+            spec = self.spec
+            values = self._stored_values()
+        else:
+            from ..ac.cars import CarDataError, read_car
+
+            try:
+                spec = read_car(self.paths.install_root, target_car)
+            except CarDataError as error:
+                return {"error": f"could not read parameters for car '{target_car}': {error}"}
+            values = self._stored_values_for(target_car)
+
         parameters = []
-        for key in self.spec.parameter_keys:
-            raw = self.spec.parameter(key)
-            parameter, scale = self._adopted_parameter(key, values)
+        for key in spec.parameter_keys:
+            raw = spec.parameter(key)
+            parameter, scale = self._adopted_parameter_for(spec, key, values)
             if parameter.stores_click_index:
                 stored_min, stored_max = 0, parameter.click_count - 1
             else:
@@ -271,27 +301,121 @@ class Toolkit:
             if scale != 1.0:
                 entry["stored_scale"] = scale
             parameters.append(entry)
-        return {"car": self.car_id, "parameters": parameters}
+        return {"car": target_car, "parameters": parameters}
 
-    def get_current_setup(self) -> dict[str, Any]:
-        """The setup the car is running right now, in stored values."""
-        published = channel.the_current_setup_for(self.car_id)
-        if published is not None:
-            return {"source": "the running game", "values": published}
-        last = last_setup_path(self.paths.setups_root, self.car_id)
-        if last is not None:
-            return {
-                "source": f"the driver's saved setup {last.name}",
-                "values": dict(read_setup(last).values),
-            }
+    def get_current_setup(
+        self,
+        car: str | None = None,
+        track: str | None = None,
+        profile: str | None = None,
+    ) -> dict[str, Any]:
+        """The setup the car is running right now, in stored values.
+
+        When car and track are omitted, returns the active car and track's setup.
+        Can specify other cars or tracks, or a specific profile name, to read configs.
+        """
+        target_car = (str(car).strip() if car else "") or self.car_id
+        target_track = (str(track).strip() if track else "") or self.track_id
+
+        if target_car == self.car_id and target_track == self.track_id and not profile:
+            published = channel.the_current_setup_for(self.car_id)
+            if published is not None:
+                return {
+                    "source": "the running game",
+                    "car": self.car_id,
+                    "track": self.track_id,
+                    "values": published,
+                }
+
         from ..ac.setups import default_setup
 
+        if profile:
+            prof_name = profile if profile.endswith(".ini") else f"{profile}.ini"
+            candidate1 = self.paths.setups_root / target_car / target_track / prof_name
+            candidate2 = self.paths.setups_root / target_car / "generic" / prof_name
+            target_path = candidate1 if candidate1.is_file() else (candidate2 if candidate2.is_file() else None)
+            if target_path is not None:
+                return {
+                    "source": f"the driver's saved setup {target_path.name}",
+                    "car": target_car,
+                    "track": target_track,
+                    "values": dict(read_setup(target_path).values),
+                }
+            return {"error": f"profile '{profile}' not found for car '{target_car}'"}
+
+        last = last_setup_path(self.paths.setups_root, target_car)
+        if last is not None and last.is_file():
+            return {
+                "source": f"the driver's saved setup {last.name}",
+                "car": target_car,
+                "track": target_track,
+                "values": dict(read_setup(last).values),
+            }
+
+        from ..ac.cars import CarDataError, read_car
+
+        try:
+            target_spec = (
+                self.spec
+                if target_car == self.car_id
+                else read_car(self.paths.install_root, target_car)
+            )
+            return {
+                "source": "car default declaration",
+                "car": target_car,
+                "track": target_track,
+                "values": dict(default_setup(target_spec).values),
+            }
+        except CarDataError as error:
+            return {"error": f"could not load setup for car '{target_car}': {error}"}
+
+    def list_cars(self) -> dict[str, Any]:
+        """List cars available in the game installation to discover other cars."""
+        from ..ac.catalog import Catalog
+
+        catalog = Catalog.load(self.paths.install_root)
         return {
-            "source": "car default declaration",
-            "values": dict(default_setup(self.spec).values),
+            "active_car": self.car_id,
+            "cars": [{"id": c.id, "name": c.name} for c in catalog.cars],
         }
 
-    def set_parameter(self, key: str, value: Any) -> dict[str, Any]:
+    def list_tracks(self) -> dict[str, Any]:
+        """List tracks and layouts available in the game installation to discover other tracks."""
+        from ..ac.catalog import Catalog
+
+        catalog = Catalog.load(self.paths.install_root)
+        return {
+            "active_track": self.track_id,
+            "active_layout": self.layout_id,
+            "tracks": [
+                {"id": t.id, "name": t.name, "layout": t.layout_id}
+                for t in catalog.tracks
+            ],
+        }
+
+    def list_setups(
+        self, car: str | None = None, track: str | None = None
+    ) -> dict[str, Any]:
+        """List saved setup profiles on disk for a car and track."""
+        target_car = (str(car).strip() if car else "") or self.car_id
+        target_track = (str(track).strip() if track else "") or self.track_id
+        car_dir = self.paths.setups_root / target_car
+        if not car_dir.is_dir():
+            return {"car": target_car, "track": target_track, "profiles": []}
+        profiles = []
+        track_dir = car_dir / target_track
+        if track_dir.is_dir():
+            for p in sorted(track_dir.glob("*.ini")):
+                profiles.append({"name": p.name, "folder": target_track})
+        gen_dir = car_dir / "generic"
+        if gen_dir.is_dir():
+            for p in sorted(gen_dir.glob("*.ini")):
+                profiles.append({"name": p.name, "folder": "generic"})
+        return {"car": target_car, "track": target_track, "profiles": profiles}
+
+    def set_parameter(
+        self, key: str, value: Any, car: str | None = None
+    ) -> dict[str, Any]:
         """Ask the in-game app to change one adjustment to one stored value.
 
         The value is checked against the car's own declaration before it is
@@ -299,6 +423,10 @@ class Toolkit:
         parameter takes a value inside its range, and anything else is
         refused rather than quietly moved to the nearest legal value.
         """
+        if car and str(car).strip() and str(car).strip() != self.car_id:
+            return {
+                "error": f"cannot adjust parameter on car '{car}': live game adjustments only apply to the active car '{self.car_id}'"
+            }
         wanted = str(key).strip().upper()
         if wanted == "FUEL":
             return {
@@ -366,7 +494,9 @@ class Toolkit:
         self._from_row = self._rows_now()
         return {"changed": wanted, **self._last_change, "answer": answer}
 
-    def restore(self, key: str, value: float) -> dict[str, Any]:
+    def restore(
+        self, key: str, value: float, car: str | None = None
+    ) -> dict[str, Any]:
         """Put one adjustment back to a value the car has already been measured on.
 
         This is the program's own act, not the model's: it is how a change
@@ -376,6 +506,10 @@ class Toolkit:
         and a value the car has already been measured on has nothing left to
         prove.
         """
+        if car and str(car).strip() and str(car).strip() != self.car_id:
+            return {
+                "error": f"cannot restore parameter on car '{car}': live game adjustments only apply to the active car '{self.car_id}'"
+            }
         wanted = str(key).strip().upper()
         if wanted == "FUEL":
             return {
@@ -408,7 +542,9 @@ class Toolkit:
             return {"error": f"the game refused the restore: {answer}"}
         return {"restored": wanted, "stored_value": float(value), "answer": answer}
 
-    def launch_session(self) -> dict[str, Any]:
+    def launch_session(
+        self, car: str | None = None, track: str | None = None
+    ) -> dict[str, Any]:
         """Take the car for this car and track, waiting for the session to open.
 
         The game has to be running with the session this run asked for. When
@@ -416,6 +552,14 @@ class Toolkit:
         already running. This tool waits for the session and says the program
         is driving, so the app in the game hands the car over.
         """
+        if car and str(car).strip() and str(car).strip() != self.car_id:
+            return {
+                "error": f"cannot launch test session for car '{car}': real game test sessions are restricted to the active car '{self.car_id}'"
+            }
+        if track and str(track).strip() and str(track).strip() != self.track_id:
+            return {
+                "error": f"cannot launch test session for track '{track}': real game test sessions are restricted to the active track '{self.track_id}'"
+            }
         from ..reference.csp import public_state
         from ..reference.screen import the_game_window
 
@@ -527,7 +671,12 @@ class Toolkit:
         self._stop_heartbeat.set()
         thread.join(timeout=HEARTBEAT_S * 3)
 
-    def run_stint(self, laps: int | None = None) -> dict[str, Any]:
+    def run_stint(
+        self,
+        laps: int | None = None,
+        car: str | None = None,
+        track: str | None = None,
+    ) -> dict[str, Any]:
         """Drive a stint and measure it: lap times and what the car did.
 
         The session is not started again. A stint measures the laps it drove
@@ -542,6 +691,14 @@ class Toolkit:
         steady laps the measurement gate kept, and the symptoms the
         behaviour shows, and it settles the waiting change.
         """
+        if car and str(car).strip() and str(car).strip() != self.car_id:
+            return {
+                "error": f"cannot run test stint for car '{car}': real game test sessions are restricted to the active car '{self.car_id}'"
+            }
+        if track and str(track).strip() and str(track).strip() != self.track_id:
+            return {
+                "error": f"cannot run test stint for track '{track}': real game test sessions are restricted to the active track '{self.track_id}'"
+            }
         if not self._launched:
             return {"error": "there is no session yet; call launch_session first"}
         count = self.laps if laps is None else int(laps)
@@ -1233,13 +1390,63 @@ _SCHEMAS: tuple[dict[str, Any], ...] = (
     {
         "type": "function",
         "function": {
+            "name": "list_cars",
+            "description": (
+                "List cars available in the game installation to discover other cars."
+            ),
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_tracks",
+            "description": (
+                "List tracks and layouts available in the game installation to discover other tracks."
+            ),
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_setups",
+            "description": (
+                "List saved setup profiles on disk for a car and track."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "car": {
+                        "type": "string",
+                        "description": "optional car id; defaults to the active car",
+                    },
+                    "track": {
+                        "type": "string",
+                        "description": "optional track id; defaults to the active track",
+                    },
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "list_parameters",
             "description": (
                 "List every adjustment the car declares: names, tabs, and the "
                 "stored representation each one takes (a whole click index, or a "
                 "physical value with its range and step)."
             ),
-            "parameters": {"type": "object", "properties": {}},
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "car": {
+                        "type": "string",
+                        "description": "optional car id; defaults to the active car",
+                    },
+                },
+            },
         },
     },
     {
@@ -1249,9 +1456,25 @@ _SCHEMAS: tuple[dict[str, Any], ...] = (
             "description": (
                 "The setup the car is running now, as stored values, from the "
                 "running game when it has published one and from the driver's "
-                "saved setup otherwise."
+                "saved setup otherwise. Can inspect other cars, tracks, or saved profiles."
             ),
-            "parameters": {"type": "object", "properties": {}},
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "car": {
+                        "type": "string",
+                        "description": "optional car id; defaults to the active car",
+                    },
+                    "track": {
+                        "type": "string",
+                        "description": "optional track id; defaults to the active track",
+                    },
+                    "profile": {
+                        "type": "string",
+                        "description": "optional saved profile name (e.g. 'fast.ini')",
+                    },
+                },
+            },
         },
     },
     {
@@ -1264,13 +1487,18 @@ _SCHEMAS: tuple[dict[str, Any], ...] = (
                 "representation list_parameters reports: whole clicks for a "
                 "click parameter, inside the range for a physical one; illegal "
                 "values are refused, not clamped. Only one change may wait to "
-                "be measured: run_stint settles it before the next change."
+                "be measured: run_stint settles it before the next change. "
+                "Live game adjustments can only be applied to the active car."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "key": {"type": "string", "description": "the adjustment's key"},
                     "value": {"type": "number", "description": "the stored value to set"},
+                    "car": {
+                        "type": "string",
+                        "description": "optional car id; can only match the active car",
+                    },
                 },
                 "required": ["key", "value"],
             },
@@ -1282,9 +1510,22 @@ _SCHEMAS: tuple[dict[str, Any], ...] = (
             "name": "launch_session",
             "description": (
                 "Wait for the game's session for this car and track and take the "
-                "car over, so stints can be driven. Starts the game session if not already running."
+                "car over, so stints can be driven. Starts the game session if not already running. "
+                "Real game sessions can only be launched for the active car and track."
             ),
-            "parameters": {"type": "object", "properties": {}},
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "car": {
+                        "type": "string",
+                        "description": "optional car id; can only match the active car",
+                    },
+                    "track": {
+                        "type": "string",
+                        "description": "optional track id; can only match the active track",
+                    },
+                },
+            },
         },
     },
     {
@@ -1296,7 +1537,8 @@ _SCHEMAS: tuple[dict[str, Any], ...] = (
                 "times the game counted, the steady laps the measurement kept, "
                 "and the symptoms the car's behaviour shows (balance per corner "
                 "phase, braking, ride). When a change is waiting, the session is "
-                "restarted first so the laps belong to this setup."
+                "restarted first so the laps belong to this setup. "
+                "Real game test stints can only be driven for the active car and track."
             ),
             "parameters": {
                 "type": "object",
@@ -1304,7 +1546,15 @@ _SCHEMAS: tuple[dict[str, Any], ...] = (
                     "laps": {
                         "type": "integer",
                         "description": f"how many laps to drive; at least {MIN_STINT_LAPS}",
-                    }
+                    },
+                    "car": {
+                        "type": "string",
+                        "description": "optional car id; can only match the active car",
+                    },
+                    "track": {
+                        "type": "string",
+                        "description": "optional track id; can only match the active track",
+                    },
                 },
             },
         },
