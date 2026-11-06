@@ -5719,3 +5719,26 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
 - **Tests**:
   - Added `test_streaming_sse_yields_tokens_and_tool_calls` in [test_agent.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/tests/test_agent.py).
   - Verified 91/91 tests pass across agent, preflight, and GUI test suites.
+
+
+---
+
+## 2026-11-06 — Independent scrolling for main profile area and mechanic sidebar
+
+### Context
+
+- Scrolling while hovering over the sidebar previously caused the entire browser viewport/page to scroll rather than scrolling the sidebar chat independently.
+- CSS Grid items defaulted to `min-height: auto`, expanding the `.app` container beyond `100vh` to fit tall setup profile tables and inspector grids.
+
+### Changes Landed
+
+- **Viewport and Grid Container Locking**:
+  - In [page.html](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/web/page.html), set `html, body` to `height: 100%; overflow: hidden;`.
+  - Locked `.app` to `grid-template-rows: 100vh; height: 100vh; max-height: 100vh; overflow: hidden;`.
+- **Independent Scrolling Panes**:
+  - Configured `.main` with `min-height: 0; height: 100%; overflow-y: auto; overflow-x: hidden;`, allowing car parameters and profiles to scroll on their own.
+  - Configured `.side` with `min-height: 0; height: 100%; max-height: 100%; overflow: hidden;`.
+  - Pinned `.chat-head` and `.chat-input` with `flex-shrink: 0`, and set `.chat-log` to `flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden;` for independent message scrolling.
+  - Added clean dark scrollbar styles.
+- **Tests**:
+  - Verified all 32 tests in [test_the_gui.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/tests/test_the_gui.py) pass.
