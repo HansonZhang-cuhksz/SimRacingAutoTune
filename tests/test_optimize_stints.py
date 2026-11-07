@@ -142,6 +142,18 @@ def test_cmd_optimize_drives_without_restarting_between_stints(
     assert len(step_events) >= 2, "must report step completion for baseline and proposal"
     assert "Stint 1 complete" in step_events[0][1]
 
+    # Must receive setup change notifications and stint history in thought events
+    thought_events = [str(e[1]) for e in progress_events if e[0] == "thought"]
+    assert any("Setup change applied:" in t for t in thought_events), (
+        "must report setup parameter changes in realtime thought messages"
+    )
+    assert any("Testing setup change in Stint 2" in t for t in thought_events), (
+        "must report active proposal setup change in realtime thought messages"
+    )
+    assert any("Stint 1 complete" in t for t in thought_events), (
+        "must persist completed stint results in realtime thought messages"
+    )
+
 
 def test_cmd_optimize_supports_multi_parameter_domain_without_single_change_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

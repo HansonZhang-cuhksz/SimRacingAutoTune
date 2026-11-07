@@ -2041,12 +2041,44 @@ def cmd_optimize(args: argparse.Namespace) -> int:
         # seen, so it would be applied when this run's session opens. Cleared
         # here so the only change in the car is the one this run asks for.
         channel.clear_setup_request()
+        on_progress = getattr(args, "on_progress", None)
+        stint_summaries: list[str] = []
+        latest_setup_change_msg = ""
+        latest_diagnosis_msg = ""
+        last_stint_label = "Stint 1 (baseline)"
+
+        def _update_thought() -> None:
+            if not callable(on_progress):
+                return
+            lines: list[str] = []
+            if latest_setup_change_msg:
+                lines.append(latest_setup_change_msg)
+            if latest_diagnosis_msg:
+                lines.append(latest_diagnosis_msg)
+            if stint_summaries:
+                lines.extend(stint_summaries[-4:])
+            if lines:
+                on_progress("thought", "\n".join(lines))
+
+        def _thought_progress(kind: str, value) -> None:
+            nonlocal latest_diagnosis_msg
+            if kind == "thought":
+                latest_diagnosis_msg = str(value)
+                _update_thought()
+            elif callable(on_progress):
+                on_progress(kind, value)
+
+        if callable(on_progress):
+            on_progress("stage", "Waiting for Assetto Corsa session...")
+            latest_setup_change_msg = f"Waiting for Assetto Corsa session ({args.car} at {args.track})..."
+            _update_thought()
+
         _wait_for_the_session(rig.wait, paths, args.wait, args.car_index)
 
         last_applied_changes = ()
 
         def apply(point):
-            nonlocal request, physical, last_applied_changes
+            nonlocal request, physical, last_applied_changes, latest_setup_change_msg
             diffs = space.changes(physical, point)
             last_applied_changes = diffs
             # Grouped axles and multi-parameter moves are applied in order:
@@ -2061,24 +2093,51 @@ def cmd_optimize(args: argparse.Namespace) -> int:
                     if answer is None or answer.get("result") not in {"applied", "ok"}:
                         raise SearchSpaceError(f"the game refused {key} = {change.after_stored}")
             physical = point
-
-        on_progress = getattr(args, "on_progress", None)
+            if diffs:
+                change_desc = ", ".join(
+                    f"{c.parameter}: {c.before_stored:g} -> {c.after_stored:g}" for c in diffs
+                )
+                latest_setup_change_msg = f"Setup change applied: {change_desc}"
+                if callable(on_progress):
+                    on_progress("stage", latest_setup_change_msg)
+                _update_thought()
 
         stint_index = 0
 
         def drive(point):
-            nonlocal previous_log, stint_index
+            nonlocal previous_log, stint_index, latest_setup_change_msg, last_stint_label
             stint_index += 1
             if point == space.baseline:
                 label = f"Stint {stint_index} (baseline)"
+                if last_applied_changes:
+                    restore_desc = ", ".join(
+                        f"{c.parameter}: {c.before_stored:g} -> {c.after_stored:g}"
+                        for c in last_applied_changes
+                    )
+                    latest_setup_change_msg = (
+                        f"Setup change applied (restored baseline): {restore_desc} — driving {label}"
+                    )
+                else:
+                    latest_setup_change_msg = (
+                        f"Driving {label} ({args.laps} laps) to measure reference pace and handling balance."
+                    )
             else:
                 diffs = last_applied_changes or space.changes(space.baseline, point)
-                desc = ", ".join(f"{c.parameter}={c.after_stored}" for c in diffs) if diffs else "proposal"
+                desc = ", ".join(f"{c.parameter}={c.after_stored:g}" for c in diffs) if diffs else "proposal"
                 label = f"Stint {stint_index} ({desc})"
+                step_desc = (
+                    ", ".join(f"{c.parameter}: {c.before_stored:g} -> {c.after_stored:g}" for c in diffs)
+                    if diffs
+                    else "proposal"
+                )
+                latest_setup_change_msg = f"Testing setup change in {label}: {step_desc}"
+
+            last_stint_label = label
 
             if callable(on_progress):
                 on_progress("stage", f"{label}: driving stint: {args.laps} laps on track...")
                 on_progress("lap", (0, args.laps))
+            _update_thought()
 
             def _on_lap(stint_lap, total_laps, session_lap):
                 if callable(on_progress):
@@ -2125,7 +2184,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
                 analysis,
                 paths,
                 args.track,
-                on_progress=on_progress,
+                on_progress=_thought_progress,
             )
             behaviour[point], predicted[point] = heard_by_the_car[:2]
             heard.append(
@@ -2169,8 +2228,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
                     console.print(
                         f"  [yellow]the change is refused: platform bottoming increased from {was.bottoming_events} to {now.bottoming_events}[/]"
                     )
-                    if callable(on_progress):
-                        on_progress("thought", f"Severe platform bottoming ({now.bottoming_events} strikes). Refusing proposal.")
+                    _thought_progress("thought", f"Severe platform bottoming ({now.bottoming_events} strikes). Refusing proposal.")
                     return "worse"
 
                 # 2. Tyre Thermal Gating: Excessive tyre crown overheating / middle excess
@@ -2180,8 +2238,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
                     console.print(
                         f"  [yellow]the change is refused: tyre crown overheating increased by {now_excess - was_excess:.1f} °C[/]"
                     )
-                    if callable(on_progress):
-                        on_progress("thought", f"Tyre center overheated by {now_excess - was_excess:.1f} °C. Refusing over-inflation.")
+                    _thought_progress("thought", f"Tyre center overheated by {now_excess - was_excess:.1f} °C. Refusing over-inflation.")
                     return "worse"
 
             if not signature or was is None or now is None:
@@ -2191,15 +2248,23 @@ def cmd_optimize(args: argparse.Namespace) -> int:
                 console.print(
                     f"  [yellow]the change is refused: {verdict.reason}[/]"
                 )
-                if callable(on_progress):
-                    on_progress("thought", f"The change didn't work as predicted: {verdict.reason}. Putting it back.")
+                _thought_progress("thought", f"The change didn't work as predicted: {verdict.reason}. Putting it back.")
                 return "worse"
             if verdict.confirmed or verdict.partly:
                 console.print(f"  [green]the change did what the rule said: {verdict.reason}[/]")
-                if callable(on_progress):
-                    on_progress("thought", f"Balance improved as predicted: {verdict.reason}.")
+                _thought_progress("thought", f"Balance improved as predicted: {verdict.reason}.")
                 return "better"
             return "unclear"
+
+        def _on_step(step_num, best, current):
+            summary = (
+                f"Stint {step_num} complete ({last_stint_label}): "
+                f"mean lap {current.mean_lap_s:.3f} s (best {best.mean_lap_s:.3f} s)"
+            )
+            stint_summaries.append(summary)
+            if callable(on_progress):
+                on_progress("step", summary)
+            _update_thought()
 
         artifact = optimize(
             space,
@@ -2233,14 +2298,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
                 # can be read afterwards.
                 "behaviour": heard,
             },
-            on_step=lambda step_num, best, current: (
-                on_progress(
-                    "step",
-                    f"Stint {step_num} complete: mean lap {current.mean_lap_s:.3f} s (best {best.mean_lap_s:.3f} s)",
-                )
-                if callable(on_progress)
-                else None
-            ),
+            on_step=_on_step,
         )
     except (SearchSpaceError, DriveError) as error:
         console.print(f"[red]optimization stopped: {error}[/]")
@@ -2443,6 +2501,11 @@ def _steer_the_search(
             "[dim]no corner names for this track, so the car's behaviour cannot be "
             "read; the search carries on by lap time alone[/]"
         )
+        if callable(on_progress):
+            on_progress(
+                "thought",
+                "Searching next setup candidate by lap time (no corner definitions for this track).",
+            )
         return None, ()
     report = measure_balance(telemetry, analysis, corners, spec.damper_zones)
     diagnosis = diagnose(report, analysis)

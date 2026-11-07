@@ -949,6 +949,13 @@ def test_chat_history_includes_model_info(client) -> None:
     assert len(body["chain"]) > 0
 
 
-
-
+def test_poll_loop_keeps_state_variable_in_scope(client) -> None:
+    conn = HTTPConnection("127.0.0.1", client.server_port)
+    conn.request("GET", "/")
+    response = conn.getresponse()
+    text = response.read().decode("utf-8")
+    conn.close()
+    assert response.status == 200
+    assert "async function poll() {\n  let s = null;\n  try {\n    s = await getJSON(\"/api/state\");" in text
+    assert "((s.run && s.run.running) || (s.chat && s.chat.thinking))" in text
 

@@ -5742,3 +5742,29 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
   - Added clean dark scrollbar styles.
 - **Tests**:
   - Verified all 32 tests in [test_the_gui.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/tests/test_the_gui.py) pass.
+
+
+---
+
+## 2026-11-07 — Fix Web UI polling crash and enable realtime setup change notifications during optimization
+
+### Context
+
+- During a 16-lap optimal setup search (`ferrari_458` at `ks_laguna_seca`), the Web UI status bar froze on `"Optimizer: Starting optimization from last.ini... Analyzing starting setup last.ini..."` and never showed setup change notifications.
+- Investigation revealed two root causes:
+  1. **Frontend `poll()` ReferenceError**: In [page.html](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/web/page.html), `const s = await getJSON("/api/state");` was scoped inside `try { ... }`, while `const pollDelay = (s && s.chat && s.chat.thinking) ? 250 : 1000;` was evaluated outside `try { ... }`. The first poll threw `ReferenceError: s is not defined` before `setTimeout(poll, pollDelay)`, permanently halting the polling loop.
+  2. **Missing setup change notifications and early return on tracks without corner definitions**: In [cli.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/cli.py), `apply(point)` never emitted an `on_progress` event when applying parameter changes, `_steer_the_search` returned early without updating `thought` when a track had no corner definitions (`overlays.ini`), and `on_step` only wrote to `stage` which was immediately overwritten (< 1 ms later) by the next stint's `drive()` stage update.
+
+### Changes Landed
+
+- **Frontend Polling Fix ([page.html](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/web/page.html))**:
+  - Declared `let s = null;` before the `try` block in `poll()` so `s` remains in scope when computing `pollDelay`.
+  - Updated `pollDelay` to poll every 250ms whenever `s.run.running` or `s.chat.thinking` is true.
+  - Added `white-space: pre-line;` to `.thought-bubble` so multi-line progress messages (active setup change, diagnosis/search reason, and recent stint summaries) render cleanly.
+- **Realtime Setup Change & Stint Progress Reporting ([cli.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/cli.py))**:
+  - Updated `apply(point)` in `cmd_optimize` to report applied parameter changes (`Setup change applied: <PARAM>: <before> -> <after>`) to both `stage` and `thought`.
+  - Updated `drive(point)` in `cmd_optimize` to update `thought` with the active stint's setup change (`Testing setup change in Stint N: <PARAM>: <before> -> <after>` or baseline restoration notice).
+  - Updated `_on_step` in `cmd_optimize` to retain the last 4 completed stint summaries (`Stint N complete (...): mean lap ... (best ...)`) in the `thought` message so completed stint times remain visible while the next stint drives.
+  - Updated `_steer_the_search` to emit a `thought` update (`Searching next setup candidate by lap time (no corner definitions for this track).`) when `corners` is empty.
+- **Tests**:
+  - Updated [test_optimize_stints.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/tests/test_optimize_stints.py) and [test_the_gui.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/tests/test_the_gui.py) to verify setup change notifications in `thought` events and the `poll()` scope fix.

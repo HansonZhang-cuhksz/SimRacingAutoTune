@@ -167,6 +167,7 @@
     color: #cfe2f7;
     font-size: 13px;
     line-height: 1.45;
+    white-space: pre-line;
   }
 
   /* Badges */
@@ -1306,8 +1307,9 @@ async function resetChat() {
 $("chat-reset").onclick = resetChat;
 
 async function poll() {
+  let s = null;
   try {
-    const s = await getJSON("/api/state");
+    s = await getJSON("/api/state");
     const card = $("run-card");
     const thoughtEl = $("run-thought");
 
@@ -1435,7 +1437,7 @@ async function poll() {
     // Network or server restart blip, ignore
   }
 
-  const pollDelay = (s && s.chat && s.chat.thinking) ? 250 : 1000;
+  const pollDelay = (s && ((s.run && s.run.running) || (s.chat && s.chat.thinking))) ? 250 : 1000;
   setTimeout(poll, pollDelay);
 }
 
