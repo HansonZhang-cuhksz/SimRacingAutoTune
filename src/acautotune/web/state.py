@@ -34,6 +34,7 @@ class RunState:
     done: bool = False
     thought: str = ""
     step: int = 0
+    stop_requested: bool = False
 
 
 @dataclass
@@ -73,6 +74,7 @@ class PageState:
                     "done": self.run.done,
                     "thought": self.run.thought,
                     "step": self.run.step,
+                    "stop_requested": self.run.stop_requested,
                 },
                 "chat": {
                     "thinking": self.chat.thinking,

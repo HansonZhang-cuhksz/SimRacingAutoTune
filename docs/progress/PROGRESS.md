@@ -5795,3 +5795,39 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
   - Added `--web` flag (`acautotune gui --web`) to retain the browser web server option.
 - **Testing**:
   - Added [test_the_local_gui.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/tests/test_the_local_gui.py) with 6 comprehensive tests verifying catalog discovery, legal bound parameter rendering, modification and validation, apply to game, poll state sync, and CLI argument parsing. All 6 tests pass in 1.18s.
+
+---
+
+## 2026-11-09 — Add "Stop searching optimal setup" button across local GUI and Web UI
+
+### Context
+
+- The user requested a "stop searching optimal setup" button. When clicked, it must immediately stop searching, stop the game test, and keep the current setup as the final result.
+
+### Changes Landed
+
+- **Optimizer Early Stop Mechanism ([optimizer.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/optimization/optimizer.py) & [run.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/optimization/run.py))**:
+  - Added `OptimizationUserStop` exception and optional `should_stop: Callable[[], bool] | None` predicate to `StructuredOptimizer` and `optimize()`.
+  - When `should_stop()` fires, `StructuredOptimizer.run()` breaks immediately out of evaluate/restore/proposal loops, keeps the best/current measurement as the result, and returns an `OptimizationRun`. If stopped before baseline completes, it writes `space.baseline` to `setup_path` (`autotune-result.ini`) and partial evidence.
+- **Game Test Termination ([session.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/reference/session.py) & [rig.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/reference/rig.py))**:
+  - Added `user_stopped: bool = False` to `DriveReport`.
+  - Passed `should_stop` into `drive_the_laps` and `Rig.drive`. When triggered, `drive_the_laps` immediately disengages autopilot with `channel.write_drive(False)` and returns `DriveReport(user_stopped=True)`.
+- **CLI & Cleanup Guarantees ([cli.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/cli.py))**:
+  - Checked `should_stop` and `report.user_stopped` in `drive(point)` to raise `OptimizationUserStop` and halt subsequent stints.
+  - Handled `OptimizationUserStop` in `cmd_optimize`, executing all cleanups in `finally:` (`channel.write_drive(False)`, `rig.close()`, session and video settings restoration byte-for-byte per R8 and R17) and exiting cleanly with code 0.
+- **Worker & State Management ([worker.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/web/worker.py) & [state.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/web/state.py))**:
+  - Added `stop_requested: bool` to `RunState` and exposed it in `PageState.snapshot()`.
+  - Added `worker.stop_optimize(state)` which sets `stop_requested = True`, stages message `"stopping search..."`, and calls `channel.write_drive(False)`.
+  - When stopped, `_run_global_optimize` ensures `autotune-result.ini` is synced to `target_ini` (`starting_profile`) and `last.ini` so Assetto Corsa keeps the final result, and transitions status to `"stopped: kept current setup"`.
+- **Native Desktop GUI ([app.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/gui/app.py))**:
+  - Added `self.btn_stop = ttk.Button(header, text="⏹ Stop searching", command=self._stop_optimize)`.
+  - Dynamically enabled while `state.run.running` is true and disabled otherwise. On click, stops the search, disengages the game stint, and updates UI status.
+- **Web UI & Server ([page.html](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/web/page.html) & [server.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/web/server.py))**:
+  - Added `#opt-stop-btn` ("⏹ Stop searching") to the optimizer status card `#run-card`, displayed when `run.running` is active.
+  - Added `POST /api/optimize/stop` route calling `worker.stop_optimize(self.state)`.
+- **Tests**:
+  - Added `test_desktop_gui_stop_button_interaction` in `tests/test_the_local_gui.py`.
+  - Added `test_stop_optimize_endpoint` in `tests/test_the_gui.py`.
+  - Added `test_drive_the_laps_stops_immediately_when_requested` in `tests/test_session.py`.
+  - Added `test_optimizer_stops_early_and_keeps_incumbent` and `test_optimize_run_stops_and_writes_result_setup` in `tests/test_optimizer.py`.
+  - All 52 tests across the test suite pass cleanly.

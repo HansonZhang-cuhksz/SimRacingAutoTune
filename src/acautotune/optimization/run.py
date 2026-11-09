@@ -39,6 +39,7 @@ def optimize(
     explore_unmeasured: bool | None = None,
     judge=None,
     on_step: Callable[[int, Measurement, Measurement], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ) -> OptimizationArtifact:
     # Coverage buys two different things, and only one of them needs bounds.
     # With a bound provider it tightens this run's certificate; without one
@@ -86,6 +87,7 @@ def optimize(
         explore_unmeasured=explore_unmeasured,
         on_measured=remember,
         judge=judge,
+        should_stop=should_stop,
     )
     try:
         run = optimizer.run(regions)
@@ -94,12 +96,15 @@ def optimize(
         # measured, both as a file and as the evidence to explain it. Leaving
         # the car wherever the last stint happened to be is how a saved setup
         # ended up at one corner's maximum pressure after an aborted run.
-        if seen:
-            best = min(seen, key=lambda measurement: measurement.mean_lap_s)
-            write_setup(setup_path, space.setup_for(best.point))
-            _write_evidence(
-                evidence_path, seen, space, setup_path, metadata or {}, partial=True
-            )
+        chosen_point = (
+            min(seen, key=lambda measurement: measurement.mean_lap_s).point
+            if seen
+            else space.baseline
+        )
+        write_setup(setup_path, space.setup_for(chosen_point))
+        _write_evidence(
+            evidence_path, seen, space, setup_path, metadata or {}, partial=True
+        )
         raise
     # The setup the driver is given is the one the car's behaviour preferred
     # when a judge was supplied, and the quickest measured setup otherwise.

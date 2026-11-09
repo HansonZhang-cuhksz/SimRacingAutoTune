@@ -275,7 +275,11 @@ class AcAutoTuneApp(tk.Tk):
         self.track_combo.grid(row=0, column=3, padx=(0, 16), sticky="w")
         self.track_combo.bind("<<ComboboxSelected>>", self._on_track_selected)
 
-        # Optimize Button
+        # Optimize & Stop Buttons
+        self.btn_stop = ttk.Button(header, text="⏹ Stop searching", command=self._stop_optimize)
+        self.btn_stop.pack(side="right", padx=(8, 0))
+        self.btn_stop.config(state="disabled")
+
         self.btn_optimize = ttk.Button(header, text="⚡ Find optimal setup", style="Accent.TButton", command=self._start_optimize)
         self.btn_optimize.pack(side="right", padx=(12, 0))
 
@@ -791,6 +795,7 @@ class AcAutoTuneApp(tk.Tk):
         starting_folder = self.current_profile_folder or track
 
         self.btn_optimize.config(state="disabled")
+        self.btn_stop.config(state="normal")
         self.lbl_run_stage.config(text=f"Optimizer: Starting optimization from {starting_profile}...", fg=ACCENT)
         self.lbl_run_count.config(text="")
         self.lbl_run_result.config(text="")
@@ -805,6 +810,12 @@ class AcAutoTuneApp(tk.Tk):
             starting_profile=starting_profile,
             starting_folder=starting_folder,
         )
+
+    def _stop_optimize(self) -> None:
+        self.btn_stop.config(state="disabled")
+        self.lbl_run_stage.config(text="Optimizer: Stopping search...", fg=ACCENT)
+        self.lbl_run_thought.config(text="Stopping game test and keeping current setup as final result...")
+        worker.stop_optimize(self.state)
 
     # -------------------------------------------------------------------------
     # Mechanic Assistant Chat
@@ -892,6 +903,7 @@ class AcAutoTuneApp(tk.Tk):
         if run.running:
             self.run_was_active = True
             self.btn_optimize.config(state="disabled")
+            self.btn_stop.config(state="disabled" if run.stop_requested else "normal")
             self.lbl_run_stage.config(text=f"Optimizer: {run.stage or 'in progress'}", fg=ACCENT)
             self.lbl_run_count.config(text=f" — {run.counted} laps counted" if run.counted else "")
             self.lbl_run_result.config(text="")
@@ -902,6 +914,7 @@ class AcAutoTuneApp(tk.Tk):
 
         else:
             self.btn_optimize.config(state="normal")
+            self.btn_stop.config(state="disabled")
             if self.run_was_active:
                 self.run_was_active = False
                 self._refresh_profiles()

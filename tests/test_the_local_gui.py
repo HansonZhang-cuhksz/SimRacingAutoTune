@@ -169,3 +169,26 @@ def test_cli_gui_command_defaults_to_local_gui(monkeypatch: pytest.MonkeyPatch) 
     code = cli.main(["gui", "--web"])
     assert code == 0
     assert called == ["web"]
+
+
+def test_desktop_gui_stop_button_interaction(app: AcAutoTuneApp) -> None:
+    # Initially idle: optimize button is normal, stop button is disabled
+    with locked():
+        app.state.run.running = False
+        app.state.run.stop_requested = False
+    app._poll_state()
+    assert str(app.btn_stop["state"]) == "disabled"
+    assert str(app.btn_optimize["state"]) == "normal"
+
+    # When optimization starts: stop button is enabled, optimize button is disabled
+    with locked():
+        app.state.run.running = True
+        app.state.run.stage = "Stint 1 (baseline)"
+    app._poll_state()
+    assert str(app.btn_stop["state"]) == "normal"
+    assert str(app.btn_optimize["state"]) == "disabled"
+
+    # User clicks stop button: invokes _stop_optimize
+    app._stop_optimize()
+    assert app.state.run.stop_requested is True
+    assert "stopping" in app.lbl_run_stage.cget("text").lower()

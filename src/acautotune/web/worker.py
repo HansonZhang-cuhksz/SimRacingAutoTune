@@ -97,6 +97,21 @@ def start_global_optimize(
     thread.start()
 
 
+def stop_optimize(state: PageState) -> None:
+    """Request the active optimization run and game test to stop."""
+    from acautotune.reference import channel
+
+    with locked():
+        state.run.stop_requested = True
+        if state.run.running:
+            state.run.stage = "stopping search..."
+            state.run.thought = "Stop requested by user. Terminating game stint and saving current setup..."
+    try:
+        channel.write_drive(False)
+    except Exception:
+        pass
+
+
 def _build_the_envelope(
     paths, car_id: str, track_id: str, layout_id: str = ""
 ) -> Path | None:
@@ -312,6 +327,7 @@ def _run_global_optimize(
             car_index=0,
             launch=True,
             on_progress=on_progress,
+            should_stop=lambda: bool(state.run.stop_requested),
         )
         from io import StringIO
 
@@ -326,6 +342,42 @@ def _run_global_optimize(
             result = cmd_optimize(args)
         finally:
             cli.console = old_console
+        if state.run.stop_requested:
+            res_ini = paths.setups_root / car_id / track_id / "autotune-result.ini"
+            if res_ini.is_file():
+                if starting_profile:
+                    target_ini = paths.setups_root / car_id / (starting_folder or track_id) / (
+                        starting_profile if starting_profile.endswith(".ini") else f"{starting_profile}.ini"
+                    )
+                    try:
+                        import shutil
+                        shutil.copyfile(res_ini, target_ini)
+                    except Exception:
+                        pass
+                last_ini = paths.setups_root / car_id / track_id / "last.ini"
+                try:
+                    import shutil
+                    shutil.copyfile(res_ini, last_ini)
+                except Exception:
+                    pass
+            evidence_path = (
+                _REPO_ROOT
+                / "var"
+                / "optimization"
+                / f"{car_id}__{track_id}.json"
+            )
+            with locked():
+                state.run.stage = "stopped: kept current setup"
+                state.run.thought = "Search stopped by user. Current setup kept as final result."
+                if evidence_path.is_file():
+                    try:
+                        ev = json.loads(evidence_path.read_text(encoding="utf-8"))
+                        inc = ev.get("incumbent", {})
+                        if "mean_lap_s" in inc:
+                            state.run.best_s = inc.get("mean_lap_s")
+                    except Exception:
+                        pass
+            return
         if result != 0:
             lines = [line.strip() for line in capture.getvalue().splitlines() if line.strip()]
             cleanup_prefixes = (
@@ -372,6 +424,7 @@ def _run_global_optimize(
         with locked():
             state.run.running = False
             state.run.done = True
+            state.run.stop_requested = False
 
 
 def _run_sweep(
@@ -501,6 +554,8 @@ def _optimize(
         previous = None
         best_s = None
         for index, value in enumerate(values, start=1):
+            if state.run.stop_requested:
+                break
             with locked():
                 state.run.stage = f"value {index} of {len(values)}: {key} = {value:g}"
             changed = set_physical(spec, base, key, value)
@@ -522,9 +577,20 @@ def _optimize(
                 0,
             )
             try:
-                report = rig.drive(laps, _telemetry_folder(), before, restart_expected=False)
+                report = rig.drive(
+                    laps,
+                    _telemetry_folder(),
+                    before,
+                    restart_expected=False,
+                    should_stop=lambda: bool(state.run.stop_requested),
+                )
             except TypeError:
-                report = rig.drive(laps, _telemetry_folder(), before)
+                try:
+                    report = rig.drive(laps, _telemetry_folder(), before, restart_expected=False)
+                except TypeError:
+                    report = rig.drive(laps, _telemetry_folder(), before)
+            if state.run.stop_requested or getattr(report, "user_stopped", False):
+                break
             with locked():
                 state.run.counted = len(report.laps)
             if not report.laps:

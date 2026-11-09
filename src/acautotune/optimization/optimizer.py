@@ -16,6 +16,10 @@ from .search import (
 from .telemetry import UnmeasurableSession
 
 
+class OptimizationUserStop(Exception):
+    """Raised when the user requests an early stop of the optimization search."""
+
+
 @dataclass(frozen=True)
 class Prediction:
     """A model prediction used to choose the next expensive evaluation."""
@@ -159,6 +163,7 @@ class StructuredOptimizer:
         explore_unmeasured: bool = False,
         on_measured=None,
         judge=None,
+        should_stop: Callable[[], bool] | None = None,
     ) -> None:
         if max_evaluations < 1:
             raise SearchSpaceError("the search budget must include the baseline")
@@ -185,6 +190,7 @@ class StructuredOptimizer:
         #: not by the stopwatch. It returns "better", "worse" or "unclear";
         #: unclear falls back to the lap time, and None means lap time only.
         self.judge = judge
+        self.should_stop = should_stop
 
     def _next_proposal(
         self,
@@ -222,6 +228,8 @@ class StructuredOptimizer:
             did produce — measured on this machine, one such stint aborted a
             run that had already measured five.
             """
+            if callable(self.should_stop) and self.should_stop():
+                raise OptimizationUserStop("optimization stopped by user")
             try:
                 measured = self.evaluator(point)
             except UnmeasurableSession as error:
@@ -265,113 +273,131 @@ class StructuredOptimizer:
             if physical_point == point:
                 return
             for transition in self.space.transitions_from(physical_point, point):
+                if callable(self.should_stop) and self.should_stop():
+                    break
                 evaluate(transition.after)
                 physical_point = transition.after
             restorations.append(point)
 
-        for pass_index in range(1, self.max_passes + 1):
-            improved_in_pass = False
-            if pass_index == 1:
-                stages_to_run = self.space.stages
-            else:
-                stages_to_run = (
-                    tuple(s for s in (1, 3) if s in self.space.stages)
-                    or self.space.stages
-                )
-
-            for stage in stages_to_run:
-                stalled = 0
-                while len(measurements_by_point) < self.max_evaluations:
-                    restore(current)
-                    proposal = self._next_proposal(current, stage, seen)
-                    if proposal is None:
-                        break
-                    proposals.append(proposal)
-                    measured = evaluate(proposal.point)
-                    physical_point = proposal.point
-                    if measured is None:
-                        # The stint was driven and cannot be measured. The change
-                        # is in the car, so the next proposal is ranked from where
-                        # it now is, and the attempt counts as one that taught the
-                        # search nothing.
-                        seen.add(proposal.point)
-                        stalled += 1
-                        if stalled >= self.max_non_improving_per_stage:
-                            break
-                        continue
-                    seen.add(measured.point)
-                    measurements_by_point[measured.point] = measured
-                    _observe_prediction_model(self.predictor, measured)
-                    if self.on_measured is not None:
-                        self.on_measured(measured)
-
-                    verdict = (
-                        self.judge(current, measured.point)
-                        if self.judge is not None
-                        else "unclear"
-                    )
-                    if verdict == "worse":
-                        # The car did what the rule said it would not. That is a
-                        # falsified hypothesis, and it is refused whatever the
-                        # stopwatch says: a lap time that improved while the
-                        # behaviour went the wrong way is a lap the driver or the
-                        # conditions produced, not the setup.
-                        stalled += 1
-                        if stalled >= self.max_non_improving_per_stage:
-                            break
-                        continue
-                    improved = (
-                        verdict == "better"
-                        if verdict != "unclear"
-                        else measured.mean_lap_s < current_measurement.mean_lap_s
-                    )
-                    if improved:
-                        current = measured.point
-                        current_measurement = measured
-                        stalled = 0
-                        improved_in_pass = True
-                    else:
-                        stalled += 1
-                        if stalled >= self.max_non_improving_per_stage:
-                            break
-
-                restore(current)
-                if len(measurements_by_point) >= self.max_evaluations:
+        try:
+            for pass_index in range(1, self.max_passes + 1):
+                if callable(self.should_stop) and self.should_stop():
                     break
+                improved_in_pass = False
+                if pass_index == 1:
+                    stages_to_run = self.space.stages
+                else:
+                    stages_to_run = (
+                        tuple(s for s in (1, 3) if s in self.space.stages)
+                        or self.space.stages
+                    )
 
-            if len(measurements_by_point) >= self.max_evaluations or not improved_in_pass:
-                break
-
-        measurements = list(measurements_by_point.values())
-        if self.explore_unmeasured:
-            # The staged loop stops when improvements dry up, and a budget
-            # raised past that point used to go unspent (the tightness study
-            # measured exactly this). What the certificate needs priced is
-            # the far, unmeasured grid, so the leftover budget goes there:
-            # the farthest unmeasured setup from everything already measured
-            # is reached through the ordered one-change path, measured, and
-            # the next farthest point is picked from the enlarged set.
-            while len(measurements_by_point) < self.max_evaluations:
-                target = _farthest_unmeasured(self.space, set(measurements_by_point))
-                if target is None:
-                    break
-                for transition in self.space.transitions_from(physical_point, target):
-                    if len(measurements_by_point) >= self.max_evaluations:
+                for stage in stages_to_run:
+                    if callable(self.should_stop) and self.should_stop():
                         break
-                    measured = evaluate(transition.after)
-                    physical_point = transition.after
-                    if measured is None:
-                        # Driven, not measurable. The car is on this setup, so
-                        # the path continues from it.
-                        continue
-                    if measured.point in measurements_by_point:
-                        restorations.append(measured.point)
-                    else:
+                    stalled = 0
+                    while len(measurements_by_point) < self.max_evaluations:
+                        if callable(self.should_stop) and self.should_stop():
+                            raise OptimizationUserStop("optimization stopped by user")
+                        restore(current)
+                        proposal = self._next_proposal(current, stage, seen)
+                        if proposal is None:
+                            break
+                        proposals.append(proposal)
+                        measured = evaluate(proposal.point)
+                        physical_point = proposal.point
+                        if measured is None:
+                            # The stint was driven and cannot be measured. The change
+                            # is in the car, so the next proposal is ranked from where
+                            # it now is, and the attempt counts as one that taught the
+                            # search nothing.
+                            seen.add(proposal.point)
+                            stalled += 1
+                            if stalled >= self.max_non_improving_per_stage:
+                                break
+                            continue
+                        seen.add(measured.point)
                         measurements_by_point[measured.point] = measured
                         _observe_prediction_model(self.predictor, measured)
                         if self.on_measured is not None:
                             self.on_measured(measured)
-            restore(current)
+
+                        verdict = (
+                            self.judge(current, measured.point)
+                            if self.judge is not None
+                            else "unclear"
+                        )
+                        if verdict == "worse":
+                            # The car did what the rule said it would not. That is a
+                            # falsified hypothesis, and it is refused whatever the
+                            # stopwatch says: a lap time that improved while the
+                            # behaviour went the wrong way is a lap the driver or the
+                            # conditions produced, not the setup.
+                            stalled += 1
+                            if stalled >= self.max_non_improving_per_stage:
+                                break
+                            continue
+                        improved = (
+                            verdict == "better"
+                            if verdict != "unclear"
+                            else measured.mean_lap_s < current_measurement.mean_lap_s
+                        )
+                        if improved:
+                            current = measured.point
+                            current_measurement = measured
+                            stalled = 0
+                            improved_in_pass = True
+                        else:
+                            stalled += 1
+                            if stalled >= self.max_non_improving_per_stage:
+                                break
+
+                    restore(current)
+                    if len(measurements_by_point) >= self.max_evaluations:
+                        break
+
+                if len(measurements_by_point) >= self.max_evaluations or not improved_in_pass:
+                    break
+        except OptimizationUserStop:
+            pass
+
+        measurements = list(measurements_by_point.values())
+        if self.explore_unmeasured and not (callable(self.should_stop) and self.should_stop()):
+            try:
+                # The staged loop stops when improvements dry up, and a budget
+                # raised past that point used to go unspent (the tightness study
+                # measured exactly this). What the certificate needs priced is
+                # the far, unmeasured grid, so the leftover budget goes there:
+                # the farthest unmeasured setup from everything already measured
+                # is reached through the ordered one-change path, measured, and
+                # the next farthest point is picked from the enlarged set.
+                while len(measurements_by_point) < self.max_evaluations:
+                    if callable(self.should_stop) and self.should_stop():
+                        break
+                    target = _farthest_unmeasured(self.space, set(measurements_by_point))
+                    if target is None:
+                        break
+                    for transition in self.space.transitions_from(physical_point, target):
+                        if callable(self.should_stop) and self.should_stop():
+                            break
+                        if len(measurements_by_point) >= self.max_evaluations:
+                            break
+                        measured = evaluate(transition.after)
+                        physical_point = transition.after
+                        if measured is None:
+                            # Driven, not measurable. The car is on this setup, so
+                            # the path continues from it.
+                            continue
+                        if measured.point in measurements_by_point:
+                            restorations.append(measured.point)
+                        else:
+                            measurements_by_point[measured.point] = measured
+                            _observe_prediction_model(self.predictor, measured)
+                            if self.on_measured is not None:
+                                self.on_measured(measured)
+                restore(current)
+            except OptimizationUserStop:
+                pass
 
         measurements = list(measurements_by_point.values())
         incumbent = min(measurements, key=lambda measurement: measurement.mean_lap_s)

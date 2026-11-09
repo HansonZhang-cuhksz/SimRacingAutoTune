@@ -122,6 +122,7 @@ class DriveReport:
     best_ms: int = 0
     connected: bool = False
     stopped: bool = False
+    user_stopped: bool = False
     log: Path | None = None
     #: How many times the session was started again because the car stopped.
     #:
@@ -394,6 +395,7 @@ def drive_the_laps(
     restart_expected: bool = True,
     on_menu: object | None = None,
     on_lap: object | None = None,
+    should_stop: object | None = None,
 ) -> DriveReport:
     """Wait for the game to count the laps, and give their times back.
 
@@ -437,6 +439,15 @@ def drive_the_laps(
     last_menu_at = started
 
     while True:
+        if callable(should_stop) and should_stop():
+            report.laps = watcher.lap_times_ms[-laps:] if watcher.lap_times_ms else []
+            report.best_ms = min(report.laps) if report.laps else 0
+            report.connected = True
+            report.stopped = True
+            report.user_stopped = True
+            report.log = watcher.path
+            channel.write_drive(False)
+            return report
         watcher.read()
         channel.keep_driving()
         if restart_expected and previous_log is not None and watcher.path == previous_log:

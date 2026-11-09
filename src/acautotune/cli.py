@@ -1931,6 +1931,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
         tightest_region_bounds,
     )
     from .optimization.guided import DiagnosisGuidedPredictor
+    from .optimization.optimizer import OptimizationUserStop
     from .optimization.predictor import PhysicsPrior
     from .optimization.pricing import make_pricer
     from .optimization.reference import ReferenceError, measure_reference
@@ -2027,6 +2028,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     if not _start_the_game_if_asked(paths, args):
         rig.close()
         return 1
+    should_stop = getattr(args, "should_stop", None)
     request = 0
     physical = space.baseline
     previous_log = None
@@ -2111,6 +2113,8 @@ def cmd_optimize(args: argparse.Namespace) -> int:
 
         def drive(point):
             nonlocal previous_log, stint_index, latest_setup_change_msg, last_stint_label
+            if callable(should_stop) and should_stop():
+                raise OptimizationUserStop("optimization stopped by user")
             stint_index += 1
             if point == space.baseline:
                 label = f"Stint {stint_index} (baseline)"
@@ -2159,9 +2163,21 @@ def cmd_optimize(args: argparse.Namespace) -> int:
                     previous_log,
                     restart_expected=False,
                     on_lap=_on_lap,
+                    should_stop=should_stop,
                 )
             except TypeError:
-                report = rig.drive(args.laps, _telemetry_folder(), previous_log)
+                try:
+                    report = rig.drive(
+                        args.laps,
+                        _telemetry_folder(),
+                        previous_log,
+                        restart_expected=False,
+                        on_lap=_on_lap,
+                    )
+                except TypeError:
+                    report = rig.drive(args.laps, _telemetry_folder(), previous_log)
+            if (callable(should_stop) and should_stop()) or getattr(report, "user_stopped", False):
+                raise OptimizationUserStop("optimization stopped by user")
             log = report.log if report.log is not None else _newest_log(paths)
             if log is None:
                 raise SearchSpaceError("the bridge wrote no telemetry log")
@@ -2290,6 +2306,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             # and no exploration means evidence too sparse to validate one.
             explore_unmeasured=bool(getattr(args, "envelope", False) or sensitivity_path),
             judge=judge,
+            should_stop=should_stop,
             metadata={
                 "track_id": args.track,
                 "driver": "project_reference_ai",
@@ -2305,6 +2322,9 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             },
             on_step=_on_step,
         )
+    except OptimizationUserStop as stop_err:
+        console.print(f"[yellow]optimization stopped by user: {stop_err}[/]")
+        return 0
     except (SearchSpaceError, DriveError) as error:
         console.print(f"[red]optimization stopped: {error}[/]")
         return 1

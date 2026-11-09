@@ -62,7 +62,7 @@ def the_game(index: int = 0) -> Rig:
             index, timeout_s=timeout_s, hint=hint
         ),
         restart=control.restart,
-        drive=lambda laps, folder, previous, restart_expected=True, on_lap=None: drive_the_laps(
+        drive=lambda laps, folder, previous, restart_expected=True, on_lap=None, should_stop=None: drive_the_laps(
             laps,
             folder,
             previous_log=previous,
@@ -76,6 +76,7 @@ def the_game(index: int = 0) -> Rig:
             restart=control.restart,
             on_menu=press_drive,
             on_lap=on_lap,
+            should_stop=should_stop,
         ),
         ask=ask_for_the_setup_change,
         close=control.close,

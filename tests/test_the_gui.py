@@ -71,6 +71,17 @@ def test_the_page_is_served(client) -> None:
     assert response.status == 200
     assert "ACAutoTune" in text
     assert "Find optimal setup" in text
+    assert "opt-stop-btn" in text
+    assert "Stop searching" in text
+
+
+def test_stop_optimize_endpoint(client) -> None:
+    code, body = _post(client, "/api/optimize/stop", {})
+    assert code == 200
+    assert body.get("ok") is True
+
+    _, s = _get(client, "/api/state")
+    assert s["run"]["stop_requested"] is True
 
 
 def test_the_cars_and_tracks_come_from_the_game(client) -> None:

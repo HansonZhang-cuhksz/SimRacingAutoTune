@@ -157,3 +157,68 @@ def test_judge_rejection_overrules_faster_lap_time() -> None:
     # The proposal (2.0, 1.0) was rejected by the judge despite being faster; chosen remains baseline
     assert run.chosen.point.values == (1.0, 1.0)
 
+
+def test_optimizer_stops_early_and_keeps_incumbent() -> None:
+    space = _space()
+    calls = []
+
+    def evaluate(point) -> Measurement:
+        calls.append(point)
+        # baseline (1.0, 1.0) is 70.0s, next point is 69.0s
+        lap_time = 70.0 if point.values == (1.0, 1.0) else 69.0
+        return Measurement(point, lap_time, 0.01, laps=8, confidence=0.99)
+
+    # Stop after evaluating 2 points (baseline + 1 proposal)
+    run = StructuredOptimizer(
+        space,
+        lambda point: Prediction(69.0, 0.01),
+        evaluate,
+        max_evaluations=10,
+        should_stop=lambda: len(calls) >= 2,
+    ).run()
+
+    # Early stop succeeded: did not evaluate all 10
+    assert len(run.measurements) == 2
+    assert run.incumbent.mean_lap_s == 69.0
+
+
+def test_optimize_run_stops_and_writes_result_setup(tmp_path: Path, monkeypatch) -> None:
+    from acautotune.optimization.run import optimize
+    from acautotune.ac.setups import read_setup
+
+    space = _space()
+    setup_file = tmp_path / "autotune-result.ini"
+    evidence_file = tmp_path / "evidence.json"
+    calls = []
+
+    def objective(point):
+        return 70.0 if point.values == (1.0, 1.0) else 68.5
+
+    monkeypatch.setattr(
+        "acautotune.optimization.session.measurement_from_session",
+        lambda point, _session, confidence: Measurement(point, objective(point), 0.01, 8, confidence),
+    )
+
+    def apply(point):
+        pass
+
+    def drive(point):
+        calls.append(point)
+        return object()
+
+    artifact = optimize(
+        space,
+        apply_setup=apply,
+        drive_session=drive,
+        predictor=lambda p: Prediction(69.0, 0.01),
+        setup_path=setup_file,
+        evidence_path=evidence_file,
+        max_evaluations=10,
+        should_stop=lambda: len(calls) >= 2,
+    )
+
+    assert setup_file.is_file()
+    assert evidence_file.is_file()
+    saved_setup = read_setup(setup_file)
+    assert len(saved_setup.values) > 0
+

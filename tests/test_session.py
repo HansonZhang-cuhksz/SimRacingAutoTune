@@ -100,3 +100,19 @@ def test_drive_the_laps_drives_menu_when_car_has_not_moved(
         )
 
     assert "driven" in menu_called
+
+
+def test_drive_the_laps_stops_immediately_when_requested(tmp_path: Path) -> None:
+    folder = tmp_path / "telemetry"
+    folder.mkdir()
+    log = folder / "ac-test.csv"
+    _log(log, [_row(0.0, 0, 0)])
+
+    report = drive_the_laps(
+        5,
+        folder,
+        poll_s=0.001,
+        should_stop=lambda: True,
+    )
+    assert report.stopped is True
+    assert report.user_stopped is True

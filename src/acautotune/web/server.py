@@ -168,6 +168,8 @@ class _Handler(BaseHTTPRequestHandler):
         body = self._read_body()
         if url.path == "/api/optimize":
             self._start_optimize(body)
+        elif url.path == "/api/optimize/stop":
+            self._stop_optimize()
         elif url.path == "/api/chat":
             self._start_chat(body)
         elif url.path == "/api/chat/reset":
@@ -253,6 +255,10 @@ class _Handler(BaseHTTPRequestHandler):
             except TypeError:
                 worker.start_global_optimize(self.state, _paths(), car, track_id, laps)
         self._send_json({"started": True})
+
+    def _stop_optimize(self) -> None:
+        worker.stop_optimize(self.state)
+        self._send_json({"ok": True, "stage": "stopping"})
 
     def _start_chat(self, body: dict) -> None:
         with locked():

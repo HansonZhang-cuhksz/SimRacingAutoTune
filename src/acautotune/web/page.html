@@ -472,8 +472,11 @@
     </div>
 
     <div class="card run-live" id="run-card" style="display:none">
-      <div class="status">Optimizer: <span class="stage" id="run-stage"></span>
-        <span id="run-count"></span></div>
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div class="status">Optimizer: <span class="stage" id="run-stage"></span>
+          <span id="run-count"></span></div>
+        <button id="opt-stop-btn" class="ghost action-btn" style="border-color:#e06c75; color:#e06c75; display:none; padding:3px 10px; font-size:12px;" onclick="stopOptimize()">⏹ Stop searching</button>
+      </div>
       <div id="run-thought" class="thought-bubble" style="display:none"></div>
       <div class="status" id="run-result" style="margin-top: 6px;"></div>
     </div>
@@ -1092,6 +1095,17 @@ window.startOptimize = async (profileName, folder) => {
   }
 };
 
+window.stopOptimize = async () => {
+  const btn = $("opt-stop-btn");
+  if (btn) btn.disabled = true;
+  $("run-stage").textContent = "Stopping search...";
+  const r = await postJSON("/api/optimize/stop", {});
+  if (r.error) {
+    addMsg("mechanic", "Stop failed: " + r.error);
+    if (btn) btn.disabled = false;
+  }
+};
+
 $("inspect-optimize").onclick = () => {
   if (selectedProfile) startOptimize(selectedProfile.name, selectedProfile.folder);
 };
@@ -1318,6 +1332,11 @@ async function poll() {
     if (s.run.running) {
       runWasActive = true;
       card.style.display = "";
+      const stopBtn = $("opt-stop-btn");
+      if (stopBtn) {
+        stopBtn.style.display = "";
+        stopBtn.disabled = Boolean(s.run.stop_requested);
+      }
       $("run-stage").textContent = s.run.stage || "in progress";
       $("run-count").textContent = s.run.counted ? ` — ${s.run.counted} laps counted` : "";
       $("run-result").textContent = "";
@@ -1338,6 +1357,11 @@ async function poll() {
         await loadProfiles(hasUnsaved);
       }
     } else {
+      const stopBtn = $("opt-stop-btn");
+      if (stopBtn) {
+        stopBtn.style.display = "none";
+        stopBtn.disabled = false;
+      }
       // Re-enable tune buttons
       document.querySelectorAll(".tune-btn").forEach(btn => {
         btn.disabled = false;
