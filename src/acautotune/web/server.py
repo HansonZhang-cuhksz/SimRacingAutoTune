@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, urlparse
 
 from ..ac.catalog import Catalog
 from ..paths import discover
+from ..paths import app_root
 from . import worker
 from .state import PageState, locked
 
@@ -33,7 +34,7 @@ if TYPE_CHECKING:
 HOST = "127.0.0.1"
 PORT = 8471
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
+_REPO_ROOT = app_root()
 _PAGE = Path(__file__).resolve().parent / "page.html"
 _CATALOG: Catalog | None = None
 _CAR_BOUNDARIES: dict[str, dict[str, SetupParameter]] = {}

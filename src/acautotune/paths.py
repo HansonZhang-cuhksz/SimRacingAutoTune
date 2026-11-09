@@ -14,13 +14,27 @@ Nothing in this module writes to any of these paths.
 
 from __future__ import annotations
 
-import ctypes
 import os
 import re
 import sys
-from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
+
+try:
+    import ctypes
+    from ctypes import wintypes
+
+    class _GUID(ctypes.Structure):
+        _fields_ = [
+            ("Data1", wintypes.DWORD),
+            ("Data2", wintypes.WORD),
+            ("Data3", wintypes.WORD),
+            ("Data4", ctypes.c_ubyte * 8),
+        ]
+except Exception:
+    ctypes = None  # type: ignore[assignment]
+    wintypes = None  # type: ignore[assignment]
+    _GUID = None  # type: ignore[assignment]
 
 # The game and the data folder are not called the same thing. The Steam
 # install folder is `assettocorsa` with no space; the folder the game keeps
@@ -47,6 +61,13 @@ _STEAM_ROOTS = (
 
 class PathsError(RuntimeError):
     """Raised when a required location cannot be found."""
+
+
+def app_root() -> Path:
+    """Return the repository or portable application root folder."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parents[2]
 
 
 @dataclass(frozen=True)
@@ -115,22 +136,13 @@ class AcPaths:
 # --- Windows known folder API -------------------------------------------
 
 
-class _GUID(ctypes.Structure):
-    _fields_ = [
-        ("Data1", wintypes.DWORD),
-        ("Data2", wintypes.WORD),
-        ("Data3", wintypes.WORD),
-        ("Data4", ctypes.c_ubyte * 8),
-    ]
-
-
 def _known_folder(guid: str) -> Path | None:
     """Resolve a Windows known folder, following OneDrive redirection.
 
     This is the only reliable way to find the Documents folder on a machine
     where it has been redirected and localised. Everything else is a guess.
     """
-    if sys.platform != "win32":
+    if sys.platform != "win32" or ctypes is None:
         return None
     try:
         ole32 = ctypes.windll.ole32

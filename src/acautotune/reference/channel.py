@@ -19,15 +19,19 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+from ..paths import app_root
+
+_ROOT = app_root()
+
 #: The file the controls are written into.
-CHANNEL_FILE = Path(__file__).resolve().parents[3] / "var" / "telemetry" / "controls.txt"
+CHANNEL_FILE = _ROOT / "var" / "telemetry" / "controls.txt"
 
 #: The file a change of the car's setup is asked for in.
-SETUP_FILE = Path(__file__).resolve().parents[3] / "var" / "telemetry" / "setup.txt"
+SETUP_FILE = _ROOT / "var" / "telemetry" / "setup.txt"
 
 #: The file the in-game app's answer to that change is written into.
 SETUP_RESULT_FILE = (
-    Path(__file__).resolve().parents[3] / "var" / "telemetry" / "setup-result.txt"
+    _ROOT / "var" / "telemetry" / "setup-result.txt"
 )
 
 #: The file the in-game app writes the car's current setup into.
@@ -41,7 +45,7 @@ SETUP_RESULT_FILE = (
 #: So the app publishes what the game itself holds, and this is where the
 #: bridge puts it.
 SETUP_CURRENT_FILE = (
-    Path(__file__).resolve().parents[3] / "var" / "telemetry" / "setup-current.txt"
+    _ROOT / "var" / "telemetry" / "setup-current.txt"
 )
 
 #: The file that says whether the program is driving the car at all.
@@ -53,7 +57,7 @@ SETUP_CURRENT_FILE = (
 #:
 #: So the program says whether it is driving, and the app parks the car when
 #: it is not.
-DRIVE_FILE = Path(__file__).resolve().parents[3] / "var" / "telemetry" / "drive.txt"
+DRIVE_FILE = _ROOT / "var" / "telemetry" / "drive.txt"
 
 #: How long the program's word that it is driving holds, in seconds.
 #:

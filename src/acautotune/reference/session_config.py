@@ -71,7 +71,9 @@ def session_path(documents_root: Path) -> Path:
 
 def _default_backup_dir() -> Path:
     """Where the copy of the owner's session file is kept."""
-    return Path(__file__).resolve().parents[3] / "var" / "session"
+    from ..paths import app_root
+
+    return app_root() / "var" / "session"
 
 
 def render(existing: str, request: SessionRequest) -> str:

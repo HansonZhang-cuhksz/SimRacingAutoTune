@@ -17,8 +17,10 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..paths import app_root
+
 #: The bridge source the tool was written against.
-BUNDLE = Path(__file__).resolve().parents[3] / "bridge" / "actelemetry" / "actelemetry.py"
+BUNDLE = app_root() / "bridge" / "actelemetry" / "actelemetry.py"
 
 _VERSION = re.compile(r"""^VERSION\s*=\s*["']([^"']+)["']""", re.MULTILINE)
 

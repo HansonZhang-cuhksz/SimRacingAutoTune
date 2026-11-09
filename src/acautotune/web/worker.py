@@ -17,9 +17,10 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
+from ..paths import app_root
 from .state import PageState, locked
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
+_REPO_ROOT = app_root()
 
 #: How wide a sweep the one-click optimizer drives, either side of the value
 #: the car is running. Three values bracket a minimum on both sides when one

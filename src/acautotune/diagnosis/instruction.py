@@ -20,8 +20,10 @@ from pathlib import Path
 # log, so the history of what was asked for stays in the record rather than
 # in a file that grows.
 
+from ..paths import app_root
+
 #: Where the instruction is kept, inside the project's own `var/` folder.
-DEFAULT_PATH = Path(__file__).resolve().parents[3] / "var" / "instruction.json"
+DEFAULT_PATH = app_root() / "var" / "instruction.json"
 
 
 class InstructionError(RuntimeError):

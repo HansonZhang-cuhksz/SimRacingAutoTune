@@ -35,7 +35,7 @@ from .ac.setups import (
     write_setup,
 )
 from .ac.tracks import list_layouts, list_tracks, read_track
-from .paths import AcPaths, PathsError, discover
+from .paths import AcPaths, PathsError, app_root, discover
 from .telemetry.balance import Corner
 
 console = Console()
@@ -470,7 +470,7 @@ def cmd_telemetry(args: argparse.Namespace) -> int:
     from .telemetry.ingest import list_logs, read_log
 
     folder = (
-        Path(args.dir) if args.dir else Path(__file__).resolve().parents[2] / "var" / "telemetry"
+        Path(args.dir) if args.dir else app_root() / "var" / "telemetry"
     )
     logs: list[Path] = []
     if args.file:
@@ -805,7 +805,7 @@ def cmd_atlas(args: argparse.Namespace) -> int:
     spec = read_car(paths.install_root, args.car)
     track_id = args.at or "unknown"
     atlas = Atlas.load(
-        Path(__file__).resolve().parents[2] / "var" / "atlas" / f"{args.car}__{track_id}.json"
+        app_root() / "var" / "atlas" / f"{args.car}__{track_id}.json"
     )
 
     if not atlas.responses and not atlas.sweeps and not atlas.baselines:
@@ -1037,7 +1037,7 @@ def _pricer_for(paths: AcPaths, spec, setup, car_id: str, track_id: str, log) ->
     from .diagnosis.atlas import Atlas
 
     atlas = Atlas.load(
-        Path(__file__).resolve().parents[2] / "var" / "atlas" / f"{car_id}__{track_id}.json"
+        app_root() / "var" / "atlas" / f"{car_id}__{track_id}.json"
     )
     vehicle = read_vehicle(paths, car_id)
     return make_pricer(
@@ -1341,7 +1341,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
 
     track_id = args.at or "unknown"
     atlas_path = (
-        Path(__file__).resolve().parents[2] / "var" / "atlas" / f"{args.car}__{track_id}.json"
+        app_root() / "var" / "atlas" / f"{args.car}__{track_id}.json"
     )
     atlas = Atlas.load(atlas_path)
     if atlas.responses:
@@ -1650,7 +1650,7 @@ def _rig_for(args: argparse.Namespace):
 
 def _atlas_path_for(car_id: str, track_id: str) -> Path:
     """Where this car and track's memory lives."""
-    return Path(__file__).resolve().parents[2] / "var" / "atlas" / f"{car_id}__{track_id}.json"
+    return app_root() / "var" / "atlas" / f"{car_id}__{track_id}.json"
 
 
 def _start_the_game_if_asked(paths: AcPaths, args) -> bool:
@@ -1886,7 +1886,7 @@ def _envelope_before_the_run(args: argparse.Namespace) -> str | None:
     if not getattr(args, "envelope", False):
         return None
     default_evidence = (
-        Path(__file__).resolve().parents[2]
+        app_root()
         / "var"
         / "optimization"
         / f"{args.car}__{args.track}.json"
@@ -1914,7 +1914,7 @@ def _envelope_before_the_run(args: argparse.Namespace) -> str | None:
         )
         return None
     return str(
-        Path(__file__).resolve().parents[2]
+        app_root()
         / "var"
         / "envelopes"
         / f"{args.car}__{args.track}.json"
@@ -2293,7 +2293,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
             drive_session=drive,
             predictor=proposal_model,
             setup_path=paths.setups_root / args.car / args.track / "autotune-result.ini",
-            evidence_path=Path(__file__).resolve().parents[2] / "var" / "optimization" / f"{args.car}__{args.track}.json",
+            evidence_path=app_root() / "var" / "optimization" / f"{args.car}__{args.track}.json",
             max_evaluations=args.evaluations,
             max_non_improving_per_stage=args.max_stalled,
             max_passes=getattr(args, "passes", 2),
@@ -2377,7 +2377,7 @@ def cmd_envelope(args: argparse.Namespace) -> int:
     evidence_paths = [Path(raw) for raw in args.evidence]
     if not evidence_paths:
         default = (
-            Path(__file__).resolve().parents[2]
+            app_root()
             / "var"
             / "optimization"
             / f"{args.car}__{args.track}.json"
@@ -2416,7 +2416,7 @@ def cmd_envelope(args: argparse.Namespace) -> int:
         from .diagnosis.atlas import Atlas
 
         atlas_path = (
-            Path(__file__).resolve().parents[2]
+            app_root()
             / "var"
             / "atlas"
             / f"{args.car}__{args.track}.json"
@@ -2453,7 +2453,7 @@ def cmd_envelope(args: argparse.Namespace) -> int:
         return 1
 
     out = Path(args.out) if args.out else (
-        Path(__file__).resolve().parents[2]
+        app_root()
         / "var"
         / "envelopes"
         / f"{args.car}__{args.track}.json"
@@ -3332,7 +3332,7 @@ def cmd_sweep(args: argparse.Namespace) -> int:
 
     track_id = args.track
     atlas_path = (
-        Path(__file__).resolve().parents[2] / "var" / "atlas" / f"{args.car}__{track_id}.json"
+        app_root() / "var" / "atlas" / f"{args.car}__{track_id}.json"
     )
     atlas = Atlas.load(atlas_path)
     atlas.record_sweep(
@@ -3482,7 +3482,7 @@ def _report_the_best(paths: AcPaths, args: argparse.Namespace, atlas) -> None:
 
 def _telemetry_folder() -> Path:
     """Where the bridge writes the logs of the sessions."""
-    return Path(__file__).resolve().parents[2] / "var" / "telemetry"
+    return app_root() / "var" / "telemetry"
 
 
 def _newest_log(paths: AcPaths) -> Path | None:
@@ -4245,7 +4245,7 @@ def _the_session_it_was_made_from(log_name: str, beside: Path) -> Path | None:
     a session the driver points at is usually in the same place. Both are
     looked in, and the first one that is there is the answer.
     """
-    folder = Path(__file__).resolve().parents[2] / "var" / "telemetry"
+    folder = app_root() / "var" / "telemetry"
     for place in (folder, beside.parent):
         candidate = place / log_name
         if candidate.is_file():
@@ -4762,7 +4762,7 @@ def cmd_agent(args: argparse.Namespace) -> int:
         rig.close()
         return 1
     transcript = (
-        Path(__file__).resolve().parents[2]
+        app_root()
         / "var"
         / "agent"
         / f"{args.car}__{args.track}.json"
@@ -4934,7 +4934,7 @@ def _agent_repl(paths: AcPaths, args: argparse.Namespace) -> int:
         rig.close()
         return 1
     transcript = (
-        Path(__file__).resolve().parents[2] / "var" / "agent" / f"chat__{args.car}.json"
+        app_root() / "var" / "agent" / f"chat__{args.car}.json"
     )
     talk = Conversation(toolkit, client, transcript)
 
@@ -5041,7 +5041,7 @@ def _assistant_chat(paths: AcPaths, args: argparse.Namespace) -> int:
     # record at the end of the conversation talk about the same history.
     track_id = args.at or "unknown"
     atlas_path = (
-        Path(__file__).resolve().parents[2] / "var" / "atlas" / f"{args.car}__{track_id}.json"
+        app_root() / "var" / "atlas" / f"{args.car}__{track_id}.json"
     )
     atlas = Atlas.load(atlas_path)
 
@@ -5464,7 +5464,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     if args.against:
         before_path = Path(args.against)
     elif instruction is not None:
-        folder = Path(__file__).resolve().parents[2] / "var" / "telemetry"
+        folder = app_root() / "var" / "telemetry"
         before_path = folder / instruction.log
     else:
         console.print("[red]say which session to compare against, with --against[/]")
@@ -5653,7 +5653,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
         recorded.append(Measure(name="grip", before=grip_before, after=grip_after))
 
     atlas_path = (
-        Path(__file__).resolve().parents[2]
+        app_root()
         / "var"
         / "atlas"
         / f"{car}__{track or 'unknown'}.json"
@@ -6278,6 +6278,12 @@ def _force_utf8() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     _force_utf8()
+    if argv is None:
+        argv = sys.argv[1:]
+    if not argv:
+        from .gui import app as gui_app
+
+        return gui_app.main()
     parser = build_parser()
     args = parser.parse_args(argv)
     try:

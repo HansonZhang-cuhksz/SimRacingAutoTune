@@ -68,7 +68,9 @@ MIN_STINT_LAPS = 4
 
 #: Where the in-game bridge writes the telemetry logs.
 def _telemetry_folder() -> Path:
-    return Path(__file__).resolve().parents[3] / "var" / "telemetry"
+    from ..paths import app_root
+
+    return app_root() / "var" / "telemetry"
 
 
 def _newest_log() -> Path | None:

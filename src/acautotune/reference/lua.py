@@ -11,6 +11,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..paths import app_root
+
 #: The name of the app's folder in the game's own Lua apps.
 APP_NAME = "ACAutoTune"
 
@@ -23,7 +25,7 @@ APPS_FOLDER = Path("apps") / "lua"
 OFF_FOLDER = Path("apps") / "lua-off"
 
 #: The folder in this project that holds the app the game runs.
-SHIPPED_FOLDER = Path(__file__).resolve().parents[3] / "lua" / APP_NAME
+SHIPPED_FOLDER = app_root() / "lua" / APP_NAME
 
 _VERSION = re.compile(r"""^\s*VERSION\s*=\s*([0-9.]+)\s*$""", re.MULTILINE)
 
@@ -78,7 +80,7 @@ def _version_of(path: Path) -> str | None:
 
 def state(install_root: Path) -> LuaState:
     """The app in the game, against the app this project ships."""
-    shipped = Path(__file__).resolve().parents[3] / "lua" / APP_NAME / "manifest.ini"
+    shipped = app_root() / "lua" / APP_NAME / "manifest.ini"
     installed = install_root / APPS_FOLDER / APP_NAME / "manifest.ini"
     if installed.is_file():
         return LuaState(

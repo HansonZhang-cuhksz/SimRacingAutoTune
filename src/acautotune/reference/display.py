@@ -34,7 +34,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..paths import AcPaths
+from ..paths import AcPaths, app_root
 
 #: The file the game's display settings live in, in the user's own folder.
 VIDEO_FILE = "video.ini"
@@ -91,7 +91,7 @@ class DisplayError(RuntimeError):
 
 def _backup_root() -> Path:
     """Where the owner's copy of the file is kept."""
-    return Path(__file__).resolve().parents[3] / BACKUP_FOLDER
+    return app_root() / BACKUP_FOLDER
 
 
 @dataclass

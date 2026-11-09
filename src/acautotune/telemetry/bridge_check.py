@@ -12,12 +12,14 @@ from types import ModuleType
 
 from .bridge import _version_of
 
+from ..paths import app_root
+
 #: Where the check puts the copy of the bridge it drives.
 #:
 #: The project's own `var/` folder, which is listed in `.gitignore`, and not
 #: the system temporary directory: an intermediate result belongs in the
 #: project, where it can be found.
-SCRATCH_ROOT = Path(__file__).resolve().parents[3] / "var" / "bridge-check"
+SCRATCH_ROOT = app_root() / "var" / "bridge-check"
 
 # Proves that the bridge installed in the game can actually write a row.
 #

@@ -5831,3 +5831,27 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
   - Added `test_drive_the_laps_stops_immediately_when_requested` in `tests/test_session.py`.
   - Added `test_optimizer_stops_early_and_keeps_incumbent` and `test_optimize_run_stops_and_writes_result_setup` in `tests/test_optimizer.py`.
   - All 52 tests across the test suite pass cleanly.
+
+## 2026-11-09 -- Release v0.1 and Portable Distribution Packaging
+
+### Goal
+
+Package the program into a self-contained portable distribution with a native Windows launcher executable (`ACAutoTune.exe`) that launches the local native desktop GUI directly on double-click, and publish release `v0.1` in the git repository.
+
+### Changes Landed
+
+- **Portable Root & Path Discovery ([paths.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/paths.py))**:
+  - Added `app_root()` helper that resolves application parent directory when frozen or running in portable layout, and falls back to project repository root.
+  - Updated all reference, telemetry, web, and agent modules to anchor file lookups to `app_root()` rather than brittle relative paths.
+  - Made Windows known-folder `ctypes` imports resilient with graceful fallback to scanning.
+- **Entry Points & Local GUI Launch ([cli.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/cli.py) & [run_app.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/run_app.py))**:
+  - Configured `cli.main()` without arguments to default directly to `gui_app.main()`, opening the desktop GUI immediately upon double-clicking.
+  - Created `run_app.py` wrapper to configure `sys.path` and ensure clean exception logging (`crash.log`).
+- **Windows Executable & Batch Launcher ([launcher.c](file:///c:/Users/zshha/Documents/SimRacingAutoTune/launcher.c) & [ACAutoTune.bat](file:///c:/Users/zshha/Documents/SimRacingAutoTune/ACAutoTune.bat))**:
+  - Built `ACAutoTune.exe` Windows launcher that opens `ACAutoTune.bat` with arguments.
+  - Built `ACAutoTune.bat` with automatic Python / Conda runtime discovery and passthrough for CLI commands and GUI.
+  - Created `setup_env.bat` and `requirements.txt` for one-click dependency installation.
+- **Portable Distribution Bundle**:
+  - Packaged `dist/ACAutoTune-v0.1-portable/` containing `ACAutoTune.exe`, `ACAutoTune.bat`, `run_app.py`, `setup_env.bat`, `requirements.txt`, `README.txt`, `src/`, `bridge/`, and `lua/`.
+  - Archived into `dist/ACAutoTune-v0.1-portable.zip` (1.26 MB) for standalone release distribution.
+
