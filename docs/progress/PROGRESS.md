@@ -5851,7 +5851,8 @@ Package the program into a self-contained portable distribution with a native Wi
   - Built `ACAutoTune.exe` Windows launcher that opens `ACAutoTune.bat` with arguments.
   - Built `ACAutoTune.bat` with automatic Python / Conda runtime discovery and passthrough for CLI commands and GUI.
   - Created `setup_env.bat` and `requirements.txt` for one-click dependency installation.
-- **Portable Distribution Bundle**:
-  - Packaged `dist/ACAutoTune-v0.1-portable/` containing `ACAutoTune.exe`, `ACAutoTune.bat`, `run_app.py`, `setup_env.bat`, `requirements.txt`, `README.txt`, `src/`, `bridge/`, and `lua/`.
-  - Archived into `dist/ACAutoTune-v0.1-portable.zip` (1.26 MB) for standalone release distribution.
+- **Portable Distribution Bundle with Embedded Runtime**:
+  - Bundled a standalone, self-contained Python 3.12 interpreter and dependencies (`rich`, `numpy`, `scipy`, `pandas`, `scikit-learn`, `optuna`, `pymoo`, `matplotlib`, and `tkinter`) directly inside `runtime/`.
+  - Updated `ACAutoTune.bat` to prepend `runtime`, `runtime\Library\bin`, and `runtime\Scripts` to `PATH`, allowing the entire application and local GUI to run out-of-the-box on client machines without any Python or Conda installation.
+  - Packaged and published `dist/ACAutoTune-v0.1-portable.zip` (136.03 MB) as the official asset for GitHub Release `v0.1`.
 
