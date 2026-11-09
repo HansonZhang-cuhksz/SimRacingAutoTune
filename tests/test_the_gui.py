@@ -852,8 +852,10 @@ def test_run_global_optimize_end_to_end(tmp_path, monkeypatch) -> None:
         write_setup(profile_path, SetupValues(values={"PRESSURE_LF": 24.0, "ARB_FRONT": 4.0}))
 
     full_log_path = Path(__file__).resolve().parents[1] / "var" / "telemetry" / "ac-20261027-214411.csv"
+    if not full_log_path.is_file():
+        pytest.skip("recorded reference log ac-20261027-214411.csv not present on disk")
     simulated_log = tmp_path / "simulated.csv"
-    simulated_log.write_text(full_log_path.read_text(encoding="utf-8"), encoding="utf-8")
+    simulated_log.write_text(full_log_path.read_text(encoding="utf-8", errors="replace"), encoding="utf-8")
 
     class MockDriveRig:
         def __init__(self):

@@ -3482,7 +3482,12 @@ def _report_the_best(paths: AcPaths, args: argparse.Namespace, atlas) -> None:
 
 def _telemetry_folder() -> Path:
     """Where the bridge writes the logs of the sessions."""
-    return app_root() / "var" / "telemetry"
+    from .paths import telemetry_root
+    from .reference import channel
+
+    folder = telemetry_root()
+    channel.sync_channel_folder(folder)
+    return folder
 
 
 def _newest_log(paths: AcPaths) -> Path | None:

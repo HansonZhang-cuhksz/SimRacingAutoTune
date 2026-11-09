@@ -5856,3 +5856,33 @@ Package the program into a self-contained portable distribution with a native Wi
   - Updated `ACAutoTune.bat` to prepend `runtime`, `runtime\Library\bin`, and `runtime\Scripts` to `PATH`, allowing the entire application and local GUI to run out-of-the-box on client machines without any Python or Conda installation.
   - Packaged and published `dist/ACAutoTune-v0.1-portable.zip` (136.03 MB) as the official asset for GitHub Release `v0.1`.
 
+## 2026-11-09 — Fix Telemetry Folder Mismatch and Stint Stall in Optimal Setup Search
+
+### Problem
+
+- In optimal setup search (Stint 1 baseline), the user encountered: `DriveError: the game counted 0 of 4 laps and then the log the bridge writes stopped growing, so the game was not simulating. A game pauses itself when another window takes the focus, and a paused game counts no laps`.
+- When running from the portable distribution (or extracted outside the git repo), `app_root()` resolved to `<portable_dir>`. `_telemetry_folder()` and `channel.py` looked in `<portable_dir>\var\telemetry`.
+- Meanwhile, the in-game Assetto Corsa bridge (`actelemetry.py`) reads its output folder from `assettocorsa/apps/python/actelemetry/config.ini`, writing session CSVs and looking for control/setup channel files there.
+- Because the paths diverged, the portable application's `LiveLaps` never received any rows from the game, remained at 0 counted laps, and timed out after `FIRST_LAP_TIMEOUT_S (180s)`, shutting down the session.
+
+### Root Cause & Fix
+
+1. **Dynamic Telemetry Directory Discovery ([paths.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/paths.py))**:
+   - Implemented `telemetry_root(install_root)` which reads `output_dir` from the in-game bridge's actual `apps/python/actelemetry/config.ini` when installed and accessible.
+   - Falls back gracefully to `<app_root>\var\telemetry` and `%LOCALAPPDATA%\ACAutoTune\telemetry` if absent.
+   - Exposed `AcPaths.telemetry_root`.
+2. **Channel & Telemetry Path Synchronization ([cli.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/cli.py), [tools.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/agent/tools.py), [channel.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/reference/channel.py))**:
+   - Added `sync_channel_folder(folder)` to `channel.py` so that `CHANNEL_FILE`, `SETUP_FILE`, `SETUP_RESULT_FILE`, `SETUP_CURRENT_FILE`, and `DRIVE_FILE` always reside in the exact same folder where the telemetry bridge is writing.
+   - `_telemetry_folder()` in `cli.py` and `tools.py` now resolves via `telemetry_root()` and synchronizes `channel` paths automatically.
+3. **In-game Bridge Fallback ([actelemetry.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/bridge/actelemetry/actelemetry.py) & [build_bridge_zip.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/scripts/build_bridge_zip.py))**:
+   - Added fallback in `_open_log()` in `actelemetry.py`: if `config["output_dir"]` cannot be created or accessed with `os.makedirs`, it falls back to `DEFAULT_OUTPUT_DIR` (`%LOCALAPPDATA%\ACAutoTune\telemetry`) instead of silently failing and writing nothing.
+   - Updated `build_bridge_zip.py` so that packaged distribution zips for Content Manager do not hardcode developer machine absolute paths into end-user installs.
+4. **Stall & Lap Timeout Headroom ([session.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/reference/session.py))**:
+   - Increased `FIRST_LAP_TIMEOUT_S` from 180s to 300s to allow adequate headroom for track loading, grid countdown, and long out-laps.
+   - Reset `stalled_once = False` whenever `watcher.rows != rows_seen` so subsequent stalls can be recovered by bringing the window back to front.
+   - Used `timeout_s` as the timeout limit for subsequent laps once `counted > 0`.
+5. **Portable Distribution Refresh**:
+   - Re-synced updated sources into `dist/ACAutoTune-v0.1-portable/` and regenerated `dist/ACAutoTune-v0.1-portable.zip` (134.55 MB).
+   - Added `tests/test_telemetry_folder_discovery.py` covering bridge config parsing, fallback, and channel synchronization.
+
+

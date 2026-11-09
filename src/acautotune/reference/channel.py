@@ -19,45 +19,39 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from ..paths import app_root
+from ..paths import app_root, telemetry_root
 
 _ROOT = app_root()
+_TELEMETRY = telemetry_root()
 
 #: The file the controls are written into.
-CHANNEL_FILE = _ROOT / "var" / "telemetry" / "controls.txt"
+CHANNEL_FILE = _TELEMETRY / "controls.txt"
 
 #: The file a change of the car's setup is asked for in.
-SETUP_FILE = _ROOT / "var" / "telemetry" / "setup.txt"
+SETUP_FILE = _TELEMETRY / "setup.txt"
 
 #: The file the in-game app's answer to that change is written into.
 SETUP_RESULT_FILE = (
-    _ROOT / "var" / "telemetry" / "setup-result.txt"
+    _TELEMETRY / "setup-result.txt"
 )
 
 #: The file the in-game app writes the car's current setup into.
-#:
-#: The file the game keeps is not always what the car is running: a change is
-#: made in the running session, and the game writes the file only when the
-#: session ends. Measured on this machine: the file said the front toe was at
-#: five while the car was running with it at two, so a change prescribed
-#: against the file started from a number the car did not have.
-#:
-#: So the app publishes what the game itself holds, and this is where the
-#: bridge puts it.
 SETUP_CURRENT_FILE = (
-    _ROOT / "var" / "telemetry" / "setup-current.txt"
+    _TELEMETRY / "setup-current.txt"
 )
 
 #: The file that says whether the program is driving the car at all.
-#:
-#: The app hands the car to the game's autopilot, and nothing else hands it
-#: back: a session that is left running keeps the car lapping for as long as
-#: the game is open. Measured on this machine, a stint the program had
-#: finished went on to a hundred laps because the autopilot was still on.
-#:
-#: So the program says whether it is driving, and the app parks the car when
-#: it is not.
-DRIVE_FILE = _ROOT / "var" / "telemetry" / "drive.txt"
+DRIVE_FILE = _TELEMETRY / "drive.txt"
+
+
+def sync_channel_folder(folder: Path) -> None:
+    """Point all channel communication files to the given folder."""
+    global CHANNEL_FILE, SETUP_FILE, SETUP_RESULT_FILE, SETUP_CURRENT_FILE, DRIVE_FILE
+    CHANNEL_FILE = folder / "controls.txt"
+    SETUP_FILE = folder / "setup.txt"
+    SETUP_RESULT_FILE = folder / "setup-result.txt"
+    SETUP_CURRENT_FILE = folder / "setup-current.txt"
+    DRIVE_FILE = folder / "drive.txt"
 
 #: How long the program's word that it is driving holds, in seconds.
 #:

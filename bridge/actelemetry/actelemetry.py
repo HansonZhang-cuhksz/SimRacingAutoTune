@@ -729,7 +729,13 @@ def _open_log(config):
         try:
             os.makedirs(folder)
         except OSError:
-            return None
+            folder = DEFAULT_OUTPUT_DIR
+            config["output_dir"] = folder
+            if not os.path.isdir(folder):
+                try:
+                    os.makedirs(folder)
+                except OSError:
+                    return None
     stamp = time.strftime("%Y%m%d-%H%M%S")
     path = os.path.join(folder, "ac-{0}.csv".format(stamp))
     # A session that starts again in the same second as the one before it

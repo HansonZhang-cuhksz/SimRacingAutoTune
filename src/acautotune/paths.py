@@ -70,6 +70,66 @@ def app_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def telemetry_root(install_root: Path | None = None) -> Path:
+    """The directory where the in-game telemetry bridge writes session logs.
+
+    The bridge writes to the output folder configured in its config.ini beside
+    the app in Assetto Corsa (or DEFAULT_OUTPUT_DIR if not configured).
+    If that configured folder exists or can be created, that is the authoritative
+    folder where the game's bridge will write telemetry logs and look for channel
+    files (controls.txt, setup.txt, drive.txt).
+
+    If the game install is not available or config.ini is absent, the project's
+    local var/telemetry folder is checked next, followed by the user's
+    AppData/Local/ACAutoTune/telemetry folder.
+    """
+    if install_root is None:
+        try:
+            install_root = find_install_root()
+        except Exception:
+            install_root = None
+
+    if install_root is not None:
+        cfg = install_root / "apps" / "python" / "actelemetry" / "config.ini"
+        if cfg.is_file():
+            try:
+                for line in cfg.read_text(encoding="utf-8", errors="replace").splitlines():
+                    line = line.split(";")[0].split("#")[0].strip()
+                    if not line or "=" not in line:
+                        continue
+                    key, _, value = line.partition("=")
+                    if key.strip().lower() == "output_dir":
+                        target_str = value.strip().strip('"').strip("'")
+                        if target_str:
+                            target = Path(target_str)
+                            try:
+                                target.mkdir(parents=True, exist_ok=True)
+                                if target.is_dir():
+                                    return target
+                            except OSError:
+                                pass
+            except Exception:
+                pass
+
+    try:
+        candidate = app_root() / "var" / "telemetry"
+        if candidate.is_dir() and any(candidate.glob("*.csv")):
+            return candidate
+        candidate.mkdir(parents=True, exist_ok=True)
+        if candidate.is_dir():
+            return candidate
+    except Exception:
+        pass
+
+    local_app_data = os.environ.get("LOCALAPPDATA", os.path.expanduser("~"))
+    fallback = Path(local_app_data) / "ACAutoTune" / "telemetry"
+    try:
+        fallback.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    return fallback
+
+
 @dataclass(frozen=True)
 class AcPaths:
     """The three locations the tool needs, all verified to exist."""
@@ -90,6 +150,11 @@ class AcPaths:
     def python_apps_root(self) -> Path:
         """Where an in-game Python app is installed to be picked up by the game."""
         return self.install_root / "apps" / "python"
+
+    @property
+    def telemetry_root(self) -> Path:
+        """Where the bridge writes session logs and reads channel files."""
+        return telemetry_root(self.install_root)
 
     @property
     def setups_root(self) -> Path:

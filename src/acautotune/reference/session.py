@@ -53,10 +53,10 @@ CAR_TAKEN_TIMEOUT_S = 90.0
 #: A session takes a while to begin: the car was first moving 29 seconds
 #: after the session started and the game's counter first moved at 115
 #: seconds, in the session of 27 October, and at 119 seconds in the one
-#: before it. The time is set from those two measurements with room to
-#: spare, because a timeout that fires just before the first lap would say
-#: the car is not driving when it is.
-FIRST_LAP_TIMEOUT_S = 180.0
+#: before it. The time is set with room to spare for track loading, pit countdown
+#: and out-laps on longer circuits, because a timeout that fires just before
+#: the first lap would say the car is not driving when it is.
+FIRST_LAP_TIMEOUT_S = 300.0
 
 #: How long the laps may stop coming before the game's window is put back in
 #: front, in seconds.
@@ -496,6 +496,7 @@ def drive_the_laps(
         if watcher.rows != rows_seen:
             rows_seen = watcher.rows
             rows_at = now
+            stalled_once = False
         if watcher.moved or (
             watcher.speed_kmh is not None and watcher.speed_kmh > MOVING_KMH
         ):
@@ -571,7 +572,8 @@ def drive_the_laps(
             stalled_once = True
             if on_stall is not None:
                 on_stall()
-        if now - last_progress > FIRST_LAP_TIMEOUT_S:
+        timeout_limit = FIRST_LAP_TIMEOUT_S if counted == 0 else timeout_s
+        if now - last_progress > timeout_limit:
             raise DriveError(
                 _why_no_laps_came(
                     counted,

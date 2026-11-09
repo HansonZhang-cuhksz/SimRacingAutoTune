@@ -50,7 +50,18 @@ def build() -> Path:
     target = DIST / f"ac-telemetry-{version}.zip"
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         for name in SHIPPED:
-            archive.write(BRIDGE / name, f"actelemetry/{name}")
+            if name == "config.ini":
+                # Do not bake developer's local machine absolute paths into end-user release zip
+                cfg_content = (
+                    "; AC Telemetry -- configuration.\n"
+                    ";\n"
+                    "; output_dir: If omitted or invalid, defaults to %LOCALAPPDATA%\\ACAutoTune\\telemetry\n"
+                    "; sample_hz: rows per second\n"
+                    "sample_hz = 50\n"
+                )
+                archive.writestr("actelemetry/config.ini", cfg_content)
+            else:
+                archive.write(BRIDGE / name, f"actelemetry/{name}")
 
     return target
 
