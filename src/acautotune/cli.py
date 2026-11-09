@@ -448,16 +448,21 @@ def cmd_windows(args: argparse.Namespace) -> int:
 
 
 def cmd_gui(args: argparse.Namespace) -> int:
-    """Open the graphical interface in a browser.
+    """Open the graphical interface.
 
-    The server is this machine's, and the page it serves is the program's own.
-    See ADR-0052 for why the GUI is a local web app rather than a window.
+    By default, opens the native local desktop GUI window (Tkinter). If --web
+    is passed, starts the local loopback web server for browser access.
     """
-    from .web import server
+    if getattr(args, "web", False):
+        from .web import server
 
-    console.print(f"[bold]the GUI is at http://{server.HOST}:{server.PORT}[/]")
-    console.print("[dim]open it in a browser; Ctrl+C here stops the server[/]")
-    return server.main()
+        console.print(f"[bold]the web GUI is at http://{server.HOST}:{server.PORT}[/]")
+        console.print("[dim]open it in a browser; Ctrl+C here stops the server[/]")
+        return server.main()
+
+    from .gui import app
+
+    return app.main()
 
 
 def cmd_telemetry(args: argparse.Namespace) -> int:
@@ -5849,7 +5854,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     gui_cmd = sub.add_parser(
         "gui",
-        help="open the graphical interface in a browser",
+        help="open the graphical interface (local desktop window; use --web for browser)",
+    )
+    gui_cmd.add_argument(
+        "--web",
+        action="store_true",
+        default=False,
+        help="run the browser-based web interface instead of the native desktop window",
     )
     gui_cmd.set_defaults(func=cmd_gui)
 

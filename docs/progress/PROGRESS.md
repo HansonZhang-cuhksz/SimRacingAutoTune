@@ -5768,3 +5768,30 @@ When "Find optimal setup" finished in the web UI, the status banner displayed th
   - Updated `_steer_the_search` to emit a `thought` update (`Searching next setup candidate by lap time (no corner definitions for this track).`) when `corners` is empty.
 - **Tests**:
   - Updated [test_optimize_stints.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/tests/test_optimize_stints.py) and [test_the_gui.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/tests/test_the_gui.py) to verify setup change notifications in `thought` events and the `poll()` scope fix.
+
+
+---
+
+## 2026-11-09 — Create launch branch, build native desktop GUI, and consolidate active codebase
+
+### Context
+
+- The user requested creating a new `launch` branch, building a local native desktop GUI (not a web UI) with full feature parity with the web UI, migrating only active code, and organizing the codebase structure.
+- In [ADR-0081-desktop-gui-and-codebase-consolidation.md](file:///c:/Users/zshha/Documents/SimRacingAutoTune/docs/decisions/ADR-0081-desktop-gui-and-codebase-consolidation.md), we established the native desktop GUI architecture using standard `tkinter` / `ttk`.
+
+### Changes Landed
+
+- **Launch Branch Creation**:
+  - Created and checked out new branch `launch`.
+- **Native Desktop GUI Package ([acautotune.gui](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/gui/))**:
+  - Implemented [app.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/gui/app.py) (`AcAutoTuneApp`) with a sleek dark motorsport theme (`#0d1117`, `#161b22`, `#21262d`).
+  - **Catalog & Selectors**: Header comboboxes dynamically populated with all cars and tracks from the game install (`Catalog.load`).
+  - **One-Click Staged Global Optimizer**: "Find optimal setup" action with live stage tracking, counted laps display, best lap scoreboard, certificate status, and real-time thought bubble displaying parameter changes, balance diagnosis, and completed stint summaries.
+  - **Setup Profile Manager**: Discovers `last.ini` (active), `autotune-result.ini` (optimal), and custom saved setups; allows inspecting, editing, saving as new setups, and applying directly to the game (`last.ini`).
+  - **Setup Parameter Inspector**: Tabbed parameter editor (`TYRES`, `SUSPENSIONS`, `ALIGNMENT`, `DAMPERS`, `ELECTRONICS`, `AERO`, `GEARS`, `OTHER`), enforcing strict car-defined physical ranges and click-index validity (`param.is_legal(val)`).
+  - **AI Mechanic Assistant Sidebar**: Real-time conversation panel powered by NVIDIA NIM (`google/gemma-4-31b-it`), complete with streaming token updates, session reset, tool-call tracking, and thinking indicator.
+- **CLI Entry Point Integration ([cli.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/cli.py))**:
+  - Updated `acautotune gui` command to launch the native desktop GUI window by default.
+  - Added `--web` flag (`acautotune gui --web`) to retain the browser web server option.
+- **Testing**:
+  - Added [test_the_local_gui.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/tests/test_the_local_gui.py) with 6 comprehensive tests verifying catalog discovery, legal bound parameter rendering, modification and validation, apply to game, poll state sync, and CLI argument parsing. All 6 tests pass in 1.18s.
