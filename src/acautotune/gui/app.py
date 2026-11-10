@@ -333,8 +333,12 @@ class AcAutoTuneApp(tk.Tk):
         # Profile Actions Toolbar
         btn_box = tk.Frame(prof_head, bg=BG_PANEL)
         btn_box.pack(side="right")
-        ttk.Button(btn_box, text="Refresh", command=self._refresh_profiles).pack(side="left", padx=2)
+        self.btn_add_setup = ttk.Button(btn_box, text="➕ Add Setup", command=self._add_setup_dialog)
+        self.btn_add_setup.pack(side="left", padx=2)
+        self.btn_delete_setup = ttk.Button(btn_box, text="🗑️ Delete", command=self._delete_setup_dialog)
+        self.btn_delete_setup.pack(side="left", padx=2)
         ttk.Button(btn_box, text="Save As...", command=self._save_profile_dialog).pack(side="left", padx=2)
+        ttk.Button(btn_box, text="Refresh", command=self._refresh_profiles).pack(side="left", padx=2)
         self.btn_apply = ttk.Button(btn_box, text="✓ Apply to Game (last.ini)", style="Success.TButton", command=self._apply_to_game)
         self.btn_apply.pack(side="left", padx=4)
 
@@ -351,6 +355,18 @@ class AcAutoTuneApp(tk.Tk):
         self.tree_profiles.column("folder", width=120)
         self.tree_profiles.pack(side="left", fill="x", expand=True)
         self.tree_profiles.bind("<<TreeviewSelect>>", self._on_profile_selected)
+        self.tree_profiles.bind("<Button-3>", self._on_profile_context_menu)
+        self.tree_profiles.bind("<Delete>", lambda e: self._delete_setup_dialog())
+
+        # Profile context menu
+        self.menu_profile = tk.Menu(self, tearoff=0)
+        self.menu_profile.add_command(label="➕ Add New Setup...", command=self._add_setup_dialog)
+        self.menu_profile.add_command(label="🗑️ Delete Selected Setup", command=self._delete_setup_dialog)
+        self.menu_profile.add_separator()
+        self.menu_profile.add_command(label="💾 Save As...", command=self._save_profile_dialog)
+        self.menu_profile.add_command(label="✓ Apply to Game (last.ini)", command=self._apply_to_game)
+        self.menu_profile.add_separator()
+        self.menu_profile.add_command(label="🔄 Refresh Profiles", command=self._refresh_profiles)
 
         tree_scroll = ttk.Scrollbar(tree_container, orient="vertical", command=self.tree_profiles.yview)
         self.tree_profiles.configure(yscrollcommand=tree_scroll.set)
@@ -503,7 +519,7 @@ class AcAutoTuneApp(tk.Tk):
     # Profiles & Parameter Inspector
     # -------------------------------------------------------------------------
 
-    def _refresh_profiles(self) -> None:
+    def _refresh_profiles(self, select_name: str = "", select_folder: str = "") -> None:
         self.tree_profiles.delete(*self.tree_profiles.get_children())
         car = self.current_car_id
         track = self.current_track_id
@@ -537,16 +553,47 @@ class AcAutoTuneApp(tk.Tk):
             for p in sorted(generic_dir.glob("*.ini")):
                 profiles.append((p.name, "", "generic"))
 
+        target_item_id = None
         for name, badge, folder in profiles:
-            self.tree_profiles.insert("", "end", text=name, values=(badge, folder))
+            item_id = self.tree_profiles.insert("", "end", text=name, values=(badge, folder))
+            if select_name and name == select_name and (not select_folder or folder == select_folder):
+                target_item_id = item_id
 
-        if profiles:
+        if not profiles:
+            return
+
+        children = self.tree_profiles.get_children()
+        if target_item_id:
+            self.tree_profiles.selection_set(target_item_id)
+            self.tree_profiles.see(target_item_id)
+            self._load_profile(select_name, select_folder or track)
+        elif children:
+            self.tree_profiles.selection_set(children[0])
             name, _, folder = profiles[0]
             self._load_profile(name, folder)
 
-        children = self.tree_profiles.get_children()
-        if children:
-            self.tree_profiles.selection_set(children[0])
+    def _select_profile_in_tree(self, name: str, folder: str = "") -> bool:
+        clean_name = name if name.endswith(".ini") else f"{name}.ini"
+        for item_id in self.tree_profiles.get_children():
+            item_text = self.tree_profiles.item(item_id, "text")
+            vals = self.tree_profiles.item(item_id, "values") or ()
+            item_folder = vals[1] if len(vals) > 1 else ""
+            if item_text == clean_name and (not folder or item_folder == folder):
+                self.tree_profiles.selection_set(item_id)
+                self.tree_profiles.see(item_id)
+                self._load_profile(clean_name, item_folder)
+                return True
+        return False
+
+    def _on_profile_context_menu(self, event: Any) -> None:
+        row_id = self.tree_profiles.identify_row(event.y)
+        if row_id:
+            self.tree_profiles.selection_set(row_id)
+            self._on_profile_selected()
+        try:
+            self.menu_profile.tk_popup(event.x_root, event.y_root)
+        finally:
+            self.menu_profile.grab_release()
 
     def _on_profile_selected(self, event: Any = None) -> None:
         if self._is_loading_profile:
@@ -711,6 +758,294 @@ class AcAutoTuneApp(tk.Tk):
                     return False, f"'{key}' must be between {param.minimum:g} and {param.maximum:g} (got {val})"
         return True, ""
 
+    def _add_setup_dialog(self) -> None:
+        dlg = tk.Toplevel(self)
+        dlg.title("Add New Setup Profile")
+        dlg.transient(self)
+        dlg.grab_set()
+        dlg.resizable(False, False)
+        dlg.configure(bg=BG_PANEL)
+
+        x = self.winfo_x() + (self.winfo_width() // 2) - 230
+        y = self.winfo_y() + (self.winfo_height() // 2) - 190
+        dlg.geometry(f"460x390+{max(0, x)}+{max(0, y)}")
+
+        pad = 16
+        main_frame = tk.Frame(dlg, bg=BG_PANEL, padx=pad, pady=pad)
+        main_frame.pack(fill="both", expand=True)
+
+        tk.Label(
+            main_frame,
+            text="Add New Setup Profile",
+            font=("Segoe UI", 12, "bold"),
+            bg=BG_PANEL,
+            fg=TEXT_PRIMARY,
+        ).pack(anchor="w", pady=(0, 12))
+
+        # Setup Name
+        tk.Label(
+            main_frame,
+            text="Setup Profile Name:",
+            font=("Segoe UI", 9, "bold"),
+            bg=BG_PANEL,
+            fg=TEXT_SECONDARY,
+        ).pack(anchor="w", pady=(4, 2))
+
+        name_var = tk.StringVar(value="my-tune")
+        entry_name = tk.Entry(
+            main_frame,
+            textvariable=name_var,
+            font=("Segoe UI", 10),
+            bg=BG_INPUT,
+            fg=TEXT_PRIMARY,
+            insertbackground=TEXT_PRIMARY,
+            relief="flat",
+            highlightthickness=1,
+            highlightbackground=BORDER,
+        )
+        entry_name.pack(fill="x", pady=(0, 10), ipady=3)
+        entry_name.focus_set()
+        entry_name.select_range(0, tk.END)
+
+        # Scope (Folder)
+        tk.Label(
+            main_frame,
+            text="Target Folder / Scope:",
+            font=("Segoe UI", 9, "bold"),
+            bg=BG_PANEL,
+            fg=TEXT_SECONDARY,
+        ).pack(anchor="w", pady=(4, 2))
+
+        track_id = self.current_track_id or "generic"
+        scope_var = tk.StringVar(value="track")
+
+        frame_scope = tk.Frame(main_frame, bg=BG_PANEL)
+        frame_scope.pack(fill="x", pady=(0, 10))
+
+        rb_track = tk.Radiobutton(
+            frame_scope,
+            text=f"Track specific ({track_id})",
+            variable=scope_var,
+            value="track",
+            bg=BG_PANEL,
+            fg=TEXT_PRIMARY,
+            selectcolor=BG_CARD,
+            activebackground=BG_PANEL,
+            activeforeground=TEXT_PRIMARY,
+        )
+        rb_track.pack(anchor="w")
+
+        rb_generic = tk.Radiobutton(
+            frame_scope,
+            text="Generic (available for all tracks)",
+            variable=scope_var,
+            value="generic",
+            bg=BG_PANEL,
+            fg=TEXT_PRIMARY,
+            selectcolor=BG_CARD,
+            activebackground=BG_PANEL,
+            activeforeground=TEXT_PRIMARY,
+        )
+        rb_generic.pack(anchor="w")
+
+        # Baseline / Source values
+        tk.Label(
+            main_frame,
+            text="Baseline Setup Values:",
+            font=("Segoe UI", 9, "bold"),
+            bg=BG_PANEL,
+            fg=TEXT_SECONDARY,
+        ).pack(anchor="w", pady=(4, 2))
+
+        source_var = tk.StringVar(value="current")
+        frame_source = tk.Frame(main_frame, bg=BG_PANEL)
+        frame_source.pack(fill="x", pady=(0, 16))
+
+        cur_name = self.current_profile_name or "current setup"
+        rb_cur = tk.Radiobutton(
+            frame_source,
+            text=f"Copy current parameters ({cur_name})",
+            variable=source_var,
+            value="current",
+            bg=BG_PANEL,
+            fg=TEXT_PRIMARY,
+            selectcolor=BG_CARD,
+            activebackground=BG_PANEL,
+            activeforeground=TEXT_PRIMARY,
+        )
+        rb_cur.pack(anchor="w")
+
+        rb_def = tk.Radiobutton(
+            frame_source,
+            text="Car factory default setup",
+            variable=source_var,
+            value="default",
+            bg=BG_PANEL,
+            fg=TEXT_PRIMARY,
+            selectcolor=BG_CARD,
+            activebackground=BG_PANEL,
+            activeforeground=TEXT_PRIMARY,
+        )
+        rb_def.pack(anchor="w")
+
+        # Buttons
+        btn_row = tk.Frame(main_frame, bg=BG_PANEL)
+        btn_row.pack(fill="x", side="bottom", pady=(8, 0))
+
+        def on_confirm() -> None:
+            raw_name = name_var.get().strip()
+            if not raw_name:
+                messagebox.showerror("Invalid Name", "Setup profile name cannot be empty.", parent=dlg)
+                return
+            invalid_chars = set(r'\/:*?"<>|')
+            if any(ch in invalid_chars for ch in raw_name):
+                messagebox.showerror(
+                    "Invalid Name",
+                    r'Profile name contains invalid characters (\ / : * ? " < > |).',
+                    parent=dlg,
+                )
+                return
+
+            clean_name = raw_name if raw_name.endswith(".ini") else f"{raw_name}.ini"
+            target_folder = track_id if scope_var.get() == "track" else "generic"
+            use_default = (source_var.get() == "default")
+
+            dest_file = self.paths.setups_root / self.current_car_id / target_folder / clean_name
+            if dest_file.is_file():
+                if not messagebox.askyesno(
+                    "Overwrite Setup?",
+                    f"A setup named '{clean_name}' already exists in '{target_folder}'. Do you want to overwrite it?",
+                    parent=dlg,
+                ):
+                    return
+
+            try:
+                values = None if use_default else self.current_values
+                self.add_setup(
+                    name=clean_name,
+                    folder=target_folder,
+                    values=values,
+                    use_default=use_default,
+                )
+                dlg.destroy()
+                messagebox.showinfo("Setup Created", f"Setup profile '{clean_name}' created successfully.")
+            except Exception as err:
+                messagebox.showerror("Error Creating Setup", f"Could not create setup profile: {err}", parent=dlg)
+
+        ttk.Button(btn_row, text="Create Setup", style="Success.TButton", command=on_confirm).pack(side="right", padx=(6, 0))
+        ttk.Button(btn_row, text="Cancel", command=dlg.destroy).pack(side="right")
+
+        dlg.bind("<Return>", lambda e: on_confirm())
+        dlg.bind("<Escape>", lambda e: dlg.destroy())
+
+    def add_setup(
+        self,
+        name: str,
+        folder: str = "",
+        values: dict[str, float] | None = None,
+        use_default: bool = False,
+    ) -> Path:
+        """Programmatically create and register a new setup profile."""
+        clean_name = name.strip()
+        if not clean_name:
+            raise ValueError("Setup name cannot be empty")
+        if not clean_name.endswith(".ini"):
+            clean_name += ".ini"
+
+        target_folder = folder or self.current_track_id or "generic"
+        from ..web.server import _write_profile
+
+        if values is None:
+            if use_default:
+                overlay_values = {}
+            else:
+                overlay_values = {
+                    k: v for k, v in self.current_values.items()
+                    if self.initial_values.get(k) != v
+                }
+        else:
+            overlay_values = values
+
+        target = _write_profile(
+            self.paths,
+            car=self.current_car_id,
+            track=self.current_track_id,
+            name=clean_name,
+            values=overlay_values,
+            source_profile=self.current_profile_name if not use_default else "",
+            source_folder=self.current_profile_folder if not use_default else "",
+            dest_folder=target_folder,
+            use_default=use_default,
+        )
+
+        self._refresh_profiles(select_name=clean_name, select_folder=target_folder)
+        return target
+
+    def _delete_setup_dialog(self) -> None:
+        selected = self.tree_profiles.selection()
+        if not selected:
+            messagebox.showinfo("Delete Setup", "Please select a setup profile from the list to delete.")
+            return
+
+        item = self.tree_profiles.item(selected[0])
+        name = item.get("text", "")
+        vals = item.get("values", ())
+        folder = vals[1] if len(vals) > 1 and vals[1] else (self.current_track_id or "generic")
+
+        if not name:
+            return
+
+        if name == "last.ini":
+            messagebox.showwarning(
+                "Cannot Delete Active Setup",
+                "last.ini is the active session setup used directly by Assetto Corsa and cannot be deleted.",
+            )
+            return
+
+        confirm = messagebox.askyesno(
+            "Delete Setup Profile",
+            f"Are you sure you want to permanently delete setup profile '{name}' from '{folder}'?",
+            icon="warning",
+        )
+        if not confirm:
+            return
+
+        try:
+            self.delete_setup(name=name, folder=folder)
+            messagebox.showinfo("Setup Deleted", f"Setup profile '{name}' was deleted.")
+        except Exception as error:
+            messagebox.showerror("Delete Failed", f"Could not delete setup '{name}': {error}")
+
+    def delete_setup(self, name: str, folder: str = "") -> bool:
+        """Programmatically delete a setup profile from disk and update the UI."""
+        clean_name = name.strip()
+        if not clean_name:
+            raise ValueError("Setup name cannot be empty")
+        if not clean_name.endswith(".ini"):
+            clean_name += ".ini"
+
+        if clean_name == "last.ini":
+            raise ValueError("The active game setup 'last.ini' cannot be deleted")
+
+        target_folder = folder or self.current_track_id or "generic"
+        target_path = self.paths.setups_root / self.current_car_id / target_folder / clean_name
+
+        if not target_path.is_file():
+            alt_path = self.paths.setups_root / self.current_car_id / "generic" / clean_name
+            if alt_path.is_file():
+                target_path = alt_path
+
+        if not target_path.is_file():
+            raise FileNotFoundError(f"Setup file not found: {target_path}")
+
+        car_root = (self.paths.setups_root / self.current_car_id).resolve()
+        if not target_path.resolve().is_relative_to(car_root):
+            raise PermissionError(f"Cannot delete file outside setup directory: {target_path}")
+
+        target_path.unlink()
+        self._refresh_profiles()
+        return True
+
     def _save_profile_dialog(self) -> None:
         valid, msg = self._validate_all_values()
         if not valid:
@@ -742,7 +1077,7 @@ class AcAutoTuneApp(tk.Tk):
             )
             self.initial_values = dict(self.current_values)
             self.lbl_unsaved.config(text="")
-            self._refresh_profiles()
+            self._refresh_profiles(select_name=target.name, select_folder=self.current_profile_folder)
             messagebox.showinfo("Saved", f"Profile saved to {target.name}")
         except Exception as error:
             messagebox.showerror("Error Saving Profile", f"Could not write setup file: {error}")

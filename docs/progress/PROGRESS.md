@@ -5885,4 +5885,27 @@ Package the program into a self-contained portable distribution with a native Wi
    - Re-synced updated sources into `dist/ACAutoTune-v0.1-portable/` and regenerated `dist/ACAutoTune-v0.1-portable.zip` (134.55 MB).
    - Added `tests/test_telemetry_folder_discovery.py` covering bridge config parsing, fallback, and channel synchronization.
 
+---
+
+## 2026-11-10 — Add and Delete Setup Profiles in Desktop GUI and Web UI
+
+### Landed
+
+1. **Native Desktop GUI Setup Management ([app.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/gui/app.py))**:
+   - **➕ Add Setup Toolbar Button & Dialog (`_add_setup_dialog`)**: Prompts user for setup name with filename validation, allows selecting destination scope (track-specific folder or generic car-wide folder), and choice of baseline values (copy current inspected parameters vs clean car factory default setup).
+   - **Programmatic `add_setup()` API**: Accepts `name`, `folder`, `values`, and `use_default`, writes setup using `_write_profile`, refreshes treeview, and selects the newly created setup.
+   - **🗑️ Delete Setup Toolbar Button & Dialog (`_delete_setup_dialog`)**: Prompts for confirmation before permanent deletion. Strictly guards game active session setup `last.ini` against deletion.
+   - **Programmatic `delete_setup()` API**: Verifies setup file boundary inside car setup directory, unlinks file from disk, and refreshes profile treeview with fallback selection.
+   - **Right-Click Context Menu & Shortcut**: Added `menu_profile` on `tree_profiles` for right-click quick access ("➕ Add New Setup...", "🗑️ Delete Selected Setup", "💾 Save As...", "✓ Apply to Game (last.ini)"), plus bound `<Delete>` key.
+2. **Web UI & Server Parity ([server.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/web/server.py), [page.html](file:///c:/Users/zshha/Documents/SimRacingAutoTune/src/acautotune/web/page.html))**:
+   - Extended `_write_profile` with `dest_folder` and `use_default` parameters, supporting creation from car factory default specifications.
+   - Added `derive_stored_scale` fallback verification in `_write_profile` ensuring legitimate stored angle formats (e.g. tenths of a degree for GT3 camber per ADR-0005) pass validation.
+   - Updated Web UI setup profile section with scope selector (`track` vs `generic`), "➕ Save as profile", "➕ New from default", and deletion confirmation prompt.
+3. **Tests & Verification ([test_the_local_gui.py](file:///c:/Users/zshha/Documents/SimRacingAutoTune/tests/test_the_local_gui.py))**:
+   - Added `test_desktop_gui_add_and_delete_setup_lifecycle` testing track and generic creation, factory default creation, `last.ini` deletion protection, and disk removal.
+   - Verified all 8 GUI tests and 34 Web/integration tests pass cleanly.
+4. **Portable Sync**:
+   - Synchronized updated `app.py`, `server.py`, and `page.html` to `dist/ACAutoTune-v0.1-portable/src/`.
+
+
 

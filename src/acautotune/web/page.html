@@ -482,10 +482,18 @@
     </div>
 
     <h2>Setup profiles</h2>
-    <div class="row">
+    <div class="row" style="align-items: flex-end; gap: 8px; flex-wrap: wrap;">
       <div><label for="profile-name">New profile name</label>
         <input id="profile-name" placeholder="e.g. race-quali"></div>
-      <button class="ghost" id="save-profile">Save current as profile</button>
+      <div>
+        <label for="profile-scope">Scope</label>
+        <select id="profile-scope" style="height: 34px; padding: 4px 8px; background: var(--bg-card); border: 1px solid var(--line); border-radius: 4px; color: var(--fg);">
+          <option value="track">Track specific</option>
+          <option value="generic">Generic (all tracks)</option>
+        </select>
+      </div>
+      <button class="ghost action-btn" id="save-profile" style="height: 34px;">➕ Save as profile</button>
+      <button class="ghost action-btn" id="new-default-profile" style="height: 34px;">➕ New from default</button>
       <div id="save-status" class="status" style="padding-bottom: 8px;"></div>
     </div>
 
@@ -1125,6 +1133,7 @@ window.applyProfile = async (name, folder) => {
 };
 
 window.delProfile = async (name, folder) => {
+  if (!confirm(`Are you sure you want to permanently delete setup profile "${name}"?`)) return;
   const res = await postJSON("/api/profile/delete", {
     car: $("car").value,
     track: $("track").value,
@@ -1151,12 +1160,15 @@ $("track").onchange = async () => {
 $("save-profile").onclick = async () => {
   const name = $("profile-name").value.trim();
   if (!name) return;
+  const scopeVal = $("profile-scope") ? $("profile-scope").value : "track";
+  const targetFolder = scopeVal === "generic" ? "generic" : $("track").value;
   const statusEl = $("save-status");
   statusEl.textContent = "Saving...";
 
   const payload = {
     car: $("car").value,
     track: $("track").value,
+    dest_folder: targetFolder,
     name
   };
   if (selectedProfile) {
@@ -1173,6 +1185,39 @@ $("save-profile").onclick = async () => {
     statusEl.textContent = "Saved!";
     setTimeout(() => { statusEl.textContent = ""; }, 3000);
     $("profile-name").value = "";
+    await loadProfiles();
+  }
+};
+
+$("new-default-profile").onclick = async () => {
+  const name = $("profile-name").value.trim();
+  if (!name) {
+    alert("Please enter a new profile name");
+    return;
+  }
+  const scopeVal = $("profile-scope") ? $("profile-scope").value : "track";
+  const targetFolder = scopeVal === "generic" ? "generic" : $("track").value;
+  const statusEl = $("save-status");
+  statusEl.textContent = "Creating from default...";
+
+  const r = await postJSON("/api/profile", {
+    car: $("car").value,
+    track: $("track").value,
+    dest_folder: targetFolder,
+    name,
+    use_default: true,
+  });
+  if (r.error) {
+    statusEl.textContent = "";
+    addMsg("mechanic", "Create profile error: " + r.error);
+  } else {
+    statusEl.textContent = "Created default profile!";
+    addMsg("mechanic", `Created setup ${name} from car default settings.`);
+    $("profile-name").value = "";
+    setTimeout(() => { statusEl.textContent = ""; }, 3000);
+    await loadProfiles();
+  }
+};
     await loadProfiles();
   }
 };

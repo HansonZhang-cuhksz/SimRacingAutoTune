@@ -192,3 +192,67 @@ def test_desktop_gui_stop_button_interaction(app: AcAutoTuneApp) -> None:
     app._stop_optimize()
     assert app.state.run.stop_requested is True
     assert "stopping" in app.lbl_run_stage.cget("text").lower()
+
+
+def test_desktop_gui_add_and_delete_setup_lifecycle(
+    app: AcAutoTuneApp, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import shutil
+
+    # Prepare isolated test setups directory
+    test_setups = tmp_path / "setups"
+    shutil.copytree(
+        discover().setups_root / app.current_car_id,
+        test_setups / app.current_car_id,
+    )
+
+    fake_paths = type("Paths", (), {
+        "install_root": app.paths.install_root,
+        "setups_root": test_setups,
+        "documents_root": tmp_path,
+        "content_manager": None,
+    })()
+    app.paths = fake_paths
+
+    # Verify UI widgets exist
+    assert hasattr(app, "btn_add_setup")
+    assert hasattr(app, "btn_delete_setup")
+    assert hasattr(app, "menu_profile")
+
+    # 1. Add setup with track scope
+    created_path = app.add_setup("test-quali-tune", folder=app.current_track_id)
+    assert created_path.is_file()
+    assert created_path.name == "test-quali-tune.ini"
+    assert created_path.parent == test_setups / app.current_car_id / app.current_track_id
+    assert app.current_profile_name == "test-quali-tune.ini"
+
+    # Verify it is in tree_profiles
+    tree_items = [app.tree_profiles.item(item_id)["text"] for item_id in app.tree_profiles.get_children()]
+    assert "test-quali-tune.ini" in tree_items
+
+    # 2. Add setup with generic scope and use_default=True
+    gen_path = app.add_setup("test-default-base", folder="generic", use_default=True)
+    assert gen_path.is_file()
+    assert gen_path.name == "test-default-base.ini"
+    assert gen_path.parent == test_setups / app.current_car_id / "generic"
+
+    tree_items = [app.tree_profiles.item(item_id)["text"] for item_id in app.tree_profiles.get_children()]
+    assert "test-default-base.ini" in tree_items
+
+    # 3. Guard against deleting last.ini (Rule R8 / AC integrity)
+    with pytest.raises(ValueError, match="last.ini"):
+        app.delete_setup("last.ini", folder=app.current_track_id)
+    assert (test_setups / app.current_car_id / app.current_track_id / "last.ini").is_file()
+
+    # 4. Delete custom setup
+    success = app.delete_setup("test-quali-tune.ini", folder=app.current_track_id)
+    assert success is True
+    assert not created_path.is_file()
+
+    tree_items_after = [app.tree_profiles.item(item_id)["text"] for item_id in app.tree_profiles.get_children()]
+    assert "test-quali-tune.ini" not in tree_items_after
+
+    # 5. Delete non-existent setup raises FileNotFoundError
+    with pytest.raises(FileNotFoundError):
+        app.delete_setup("non-existent-profile.ini", folder=app.current_track_id)
+

@@ -384,6 +384,8 @@ class _Handler(BaseHTTPRequestHandler):
         source_folder = str(body.get("source_folder", "")).strip() or str(
             body.get("folder", "")
         ).strip()
+        dest_folder = str(body.get("dest_folder", "")).strip() or source_folder
+        use_default = bool(body.get("use_default", False))
         if not car or not name:
             self._send_json({"error": "car and name are needed"}, 400)
             return
@@ -396,6 +398,8 @@ class _Handler(BaseHTTPRequestHandler):
                 values=values,
                 source_profile=source_profile,
                 source_folder=source_folder,
+                dest_folder=dest_folder,
+                use_default=use_default,
             )
         except Exception as error:
             self._send_json({"error": str(error)}, 400)
@@ -613,6 +617,8 @@ def _write_profile(
     values: dict | None = None,
     source_profile: str = "",
     source_folder: str = "",
+    dest_folder: str = "",
+    use_default: bool = False,
 ) -> Path:
     from ..ac.cars import read_car
     from ..ac.setups import SetupError, default_setup, last_setup_path, read_setup, write_setup
@@ -620,7 +626,7 @@ def _write_profile(
     values = values or {}
     base = None
 
-    if source_profile:
+    if not use_default and source_profile:
         s_folder = source_folder or (track or "generic")
         cand = (
             paths.setups_root
@@ -636,7 +642,7 @@ def _write_profile(
             with contextlib.suppress(Exception):
                 base = read_setup(cand)
 
-    if base is None:
+    if base is None and not use_default:
         candidates = [
             paths.setups_root / car / (track or "generic") / "autotune-result.ini",
             paths.setups_root / car / (track or "generic") / "last.ini",
@@ -651,7 +657,7 @@ def _write_profile(
                 except Exception:
                     continue
 
-    if base is None:
+    if base is None and not use_default:
         last = last_setup_path(paths.setups_root, car)
         if last is not None:
             with contextlib.suppress(Exception):
@@ -661,7 +667,7 @@ def _write_profile(
     with contextlib.suppress(Exception):
         spec = read_car(paths.install_root, car)
 
-    if base is None:
+    if base is None or use_default:
         if spec is not None:
             base = default_setup(spec)
         else:
@@ -676,16 +682,20 @@ def _write_profile(
         if key_upper in all_params:
             param = all_params[key_upper]
             if not param.is_legal(val_float):
-                raise SetupError(
-                    f"{key} = {value} is not legal for {car} "
-                    f"({'clicks 0..' + str(param.click_count - 1) if param.stores_click_index else f'{param.minimum}..{param.maximum} step {param.step}'})"
-                )
+                from ..ac.cars import derive_stored_scale
+
+                scale = derive_stored_scale(param, [val_float])
+                if scale is None:
+                    raise SetupError(
+                        f"{key} = {value} is not legal for {car} "
+                        f"({'clicks 0..' + str(param.click_count - 1) if param.stores_click_index else f'{param.minimum}..{param.maximum} step {param.step}'})"
+                    )
         elif val_float < 0 and not key_upper.startswith(("CAMBER", "TOE")):
             raise SetupError(f"{key} = {value} cannot be negative for {car}")
         updated = updated.with_value(key_upper, val_float)
 
-    dest_folder = source_folder or (track or "generic")
-    folder = paths.setups_root / car / dest_folder
+    target_folder = dest_folder or source_folder or (track or "generic")
+    folder = paths.setups_root / car / target_folder
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / (name if name.endswith(".ini") else f"{name}.ini")
     write_setup(target, updated)
